@@ -1,0 +1,170 @@
+import express from 'express';
+import authclient from '../auth/authClient.js';
+import { AuthError } from '@mspkapps/auth-client';
+import { requireAuth } from '../middleware/requireAuth.js';
+
+const router = express.Router();
+
+function handleError(res, err, fallback = 'Request failed') {
+  if (err instanceof AuthError) {
+    return res.status(err.status || 400).json({
+      success: false,
+      message: err.message || fallback,
+      code: err.code || 'REQUEST_FAILED',
+      data: err.response?.data ?? null,
+    });
+  }
+  console.error('Unexpected auth error:', err);
+  return res.status(500).json({ success: false, message: fallback, code: 'INTERNAL_ERROR' });
+}
+
+// ─── Public Routes ─────────────────────────────────────────────────────────
+
+/**
+ * POST /api/auth/register
+ * MSPK Auth returns: { success, data: { user_token, user } }
+ */
+router.post('/register', async (req, res) => {
+  try {
+    const { email, username, password, name, extra } = req.body;
+    const resp = await authclient.register({ email, username, password, name, extra });
+    return res.json(resp);
+  } catch (err) {
+    return handleError(res, err, 'Registration failed');
+  }
+});
+
+/**
+ * POST /api/auth/login
+ * MSPK Auth returns: { success, data: { user_token, user } }
+ * Frontend stores user_token and sends as Authorization: Bearer on every request.
+ */
+router.post('/login', async (req, res) => {
+  try {
+    const { email, username, password } = req.body;
+    const resp = await authclient.login({ email, username, password });
+    console.log('[LOGIN] success, user_token present:', !!resp?.data?.user_token);
+    return res.json(resp);
+  } catch (err) {
+    // Log full error details from MSPK Auth so we can debug
+    console.error('[LOGIN] failed —', {
+      status:  err.status,
+      code:    err.code,
+      message: err.message,
+      raw:     err.response ?? err,
+    });
+    return handleError(res, err, 'Login failed');
+  }
+});
+
+/**
+ * POST /api/auth/debug-login  (DEV ONLY — remove before production)
+ * Returns the raw MSPK Auth response so we can inspect the exact shape.
+ */
+router.post('/debug-login', async (req, res) => {
+  const { email, username, password } = req.body;
+  try {
+    const raw = await authclient.login({ email, username, password });
+    return res.json({ success: true, raw });
+  } catch (err) {
+    return res.status(err.status || 400).json({
+      success: false,
+      status:  err.status,
+      message: err.message,
+      code:    err.code,
+      rawResponse: err.response ?? null,
+    });
+  }
+});
+
+/**
+ * POST /api/auth/verify-token
+ * The auth-client's verifyToken() sends the token as Authorization: Bearer <token>
+ * in its own header — we must call it with the raw token from the request body.
+ */
+router.post('/verify-token', async (req, res) => {
+  try {
+    const { accessToken } = req.body;
+    if (!accessToken) {
+      return res.status(400).json({ success: false, message: 'accessToken is required' });
+    }
+    const data = await authclient.verifyToken(accessToken);
+    return res.json({ success: true, data });
+  } catch (err) {
+    return handleError(res, err, 'Token verification failed');
+  }
+});
+
+/**
+ * POST /api/auth/resend-verification
+ */
+router.post('/resend-verification', async (req, res) => {
+  try {
+    const { email, purpose } = req.body;
+    const resp = await authclient.client.resendVerificationEmail({ email, purpose });
+    return res.json(resp);
+  } catch (err) {
+    return handleError(res, err, 'Resend verification failed');
+  }
+});
+
+/**
+ * POST /api/auth/request-password-reset
+ */
+router.post('/request-password-reset', async (req, res) => {
+  try {
+    const { email } = req.body;
+    const resp = await authclient.client.requestPasswordReset({ email });
+    return res.json(resp);
+  } catch (err) {
+    return handleError(res, err, 'Password reset request failed');
+  }
+});
+
+// ─── Protected Profile Routes (JWT required) ───────────────────────────────
+
+/**
+ * GET /api/auth/profile
+ * Returns the current user's profile from MSPK Auth Service.
+ * The authclient must have the user_token set to call getProfile().
+ */
+router.get('/profile', requireAuth, async (req, res) => {
+  try {
+    authclient.client.setToken(req.token);
+    const resp = await authclient.getProfile();
+    return res.json(resp);
+  } catch (err) {
+    return handleError(res, err, 'Get profile failed');
+  }
+});
+
+/**
+ * PATCH /api/auth/profile
+ * Updates name, username, or other editable fields via MSPK Auth Service.
+ * Body: { name?, username?, ... }
+ */
+router.patch('/profile', requireAuth, async (req, res) => {
+  try {
+    authclient.client.setToken(req.token);
+    const resp = await authclient.updateProfile(req.body);
+    return res.json(resp);
+  } catch (err) {
+    return handleError(res, err, 'Update profile failed');
+  }
+});
+
+/**
+ * POST /api/auth/request-change-password-link
+ * Sends a password change email to the user.
+ */
+router.post('/request-change-password-link', requireAuth, async (req, res) => {
+  try {
+    const email = req.body.email || req.user?.email;
+    const resp = await authclient.client.requestChangePasswordLink({ email });
+    return res.json(resp);
+  } catch (err) {
+    return handleError(res, err, 'Change password link request failed');
+  }
+});
+
+export default router;

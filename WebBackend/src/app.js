@@ -1,0 +1,69 @@
+import express from 'express';
+import cors from 'cors';
+import bodyParser from 'body-parser';
+
+import pool from './config/db.js';
+import authRoutes      from './routes/authRoutes.js';
+import workspaceRoutes from './routes/workspaceRoutes.js';
+
+const app = express();
+
+// ---------------------------------------------------------------------------
+// Middleware
+// ---------------------------------------------------------------------------
+app.use(cors({
+  origin: ['http://localhost:5173', 'http://localhost:5174', 'http://localhost:5175', 'http://127.0.0.1:5173'],
+  credentials: true,
+}));
+
+app.use(bodyParser.json());
+app.use(bodyParser.urlencoded({ extended: true }));
+
+// ---------------------------------------------------------------------------
+// Routes
+// ---------------------------------------------------------------------------
+app.use('/api/auth', authRoutes);
+app.use('/api/workspaces', workspaceRoutes);
+
+// Health check — tests both API and DB connectivity
+app.get('/api/health', async (req, res) => {
+  let dbStatus = 'disconnected';
+  let dbVersion = null;
+
+  try {
+    const conn = await pool.getConnection();
+    const [[{ version }]] = await conn.query('SELECT VERSION() AS version');
+    conn.release();
+    dbStatus = 'connected';
+    dbVersion = version;
+  } catch (err) {
+    dbStatus = `error: ${err.message}`;
+  }
+
+  const healthy = dbStatus === 'connected';
+
+  return res.status(healthy ? 200 : 503).json({
+    success: healthy,
+    service: 'MSPK Cloud Storage API',
+    timestamp: new Date().toISOString(),
+    database: {
+      status:  dbStatus,
+      version: dbVersion,
+      host:    process.env.DB_HOST,
+      name:    process.env.DB_NAME,
+    },
+  });
+});
+
+// 404 handler
+app.use((req, res) => {
+  res.status(404).json({ success: false, message: 'Route not found' });
+});
+
+// Global error handler
+app.use((err, req, res, _next) => {
+  console.error('Unhandled error:', err);
+  res.status(500).json({ success: false, message: 'Internal server error' });
+});
+
+export default app;

@@ -1,0 +1,19 @@
+/**
+ * api/workspaces.js
+ * Workspace API calls — to be implemented in Phase 1 backend.
+ * All requests include JWT via axios interceptor in api/auth.js.
+ */
+import api from './auth.js';
+
+export const workspacesApi = {
+  getAll:  ()       => api.get('/workspaces'),
+  create:  (data)   => api.post('/workspaces', data),
+  getOne:  (id)     => api.get(`/workspaces/${id}`),
+  update:  (id, d)  => api.patch(`/workspaces/${id}`, d),
+  delete:  (id)     => api.delete(`/workspaces/${id}`),
+
+  // Members
+  getMembers:   (id)          => api.get(`/workspaces/${id}/members`),
+  inviteMember: (id, payload) => api.post(`/workspaces/${id}/invitations`, payload),
+  removeMember: (id, userId)  => api.delete(`/workspaces/${id}/members/${userId}`),
+};

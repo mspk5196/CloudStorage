@@ -1,0 +1,193 @@
+import { useState } from 'react';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext.jsx';
+import { authApi } from '../api/auth.js';
+
+const CloudIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/>
+  </svg>
+);
+const MailIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <rect width="20" height="16" x="2" y="4" rx="2"/>
+    <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>
+  </svg>
+);
+const LockIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <rect width="18" height="11" x="3" y="11" rx="2" ry="2"/>
+    <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+  </svg>
+);
+const AlertIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="12" cy="12" r="10"/>
+    <line x1="12" x2="12" y1="8" y2="12"/>
+    <line x1="12" x2="12.01" y1="16" y2="16"/>
+  </svg>
+);
+const CheckIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <polyline points="20 6 9 17 4 12"/>
+  </svg>
+);
+
+export default function LoginPage() {
+  const { login }    = useAuth();
+  const navigate     = useNavigate();
+  const location     = useLocation();
+
+  const [form, setForm]         = useState({ email: '', password: '' });
+  const [error, setError]       = useState('');
+  const [loading, setLoading]   = useState(false);
+  const [showResend, setShowResend] = useState(''); // email address if unverified
+  const [resendOk, setResendOk]     = useState(false);
+  const [resendLoading, setResendLoading] = useState(false);
+
+  const handleChange = (e) => {
+    setForm(f => ({ ...f, [e.target.name]: e.target.value }));
+    setError('');
+    setShowResend('');
+    setResendOk(false);
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!form.email || !form.password) { setError('Please fill in all fields.'); return; }
+
+    setLoading(true);
+    setError('');
+    setShowResend('');
+    setResendOk(false);
+
+    try {
+      await login({ email: form.email, password: form.password });
+      const dest = location.state?.from?.pathname || '/dashboard';
+      navigate(dest, { replace: true });
+    } catch (err) {
+      const data = err.response?.data;
+      const msg  = data?.message || err.message || 'Login failed. Please try again.';
+      const code = data?.code || '';
+
+      // If email not verified — show resend button
+      if (code === 'EMAIL_NOT_VERIFIED' || msg.toLowerCase().includes('verif')) {
+        setError(msg);
+        setShowResend(form.email);
+      } else {
+        setError(msg);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResend = async () => {
+    setResendLoading(true);
+    try {
+      await authApi.resendVerification(showResend);
+      setResendOk(true);
+    } catch { /* silent */ }
+    finally { setResendLoading(false); }
+  };
+
+  return (
+    <div className="auth-layout">
+      <div className="auth-container">
+        <div className="auth-brand">
+          <div className="auth-brand-logo"><CloudIcon /></div>
+          <h1>MSPK Cloud</h1>
+          <p>Self-hosted cloud storage platform</p>
+        </div>
+
+        <div className="glass-card">
+          <div className="card-header">
+            <h2>Welcome back</h2>
+            <p>Sign in to your MSPK Cloud account</p>
+          </div>
+
+          {error && (
+            <div className="alert alert-error" role="alert">
+              <AlertIcon />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {/* Resend verification — shown when email unverified */}
+          {showResend && !resendOk && (
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={handleResend}
+              disabled={resendLoading}
+              style={{ marginBottom: 16, gap: 8 }}
+            >
+              {resendLoading ? <span className="btn-spinner" style={{ borderTopColor: 'var(--text-primary)' }} /> : <MailIcon />}
+              {resendLoading ? 'Sending...' : 'Resend verification email'}
+            </button>
+          )}
+          {resendOk && (
+            <div className="alert alert-success" style={{ marginBottom: 16 }}>
+              <CheckIcon /><span>Verification email sent! Check your inbox.</span>
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} noValidate>
+            <div className="form-group">
+              <label htmlFor="login-email">Email address</label>
+              <div className="input-wrapper">
+                <span className="input-icon"><MailIcon /></span>
+                <input
+                  id="login-email"
+                  className="form-input"
+                  type="email"
+                  name="email"
+                  placeholder="you@example.com"
+                  value={form.email}
+                  onChange={handleChange}
+                  disabled={loading}
+                  autoComplete="email"
+                  autoFocus
+                />
+              </div>
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="login-password">Password</label>
+              <div className="input-wrapper">
+                <span className="input-icon"><LockIcon /></span>
+                <input
+                  id="login-password"
+                  className="form-input"
+                  type="password"
+                  name="password"
+                  placeholder="Your password"
+                  value={form.password}
+                  onChange={handleChange}
+                  disabled={loading}
+                  autoComplete="current-password"
+                />
+              </div>
+              <Link to="/forgot-password" className="forgot-link">Forgot password?</Link>
+            </div>
+
+            <button
+              id="login-submit"
+              type="submit"
+              className="btn btn-primary"
+              disabled={loading}
+            >
+              {loading ? <span className="btn-spinner" /> : null}
+              {loading ? 'Signing in...' : 'Sign in'}
+            </button>
+          </form>
+        </div>
+
+        <div className="card-footer">
+          Don&apos;t have an account?{' '}
+          <Link to="/register">Create account</Link>
+        </div>
+      </div>
+    </div>
+  );
+}
