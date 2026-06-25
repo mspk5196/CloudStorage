@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { authApi } from '../api/auth.js';
@@ -34,9 +34,18 @@ const CheckIcon = () => (
 );
 
 export default function LoginPage() {
-  const { login }    = useAuth();
-  const navigate     = useNavigate();
-  const location     = useLocation();
+  const { login, token } = useAuth();
+  const navigate         = useNavigate();
+  const location         = useLocation();
+
+  // Redirect once token is set in context — this fires AFTER React re-renders
+  // with the new auth state, preventing the ProtectedRoute race condition.
+  useEffect(() => {
+    if (token) {
+      const dest = location.state?.from?.pathname || '/dashboard';
+      navigate(dest, { replace: true });
+    }
+  }, [token, navigate, location]);
 
   const [form, setForm]         = useState({ email: '', password: '' });
   const [error, setError]       = useState('');
@@ -63,8 +72,7 @@ export default function LoginPage() {
 
     try {
       await login({ email: form.email, password: form.password });
-      const dest = location.state?.from?.pathname || '/dashboard';
-      navigate(dest, { replace: true });
+      // Redirect is handled by the useEffect above watching token state
     } catch (err) {
       const data = err.response?.data;
       const msg  = data?.message || err.message || 'Login failed. Please try again.';

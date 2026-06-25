@@ -5,6 +5,7 @@ import bodyParser from 'body-parser';
 import pool from './config/db.js';
 import authRoutes      from './routes/authRoutes.js';
 import workspaceRoutes from './routes/workspaceRoutes.js';
+import deviceRoutes    from './routes/deviceRoutes.js';
 
 const app = express();
 
@@ -24,6 +25,7 @@ app.use(bodyParser.urlencoded({ extended: true }));
 // ---------------------------------------------------------------------------
 app.use('/api/auth', authRoutes);
 app.use('/api/workspaces', workspaceRoutes);
+app.use('/api/devices', deviceRoutes);
 
 // Health check — tests both API and DB connectivity
 app.get('/api/health', async (req, res) => {

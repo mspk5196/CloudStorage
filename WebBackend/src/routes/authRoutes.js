@@ -5,6 +5,34 @@ import { requireAuth } from '../middleware/requireAuth.js';
 
 const router = express.Router();
 
+const MSPK_BASE_URL = 'https://cpanel-backend.mspkapps.in/api/v1';
+
+/**
+ * Direct fetch to MSPK Auth Service using Bearer token.
+ * The authclient internally uses 'UserToken' scheme which is rejected
+ * by user/* endpoints — those require 'Bearer' scheme.
+ */
+async function mspkFetch(path, token, options = {}) {
+  // authclient uses keyInPath=true by default:
+  // URL = baseUrl/{apiKey}/{path}
+  const apiKey = process.env.MSPK_AUTH_API_KEY;
+  const apiSecret = process.env.MSPK_AUTH_API_SECRET;
+  const p = path.replace(/^\//, '');
+  const url = `${MSPK_BASE_URL}/${encodeURIComponent(apiKey)}/${p}`;
+
+  const res = await fetch(url, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`,
+      'X-API-Key': apiKey,
+      'X-API-Secret': apiSecret,
+      ...(options.headers || {}),
+    },
+  });
+  return res.json();
+}
+
 function handleError(res, err, fallback = 'Request failed') {
   if (err instanceof AuthError) {
     return res.status(err.status || 400).json({
@@ -43,7 +71,7 @@ router.post('/login', async (req, res) => {
   try {
     const { email, username, password } = req.body;
     const resp = await authclient.login({ email, username, password });
-    console.log('[LOGIN] success, user_token present:', !!resp?.data?.user_token);
+    console.log('[LOGIN] full response:', JSON.stringify(resp, null, 2));
     return res.json(resp);
   } catch (err) {
     // Log full error details from MSPK Auth so we can debug
@@ -130,10 +158,11 @@ router.post('/request-password-reset', async (req, res) => {
  */
 router.get('/profile', requireAuth, async (req, res) => {
   try {
-    authclient.client.setToken(req.token);
-    const resp = await authclient.getProfile();
-    return res.json(resp);
+    const data = await mspkFetch('user/profile', req.token);
+    if (!data.success) return res.status(400).json(data);
+    return res.json(data);
   } catch (err) {
+    console.error('[GET PROFILE] error:', err.message);
     return handleError(res, err, 'Get profile failed');
   }
 });
@@ -141,14 +170,19 @@ router.get('/profile', requireAuth, async (req, res) => {
 /**
  * PATCH /api/auth/profile
  * Updates name, username, or other editable fields via MSPK Auth Service.
- * Body: { name?, username?, ... }
  */
 router.patch('/profile', requireAuth, async (req, res) => {
   try {
-    authclient.client.setToken(req.token);
-    const resp = await authclient.updateProfile(req.body);
-    return res.json(resp);
+    console.log('[UPDATE PROFILE] calling MSPK with body:', req.body);
+    const data = await mspkFetch('user/profile', req.token, {
+      method: 'PATCH',
+      body: JSON.stringify(req.body),
+    });
+    console.log('[UPDATE PROFILE] MSPK response:', JSON.stringify(data));
+    if (!data.success) return res.status(400).json(data);
+    return res.json(data);
   } catch (err) {
+    console.error('[UPDATE PROFILE] error:', err.message);
     return handleError(res, err, 'Update profile failed');
   }
 });

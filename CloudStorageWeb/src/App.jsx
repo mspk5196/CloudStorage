@@ -6,6 +6,7 @@ import VerifyEmailPage        from './pages/VerifyEmailPage.jsx'
 import ForgotPasswordPage     from './pages/ForgotPasswordPage.jsx'
 import DashboardPage          from './pages/DashboardPage.jsx'
 import SettingsPage           from './pages/SettingsPage.jsx'
+import DevicesPage            from './pages/DevicesPage.jsx'
 
 function Protected({ children }) {
   return <ProtectedRoute>{children}</ProtectedRoute>;
@@ -23,10 +24,10 @@ export default function App() {
       {/* Protected routes — require valid MSPK JWT */}
       <Route path="/dashboard" element={<Protected><DashboardPage /></Protected>} />
       <Route path="/settings"  element={<Protected><SettingsPage /></Protected>} />
+      <Route path="/devices"   element={<Protected><DevicesPage /></Protected>} />
 
       {/* Placeholders for future pages */}
       <Route path="/workspaces" element={<Protected><DashboardPage /></Protected>} />
-      <Route path="/devices"    element={<Protected><DashboardPage /></Protected>} />
       <Route path="/members"    element={<Protected><DashboardPage /></Protected>} />
 
       {/* Default redirect */}

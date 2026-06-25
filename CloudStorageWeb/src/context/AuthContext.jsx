@@ -69,8 +69,14 @@ export function AuthProvider({ children }) {
     const res     = await authApi.login({ email, username, password });
     const payload = res.data;
 
-    const userToken = payload?.data?.user_token ?? payload?.user_token;
-    const userData  = payload?.data?.user       ?? payload?.user ?? {};
+    // MSPK Auth returns: { success, data: { access_token, user } }
+    const userToken = payload?.data?.access_token
+                   ?? payload?.data?.accessToken
+                   ?? payload?.data?.user_token
+                   ?? payload?.access_token
+                   ?? payload?.accessToken
+                   ?? payload?.user_token;
+    const userData  = payload?.data?.user ?? payload?.user ?? {};
 
     if (!userToken) throw new Error(payload?.message || 'No token received from auth service');
     saveSession(userToken, userData);
