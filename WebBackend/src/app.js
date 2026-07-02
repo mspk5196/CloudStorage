@@ -6,6 +6,7 @@ import pool from './config/db.js';
 import authRoutes      from './routes/authRoutes.js';
 import workspaceRoutes from './routes/workspaceRoutes.js';
 import deviceRoutes    from './routes/deviceRoutes.js';
+import fileRoutes      from './routes/fileRoutes.js';
 
 const app = express();
 
@@ -26,6 +27,7 @@ app.use(bodyParser.urlencoded({ extended: true }));
 app.use('/api/auth', authRoutes);
 app.use('/api/workspaces', workspaceRoutes);
 app.use('/api/devices', deviceRoutes);
+app.use('/api/files', fileRoutes);
 
 // Health check — tests both API and DB connectivity
 app.get('/api/health', async (req, res) => {
@@ -56,7 +58,10 @@ app.get('/api/health', async (req, res) => {
     },
   });
 });
-
+app.use((req, res, next) => {
+  console.log(`[${req.method}] ${req.url}`, req.body);
+  next();
+});
 // 404 handler
 app.use((req, res) => {
   res.status(404).json({ success: false, message: 'Route not found' });

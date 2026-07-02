@@ -158,6 +158,7 @@ router.post('/request-password-reset', async (req, res) => {
  */
 router.get('/profile', requireAuth, async (req, res) => {
   try {
+    // req.user.userId is the primary field in the MSPK JWT payload
     const data = await mspkFetch('user/profile', req.token);
     if (!data.success) return res.status(400).json(data);
     return res.json(data);

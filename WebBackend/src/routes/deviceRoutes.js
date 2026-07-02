@@ -1,19 +1,26 @@
 import express from 'express';
 import { requireAuth } from '../middleware/requireAuth.js';
+import { requireDeviceToken } from '../middleware/requireDeviceToken.js';
 import { DeviceModel } from '../models/DeviceModel.js';
 import { WorkspaceModel } from '../models/WorkspaceModel.js';
 
 const router = express.Router();
 
-router.use(requireAuth);
-
 function getAuthUserId(req) {
-  return req.user?.auth_user_id || req.user?.id || req.user?.user_id || req.user?.sub;
+  const u = req.user;
+  if (!u) return null;
+  return u.userId
+      || u.auth_user_id
+      || u.id
+      || u.user_id
+      || u.sub
+      || u.user?.id
+      || u.user?.userId
+      || u.user?.sub;
 }
 
 /**
  * Helper to verify user has access to the workspace.
- * Currently checks if user is Owner or Member.
  */
 async function verifyWorkspaceAccess(workspaceId, authUserId) {
   const ws = await WorkspaceModel.getById(workspaceId, authUserId);
@@ -21,34 +28,41 @@ async function verifyWorkspaceAccess(workspaceId, authUserId) {
   return ws;
 }
 
+// ---------------------------------------------------------------------------
+// User-authenticated routes
+// ---------------------------------------------------------------------------
+
 /**
  * POST /api/devices/register
- * Register a new device. The connector will call this.
+ * Register a new device. The Connector calls this after user login.
+ * Returns `device_token` in the response — Connector stores this for future heartbeats.
  */
-router.post('/register', async (req, res) => {
+router.post('/register', requireAuth, async (req, res) => {
   try {
     const authUserId = getAuthUserId(req);
-    const { workspaceId, name, totalStorageBytes } = req.body;
+    const { workspaceId, name, totalStorageBytes, osType, storagePath } = req.body;
 
     if (!workspaceId || !name) {
       return res.status(400).json({ success: false, message: 'workspaceId and name are required' });
     }
 
-    // Verify user can add devices to this workspace
     await verifyWorkspaceAccess(workspaceId, authUserId);
-
-    const ipAddress = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
 
     const device = await DeviceModel.register({
       workspaceId,
       authUserId,
       name: name.trim(),
-      osType: req.body.osType || 'WINDOWS',
+      osType: osType || 'WINDOWS',
       totalStorageBytes,
-      storagePath: req.body.storagePath || 'C:\\MSPK Cloud'
+      storagePath: storagePath || 'C:\\MSPK Cloud',
     });
 
-    return res.status(201).json({ success: true, data: device, message: 'Device registered successfully' });
+    // device_token is returned here (and only here) so the Connector can persist it
+    return res.status(201).json({ 
+      success: true, 
+      data: device, 
+      message: 'Device registered successfully' 
+    });
   } catch (err) {
     console.error('Device registration error:', err);
     return res.status(err.message.includes('authorized') ? 403 : 500).json({ 
@@ -62,7 +76,7 @@ router.post('/register', async (req, res) => {
  * GET /api/devices/workspace/:workspaceId
  * Get all devices for a workspace.
  */
-router.get('/workspace/:workspaceId', async (req, res) => {
+router.get('/workspace/:workspaceId', requireAuth, async (req, res) => {
   try {
     const authUserId = getAuthUserId(req);
     await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
@@ -80,12 +94,10 @@ router.get('/workspace/:workspaceId', async (req, res) => {
 
 /**
  * PATCH /api/devices/:id/status
- * Update device status (e.g., Connector calling home/ping)
+ * Update device status via user JWT (e.g. manual override from portal).
  */
-router.patch('/:id/status', async (req, res) => {
+router.patch('/:id/status', requireAuth, async (req, res) => {
   try {
-    // For now, any authenticated user can ping status if they have access.
-    // In the future, this might require a specific DEVICE token.
     const { status } = req.body;
     if (!status) return res.status(400).json({ success: false, message: 'status is required' });
 
@@ -101,11 +113,11 @@ router.patch('/:id/status', async (req, res) => {
 
 /**
  * DELETE /api/devices/:id
- * Unlink/remove a device
+ * Unlink/remove a device (user must own the workspace).
  */
-router.delete('/:id', async (req, res) => {
+router.delete('/:id', requireAuth, async (req, res) => {
   try {
-    const { workspaceId } = req.body; // Needs to be provided to verify ownership
+    const { workspaceId } = req.body;
     if (!workspaceId) return res.status(400).json({ success: false, message: 'workspaceId is required' });
 
     const authUserId = getAuthUserId(req);
@@ -121,6 +133,63 @@ router.delete('/:id', async (req, res) => {
       success: false, 
       message: err.message || 'Failed to delete device' 
     });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Device-token-authenticated routes (used by the Connector application)
+// ---------------------------------------------------------------------------
+
+/**
+ * POST /api/devices/heartbeat
+ * Called by the Connector every 30s to report ONLINE status.
+ * Uses device token auth (Authorization: Device <token>), no user JWT needed.
+ */
+router.post('/heartbeat', requireDeviceToken, async (req, res) => {
+  try {
+    await DeviceModel.heartbeat(req.device.id);
+    return res.json({ 
+      success: true, 
+      message: 'Heartbeat received',
+      deviceId: req.device.id,
+      timestamp: new Date().toISOString(),
+    });
+  } catch (err) {
+    console.error('Heartbeat error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to process heartbeat' });
+  }
+});
+
+/**
+ * POST /api/devices/disconnect
+ * Called by the Connector on graceful shutdown to mark itself OFFLINE immediately.
+ */
+router.post('/disconnect', requireDeviceToken, async (req, res) => {
+  try {
+    await DeviceModel.markOffline(req.device.id);
+    return res.json({ success: true, message: 'Device marked offline' });
+  } catch (err) {
+    console.error('Disconnect error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to mark device offline' });
+  }
+});
+
+/**
+ * PATCH /api/devices/storage-stats
+ * Connector reports current storage stats after scanning.
+ */
+router.patch('/storage-stats', requireDeviceToken, async (req, res) => {
+  try {
+    const { usedSpace, freeSpace, totalSpace } = req.body;
+    await DeviceModel.updateStorageStats(req.device.id, {
+      usedSpace:  usedSpace  || 0,
+      freeSpace:  freeSpace  || 0,
+      totalSpace: totalSpace || 0,
+    });
+    return res.json({ success: true, message: 'Storage stats updated' });
+  } catch (err) {
+    console.error('Storage stats error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to update storage stats' });
   }
 });
 

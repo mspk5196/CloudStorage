@@ -193,6 +193,10 @@ CREATE TABLE devices (
 
     last_seen DATETIME NULL,
 
+    -- Secret token generated on registration, used by Connector for heartbeat auth
+    -- Stored by the Connector in %APPDATA%\MSPK\connector.json
+    device_token VARCHAR(255) NULL UNIQUE,
+
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
@@ -202,7 +206,8 @@ CREATE TABLE devices (
         ON DELETE CASCADE,
 
     INDEX idx_device_user (auth_user_id),
-    INDEX idx_device_status (status)
+    INDEX idx_device_status (status),
+    INDEX idx_device_token (device_token)
 );
 
 CREATE TABLE device_storage (

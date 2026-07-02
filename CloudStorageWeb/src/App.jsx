@@ -7,6 +7,7 @@ import ForgotPasswordPage     from './pages/ForgotPasswordPage.jsx'
 import DashboardPage          from './pages/DashboardPage.jsx'
 import SettingsPage           from './pages/SettingsPage.jsx'
 import DevicesPage            from './pages/DevicesPage.jsx'
+import WorkspacePage          from './pages/WorkspacePage.jsx'
 
 function Protected({ children }) {
   return <ProtectedRoute>{children}</ProtectedRoute>;
@@ -26,9 +27,10 @@ export default function App() {
       <Route path="/settings"  element={<Protected><SettingsPage /></Protected>} />
       <Route path="/devices"   element={<Protected><DevicesPage /></Protected>} />
 
-      {/* Placeholders for future pages */}
-      <Route path="/workspaces" element={<Protected><DashboardPage /></Protected>} />
-      <Route path="/members"    element={<Protected><DashboardPage /></Protected>} />
+      {/* Workspace detail page */}
+      <Route path="/workspaces/:id" element={<Protected><WorkspacePage /></Protected>} />
+      <Route path="/workspaces"     element={<Protected><DashboardPage /></Protected>} />
+      <Route path="/members"        element={<Protected><DashboardPage /></Protected>} />
 
       {/* Default redirect */}
       <Route path="/" element={<Navigate to="/dashboard" replace />} />

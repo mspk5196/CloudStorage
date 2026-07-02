@@ -1,0 +1,468 @@
+import { useState, useEffect, useCallback } from 'react';
+import { useParams, useNavigate, Link } from 'react-router-dom';
+import { Sidebar } from './DashboardPage.jsx';
+import { workspacesApi } from '../api/workspaces.js';
+import { devicesApi } from '../api/devices.js';
+
+// ── Icons ──────────────────────────────────────────────────────────────────
+const FolderIcon = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>
+  </svg>
+);
+const ServerIcon = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <rect width="20" height="8" x="2" y="2" rx="2" ry="2"/>
+    <rect width="20" height="8" x="2" y="14" rx="2" ry="2"/>
+    <line x1="6" x2="6.01" y1="6" y2="6"/>
+    <line x1="6" x2="6.01" y1="18" y2="18"/>
+  </svg>
+);
+const UsersIcon = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+    <circle cx="9" cy="7" r="4"/>
+    <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
+    <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+  </svg>
+);
+const ArrowLeftIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M19 12H5"/><path d="m12 19-7-7 7-7"/>
+  </svg>
+);
+const TrashIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/>
+    <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>
+  </svg>
+);
+const RefreshIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/>
+    <path d="M21 3v5h-5"/>
+    <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/>
+    <path d="M8 16H3v5"/>
+  </svg>
+);
+const EditIcon = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+    <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+  </svg>
+);
+const HardDriveIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <line x1="22" x2="2" y1="12" y2="12"/>
+    <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>
+    <line x1="6" x2="6.01" y1="16" y2="16"/><line x1="10" x2="10.01" y1="16" y2="16"/>
+  </svg>
+);
+
+// ── Helpers ────────────────────────────────────────────────────────────────
+function formatBytes(bytes, decimals = 1) {
+  if (!+bytes) return '0 B';
+  const k = 1024;
+  const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return `${parseFloat((bytes / Math.pow(k, i)).toFixed(decimals))} ${sizes[i]}`;
+}
+
+function timeAgo(dateStr) {
+  if (!dateStr) return 'never';
+  const diff = Date.now() - new Date(dateStr).getTime();
+  const s = Math.floor(diff / 1000);
+  if (s < 60) return `${s}s ago`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  return `${Math.floor(h / 24)}d ago`;
+}
+
+function StatusBadge({ status }) {
+  const colors = {
+    ONLINE:       { bg: 'rgba(16,185,129,0.1)',  color: '#10B981', border: 'rgba(16,185,129,0.25)' },
+    OFFLINE:      { bg: 'rgba(100,116,139,0.1)', color: '#94A3B8', border: 'rgba(100,116,139,0.25)' },
+    DISCONNECTED: { bg: 'rgba(245,158,11,0.1)',  color: '#F59E0B', border: 'rgba(245,158,11,0.25)' },
+  };
+  const c = colors[status] || colors.OFFLINE;
+  return (
+    <span style={{
+      display: 'inline-flex', alignItems: 'center', gap: 5,
+      padding: '3px 10px', borderRadius: 20, fontSize: '0.72rem', fontWeight: 700,
+      background: c.bg, color: c.color, border: `1px solid ${c.border}`,
+    }}>
+      <span style={{
+        width: 6, height: 6, borderRadius: '50%', background: c.color,
+        ...(status === 'ONLINE' ? { animation: 'pulse-dot 2s infinite' } : {}),
+      }} />
+      {status}
+    </span>
+  );
+}
+
+// ── Storage bar ────────────────────────────────────────────────────────────
+function StorageBar({ used, total }) {
+  if (!total) return <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>Unknown capacity</span>;
+  const pct = Math.min(100, Math.round((used / total) * 100));
+  const barColor = pct > 85 ? '#ef4444' : pct > 65 ? '#f59e0b' : '#10b981';
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 120 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+        <span>{formatBytes(used || 0)} used</span>
+        <span>{pct}%</span>
+      </div>
+      <div style={{ height: 5, borderRadius: 4, background: 'rgba(255,255,255,0.06)', overflow: 'hidden' }}>
+        <div style={{ width: `${pct}%`, height: '100%', borderRadius: 4, background: barColor, transition: 'width 0.5s ease' }} />
+      </div>
+      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{formatBytes(total)} total</div>
+    </div>
+  );
+}
+
+// ── Main Page ──────────────────────────────────────────────────────────────
+export default function WorkspacePage() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+
+  const [workspace, setWorkspace] = useState(null);
+  const [devices,   setDevices]   = useState([]);
+  const [members,   setMembers]   = useState([]);
+  const [loading,   setLoading]   = useState(true);
+  const [error,     setError]     = useState('');
+  const [activeTab, setActiveTab] = useState('devices');
+
+  const load = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError('');
+      const [wsRes, devRes, memRes] = await Promise.all([
+        workspacesApi.getOne(id),
+        devicesApi.getByWorkspace(id),
+        workspacesApi.getMembers(id).catch(() => ({ data: { data: [] } })),
+      ]);
+      setWorkspace(wsRes.data?.data);
+      setDevices(devRes.data?.data || []);
+      setMembers(memRes.data?.data || []);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to load workspace');
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
+
+  useEffect(() => { load(); }, [load]);
+
+  // Auto-refresh device status every 30s
+  useEffect(() => {
+    const interval = setInterval(() => {
+      devicesApi.getByWorkspace(id)
+        .then(res => setDevices(res.data?.data || []))
+        .catch(() => {});
+    }, 30_000);
+    return () => clearInterval(interval);
+  }, [id]);
+
+  const handleDeleteDevice = async (deviceId) => {
+    if (!window.confirm('Remove this device from the workspace? Files on the device are not deleted.')) return;
+    try {
+      await devicesApi.delete(deviceId, id);
+      setDevices(prev => prev.filter(d => d.id !== deviceId));
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to remove device');
+    }
+  };
+
+  const onlineCount = devices.filter(d => d.status === 'ONLINE').length;
+
+  return (
+    <div style={{ display: 'flex', minHeight: '100vh', background: 'var(--bg-primary)' }}>
+      <Sidebar active="/workspaces" />
+
+      <main style={{ flex: 1, padding: '40px 48px', overflowY: 'auto', animation: 'fadeInUp 0.4s ease both' }}>
+
+        {/* Back nav */}
+        <button
+          id="back-to-dashboard"
+          type="button"
+          onClick={() => navigate('/dashboard')}
+          style={{
+            display: 'inline-flex', alignItems: 'center', gap: 6,
+            background: 'transparent', border: 'none', cursor: 'pointer',
+            color: 'var(--text-muted)', fontSize: '0.8125rem', marginBottom: 24, padding: 0,
+          }}
+        >
+          <ArrowLeftIcon /> Back to Dashboard
+        </button>
+
+        {loading ? (
+          <div style={{ color: 'var(--text-muted)', padding: '48px 0', textAlign: 'center' }}>Loading workspace…</div>
+        ) : error ? (
+          <div className="alert alert-error" style={{ marginBottom: 24 }}>{error}</div>
+        ) : !workspace ? (
+          <div style={{ color: 'var(--text-muted)', textAlign: 'center', padding: 48 }}>Workspace not found.</div>
+        ) : (
+          <>
+            {/* Header */}
+            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 32, gap: 24 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+                <div style={{
+                  width: 52, height: 52, borderRadius: 14,
+                  background: 'linear-gradient(135deg, rgba(59,130,246,0.2), rgba(139,92,246,0.2))',
+                  border: '1px solid rgba(59,130,246,0.2)',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-blue)',
+                }}>
+                  <FolderIcon />
+                </div>
+                <div>
+                  <h1 style={{ fontSize: '1.625rem', fontWeight: 800, letterSpacing: '-0.03em', marginBottom: 2 }}>
+                    {workspace.name}
+                  </h1>
+                  <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem' }}>
+                    {workspace.description || 'No description'} · <span style={{ color: 'var(--accent-green)' }}>{workspace.status}</span>
+                  </p>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+                <button
+                  id="refresh-workspace"
+                  type="button"
+                  className="btn btn-outline"
+                  style={{ width: 'auto', padding: '8px 14px', gap: 6, fontSize: '0.8125rem' }}
+                  onClick={load}
+                >
+                  <RefreshIcon /> Refresh
+                </button>
+                <button
+                  id="edit-workspace"
+                  type="button"
+                  className="btn btn-outline"
+                  style={{ width: 'auto', padding: '8px 14px', gap: 6, fontSize: '0.8125rem' }}
+                >
+                  <EditIcon /> Edit
+                </button>
+              </div>
+            </div>
+
+            {/* Stats row */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16, marginBottom: 32 }}>
+              {[
+                {
+                  icon: <ServerIcon />, color: 'blue',
+                  value: `${onlineCount} / ${devices.length}`,
+                  label: 'Devices Online',
+                },
+                {
+                  icon: <UsersIcon />, color: 'purple',
+                  value: members.length || '—',
+                  label: 'Members',
+                },
+                {
+                  icon: <HardDriveIcon />, color: 'cyan',
+                  value: formatBytes(devices.reduce((sum, d) => sum + (d.total_storage_bytes || 0), 0)),
+                  label: 'Total Storage',
+                },
+              ].map((s, i) => (
+                <div className="stat-card" key={i}>
+                  <div className={`stat-icon ${s.color}`} style={{ width: 36, height: 36 }}>{s.icon}</div>
+                  <div className="stat-value" style={{ fontSize: '1.5rem' }}>{s.value}</div>
+                  <div className="stat-label">{s.label}</div>
+                </div>
+              ))}
+            </div>
+
+            {/* Tabs */}
+            <div style={{ display: 'flex', gap: 4, marginBottom: 24, borderBottom: '1px solid var(--border-default)', paddingBottom: 0 }}>
+              {[
+                { id: 'devices', label: 'Devices', icon: <ServerIcon /> },
+                { id: 'members', label: 'Members', icon: <UsersIcon /> },
+              ].map(tab => (
+                <button
+                  key={tab.id}
+                  id={`tab-${tab.id}`}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  style={{
+                    display: 'flex', alignItems: 'center', gap: 6,
+                    padding: '10px 16px',
+                    background: 'transparent', border: 'none',
+                    borderBottom: activeTab === tab.id ? '2px solid var(--accent-blue)' : '2px solid transparent',
+                    color: activeTab === tab.id ? 'var(--text-primary)' : 'var(--text-muted)',
+                    fontWeight: activeTab === tab.id ? 600 : 400,
+                    fontSize: '0.875rem', cursor: 'pointer',
+                    marginBottom: '-1px', transition: 'all 0.15s',
+                  }}
+                >
+                  {tab.icon} {tab.label}
+                  {tab.id === 'devices' && (
+                    <span style={{
+                      fontSize: '0.7rem', fontWeight: 700,
+                      padding: '1px 6px', borderRadius: 10,
+                      background: 'rgba(59,130,246,0.12)', color: 'var(--accent-blue)',
+                    }}>{devices.length}</span>
+                  )}
+                  {tab.id === 'members' && members.length > 0 && (
+                    <span style={{
+                      fontSize: '0.7rem', fontWeight: 700,
+                      padding: '1px 6px', borderRadius: 10,
+                      background: 'rgba(139,92,246,0.12)', color: 'var(--accent-purple)',
+                    }}>{members.length}</span>
+                  )}
+                </button>
+              ))}
+            </div>
+
+            {/* ── Devices tab ── */}
+            {activeTab === 'devices' && (
+              <>
+                {devices.length === 0 ? (
+                  <div className="empty-state">
+                    <ServerIcon />
+                    <h3>No Devices Connected</h3>
+                    <p>
+                      Install the MSPK Connector on a Windows PC, sign in, and select this workspace
+                      to register it as a storage device.
+                    </p>
+                    <Link to="/dashboard" className="btn btn-primary" style={{ width: 'auto', padding: '10px 20px' }}>
+                      Download Connector
+                    </Link>
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    {devices.map(device => (
+                      <div
+                        key={device.id}
+                        style={{
+                          background: 'var(--bg-card)',
+                          border: '1px solid var(--border-default)',
+                          borderRadius: 14,
+                          padding: '20px 24px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 20,
+                          transition: 'border-color 0.2s',
+                          ...(device.status === 'ONLINE' ? { borderColor: 'rgba(16,185,129,0.2)' } : {}),
+                        }}
+                      >
+                        {/* Device icon */}
+                        <div style={{
+                          width: 44, height: 44, borderRadius: 12, flexShrink: 0,
+                          background: device.status === 'ONLINE'
+                            ? 'rgba(16,185,129,0.1)'
+                            : 'rgba(100,116,139,0.1)',
+                          display: 'flex', alignItems: 'center', justifyContent: 'center',
+                          color: device.status === 'ONLINE' ? '#10B981' : 'var(--text-muted)',
+                        }}>
+                          <ServerIcon />
+                        </div>
+
+                        {/* Device info */}
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
+                            <span style={{ fontWeight: 700, fontSize: '0.9375rem' }}>{device.device_name}</span>
+                            <StatusBadge status={device.status} />
+                            <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', background: 'var(--bg-secondary)', padding: '2px 7px', borderRadius: 6 }}>
+                              {device.os_type}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+                            {device.storage_path && (
+                              <span style={{ fontFamily: 'monospace', fontSize: '0.75rem' }}>📁 {device.storage_path}</span>
+                            )}
+                            <span>Last seen: {timeAgo(device.last_seen)}</span>
+                          </div>
+                        </div>
+
+                        {/* Storage bar */}
+                        <div style={{ minWidth: 160, flexShrink: 0 }}>
+                          <StorageBar
+                            used={device.used_space}
+                            total={device.total_storage_bytes}
+                          />
+                        </div>
+
+                        {/* Remove button */}
+                        <button
+                          id={`remove-device-${device.id}`}
+                          type="button"
+                          title="Remove device"
+                          onClick={() => handleDeleteDevice(device.id)}
+                          style={{
+                            background: 'transparent', border: 'none', cursor: 'pointer',
+                            color: 'var(--text-muted)', padding: 6, borderRadius: 6,
+                            flexShrink: 0, transition: 'color 0.15s, background 0.15s',
+                          }}
+                          onMouseOver={e => { e.currentTarget.style.color = '#ef4444'; e.currentTarget.style.background = 'rgba(239,68,68,0.08)'; }}
+                          onMouseOut={e => { e.currentTarget.style.color = 'var(--text-muted)'; e.currentTarget.style.background = 'transparent'; }}
+                        >
+                          <TrashIcon />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* ── Members tab ── */}
+            {activeTab === 'members' && (
+              <>
+                {members.length === 0 ? (
+                  <div className="empty-state">
+                    <UsersIcon />
+                    <h3>No Members Yet</h3>
+                    <p>Invite members to this workspace by email (coming in Phase 5).</p>
+                  </div>
+                ) : (
+                  <div style={{
+                    background: 'var(--bg-card)',
+                    border: '1px solid var(--border-default)',
+                    borderRadius: 14, overflow: 'hidden',
+                  }}>
+                    {members.map((m, i) => (
+                      <div key={m.id || i} style={{
+                        display: 'flex', alignItems: 'center', gap: 14,
+                        padding: '14px 20px',
+                        borderBottom: i < members.length - 1 ? '1px solid var(--border-default)' : 'none',
+                      }}>
+                        <div style={{
+                          width: 36, height: 36, borderRadius: '50%',
+                          background: 'var(--gradient-brand)',
+                          display: 'flex', alignItems: 'center', justifyContent: 'center',
+                          fontSize: '0.8rem', fontWeight: 700, color: 'white', flexShrink: 0,
+                        }}>
+                          {(m.name || m.email || 'U')[0].toUpperCase()}
+                        </div>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>{m.name || m.email || `User ${m.auth_user_id}`}</div>
+                          <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>{m.email || ''}</div>
+                        </div>
+                        <span style={{
+                          fontSize: '0.75rem', fontWeight: 600, padding: '3px 10px',
+                          borderRadius: 20, background: 'rgba(139,92,246,0.1)',
+                          color: 'var(--accent-purple)', border: '1px solid rgba(139,92,246,0.2)',
+                        }}>
+                          {m.role_name || 'Member'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </>
+        )}
+      </main>
+
+      {/* Inline keyframes for pulse dot */}
+      <style>{`
+        @keyframes pulse-dot {
+          0%, 100% { opacity: 1; }
+          50% { opacity: 0.4; }
+        }
+      `}</style>
+    </div>
+  );
+}

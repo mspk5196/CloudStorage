@@ -1,0 +1,288 @@
+package service
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"time"
+)
+
+// APIClient handles all HTTP communication with the MSPK Cloud backend.
+type APIClient struct {
+	baseURL   string
+	userToken string
+	client    *http.Client
+}
+
+// NewAPIClient creates a new API client for the given backend URL.
+func NewAPIClient(baseURL string) *APIClient {
+	return &APIClient{
+		baseURL: baseURL,
+		client: &http.Client{
+			Timeout: 15 * time.Second,
+		},
+	}
+}
+
+// SetUserToken sets the user JWT for authenticated requests.
+func (c *APIClient) SetUserToken(token string) {
+	c.userToken = token
+}
+
+// SetBackendURL updates the backend URL (e.g., from settings).
+func (c *APIClient) SetBackendURL(url string) {
+	c.baseURL = url
+}
+
+// ─────────────────────────────────────────────────────────────
+// Auth
+// ─────────────────────────────────────────────────────────────
+
+// LoginResult contains the JWT and basic user info after a successful login.
+type LoginResult struct {
+	UserToken  string                 `json:"userToken"`
+	AuthUserID string                 `json:"authUserId"`
+	User       map[string]interface{} `json:"user"`
+}
+
+// Login authenticates against the MSPK Auth Service via the backend proxy.
+func (c *APIClient) Login(email, password string) (*LoginResult, error) {
+	body := map[string]string{"email": email, "password": password}
+	resp, err := c.post("/api/auth/login", body, false)
+	if err != nil {
+		return nil, err
+	}
+
+	// The MSPK Auth Service may return the token under different key names.
+	// We use a flexible struct that captures all known variants (mirrors the
+	// web portal's AuthContext fallback logic).
+	var result struct {
+		Success bool   `json:"success"`
+		Message string `json:"message"`
+
+		// Top-level token variants (some MSPK versions return here directly)
+		AccessToken string `json:"access_token"`
+		AccessToken2 string `json:"accessToken"`
+		UserToken   string `json:"user_token"`
+
+		Data struct {
+			// Nested token variants
+			AccessToken  string                 `json:"access_token"`
+			AccessToken2 string                 `json:"accessToken"`
+			UserToken    string                 `json:"user_token"`
+			AuthUserID   string                 `json:"auth_user_id"`
+			User         map[string]interface{} `json:"user"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(resp, &result); err != nil {
+		return nil, fmt.Errorf("failed to parse login response: %w", err)
+	}
+	if !result.Success {
+		return nil, fmt.Errorf("%s", result.Message)
+	}
+
+	// Pick whichever token field is populated — same priority as web portal
+	token := firstNonEmpty(
+		result.Data.AccessToken,
+		result.Data.AccessToken2,
+		result.Data.UserToken,
+		result.AccessToken,
+		result.AccessToken2,
+		result.UserToken,
+	)
+	if token == "" {
+		return nil, fmt.Errorf("login succeeded but no token was returned — check backend logs for the full MSPK response shape")
+	}
+
+	return &LoginResult{
+		UserToken:  token,
+		AuthUserID: result.Data.AuthUserID,
+		User:       result.Data.User,
+	}, nil
+}
+
+// firstNonEmpty returns the first non-empty string from the provided values.
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// ─────────────────────────────────────────────────────────────
+// Workspaces
+// ─────────────────────────────────────────────────────────────
+
+// GetWorkspaces returns the workspaces the logged-in user can access.
+func (c *APIClient) GetWorkspaces() ([]map[string]interface{}, error) {
+	resp, err := c.get("/api/workspaces", true)
+	if err != nil {
+		return nil, err
+	}
+
+	var result struct {
+		Success bool                     `json:"success"`
+		Message string                   `json:"message"`
+		Data    []map[string]interface{} `json:"data"`
+	}
+	if err := json.Unmarshal(resp, &result); err != nil {
+		return nil, fmt.Errorf("failed to parse workspaces response: %w", err)
+	}
+	if !result.Success {
+		return nil, fmt.Errorf("%s", result.Message)
+	}
+	return result.Data, nil
+}
+
+// ─────────────────────────────────────────────────────────────
+// Devices
+// ─────────────────────────────────────────────────────────────
+
+// RegisterDeviceRequest holds the registration payload.
+type RegisterDeviceRequest struct {
+	WorkspaceID string `json:"workspaceId"`
+	DeviceName  string `json:"name"`
+	StoragePath string `json:"storagePath"`
+	OSType      string `json:"osType"`
+}
+
+// RegisterDeviceResult holds the response from device registration.
+type RegisterDeviceResult struct {
+	DeviceID    string `json:"deviceId"`
+	DeviceToken string `json:"deviceToken"`
+}
+
+// RegisterDevice registers this PC as a storage device.
+// Returns the device_token that the Connector must persist for heartbeat auth.
+func (c *APIClient) RegisterDevice(req RegisterDeviceRequest) (*RegisterDeviceResult, error) {
+	resp, err := c.post("/api/devices/register", req, true)
+	if err != nil {
+		return nil, err
+	}
+
+	var result struct {
+		Success bool   `json:"success"`
+		Message string `json:"message"`
+		Data    struct {
+			ID          interface{} `json:"id"`
+			DeviceToken string      `json:"device_token"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(resp, &result); err != nil {
+		return nil, fmt.Errorf("failed to parse register device response: %w", err)
+	}
+	if !result.Success {
+		return nil, fmt.Errorf("%s", result.Message)
+	}
+
+	deviceID := fmt.Sprintf("%v", result.Data.ID)
+	return &RegisterDeviceResult{
+		DeviceID:    deviceID,
+		DeviceToken: result.Data.DeviceToken,
+	}, nil
+}
+
+// Heartbeat sends a heartbeat ping using the device token.
+func (c *APIClient) Heartbeat(deviceToken string) error {
+	req, err := http.NewRequest("POST", c.baseURL+"/api/devices/heartbeat", nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Device "+deviceToken)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("heartbeat request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= 400 {
+		body, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("heartbeat rejected (HTTP %d): %s", resp.StatusCode, string(body))
+	}
+	return nil
+}
+
+// Disconnect sends a graceful disconnect signal using the device token.
+func (c *APIClient) Disconnect(deviceToken string) error {
+	req, err := http.NewRequest("POST", c.baseURL+"/api/devices/disconnect", nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Device "+deviceToken)
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("disconnect request failed: %w", err)
+	}
+	defer resp.Body.Close()
+	return nil
+}
+
+// ─────────────────────────────────────────────────────────────
+// HTTP helpers
+// ─────────────────────────────────────────────────────────────
+
+// get performs an authenticated GET request.
+func (c *APIClient) get(path string, withUserAuth bool) ([]byte, error) {
+	req, err := http.NewRequest("GET", c.baseURL+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	if withUserAuth && c.userToken != "" {
+		req.Header.Set("Authorization", "Bearer "+c.userToken)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("GET %s failed: %w", path, err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read response body: %w", err)
+	}
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("API error (HTTP %d): %s", resp.StatusCode, string(body))
+	}
+	return body, nil
+}
+
+// post performs a JSON POST request.
+func (c *APIClient) post(path string, payload interface{}, withUserAuth bool) ([]byte, error) {
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal payload: %w", err)
+	}
+
+	req, err := http.NewRequest("POST", c.baseURL+path, bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if withUserAuth && c.userToken != "" {
+		req.Header.Set("Authorization", "Bearer "+c.userToken)
+	}
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("POST %s failed: %w", path, err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read response body: %w", err)
+	}
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("API error (HTTP %d): %s", resp.StatusCode, string(body))
+	}
+	return body, nil
+}

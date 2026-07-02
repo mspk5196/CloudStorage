@@ -1,28 +1,363 @@
-import {useState} from 'react';
-import logo from './assets/images/logo-universal.png';
+import { useState, useEffect } from 'react';
+import { Login, GetWorkspaces, RegisterDevice, GetConnectionState, GetHostname, GetDefaultStoragePath, SetStoragePath, Disconnect } from '../wailsjs/go/main/App';
 import './App.css';
-import {Greet} from "../wailsjs/go/main/App";
 
-function App() {
-    const [resultText, setResultText] = useState("Please enter your name below 👇");
-    const [name, setName] = useState('');
-    const updateName = (e) => setName(e.target.value);
-    const updateResultText = (result) => setResultText(result);
+// ─── Step constants ───────────────────────────────────────────
+const STEPS = {
+  LOADING:      'loading',
+  LOGIN:        'login',
+  WORKSPACE:    'workspace',
+  STORAGE:      'storage',
+  REGISTER:     'register',
+  CONNECTED:    'connected',
+};
 
-    function greet() {
-        Greet(name).then(updateResultText);
-    }
+// ─── Icons ────────────────────────────────────────────────────
+const CloudIcon = () => (
+  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/>
+  </svg>
+);
+const CheckIcon = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+    <polyline points="20 6 9 17 4 12"/>
+  </svg>
+);
+const FolderIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>
+  </svg>
+);
+const ServerIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/>
+    <line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>
+  </svg>
+);
+const SpinnerIcon = () => (
+  <svg className="spinner" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+    <path d="M21 12a9 9 0 1 1-6.219-8.56"/>
+  </svg>
+);
 
-    return (
-        <div id="App">
-            <img src={logo} id="logo" alt="logo"/>
-            <div id="result" className="result">{resultText}</div>
-            <div id="input" className="input-box">
-                <input id="name" className="input" onChange={updateName} autoComplete="off" name="input" type="text"/>
-                <button className="btn" onClick={greet}>Greet</button>
+// ─── Step indicator ───────────────────────────────────────────
+const STEP_LABELS = ['Login', 'Workspace', 'Storage', 'Register'];
+const STEP_ORDER  = [STEPS.LOGIN, STEPS.WORKSPACE, STEPS.STORAGE, STEPS.REGISTER, STEPS.CONNECTED];
+
+function StepIndicator({ step }) {
+  const currentIdx = STEP_ORDER.indexOf(step);
+  if (currentIdx < 0) return null;
+
+  return (
+    <div className="step-indicator">
+      {STEP_LABELS.map((label, i) => {
+        const done    = i < currentIdx;
+        const active  = i === currentIdx;
+        return (
+          <div key={label} className="step-item">
+            <div className={`step-circle ${done ? 'done' : active ? 'active' : ''}`}>
+              {done ? <CheckIcon /> : i + 1}
             </div>
-        </div>
-    )
+            <span className={`step-label ${active ? 'active' : ''}`}>{label}</span>
+            {i < STEP_LABELS.length - 1 && (
+              <div className={`step-line ${done ? 'done' : ''}`} />
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
-export default App
+// ─── Main App ─────────────────────────────────────────────────
+export default function App() {
+  const [step,       setStep]       = useState(STEPS.LOADING);
+  const [error,      setError]      = useState('');
+  const [loading,    setLoading]    = useState(false);
+
+  // Login form
+  const [email,    setEmail]    = useState('');
+  const [password, setPassword] = useState('');
+
+  // Workspace selection
+  const [workspaces,         setWorkspaces]         = useState([]);
+  const [selectedWorkspace,  setSelectedWorkspace]  = useState(null);
+
+  // Storage path
+  const [storagePath, setStoragePath] = useState('');
+
+  // Device name
+  const [hostname,    setHostname]    = useState('');
+  const [deviceName,  setDeviceName]  = useState('');
+
+  // Connected state
+  const [connState, setConnState] = useState(null);
+
+  // ── On mount: check if already registered ─────────────────
+  useEffect(() => {
+    GetConnectionState().then(state => {
+      if (state.connected) {
+        setConnState(state);
+        setStep(STEPS.CONNECTED);
+      } else {
+        setStep(STEPS.LOGIN);
+      }
+    }).catch(() => setStep(STEPS.LOGIN));
+  }, []);
+
+  const err = (msg) => { setError(msg); setLoading(false); };
+
+  // ── Step 1: Login ─────────────────────────────────────────
+  async function handleLogin(e) {
+    e.preventDefault();
+    setError('');
+    if (!email || !password) return err('Email and password are required.');
+    setLoading(true);
+    try {
+      const res = await Login(email, password);
+      if (!res.success) return err(res.error || 'Login failed.');
+      setLoading(false);
+
+      // Fetch workspaces
+      setLoading(true);
+      const wsRes = await GetWorkspaces();
+      if (!wsRes.success) return err(wsRes.error || 'Failed to load workspaces.');
+      setWorkspaces(wsRes.data || []);
+      setLoading(false);
+      setStep(STEPS.WORKSPACE);
+    } catch (e) { err(e.message || 'Unexpected error'); }
+  }
+
+  // ── Step 2: Workspace selection ───────────────────────────
+  function handleSelectWorkspace(ws) {
+    setSelectedWorkspace(ws);
+    setError('');
+  }
+  async function handleWorkspaceNext() {
+    if (!selectedWorkspace) return err('Please select a workspace.');
+    setError('');
+    const defaultPath = await GetDefaultStoragePath();
+    setStoragePath(defaultPath);
+    setStep(STEPS.STORAGE);
+  }
+
+  // ── Step 3: Storage path ──────────────────────────────────
+  async function handleStorageNext() {
+    if (!storagePath.trim()) return err('Please enter a storage path.');
+    setError('');
+    setLoading(true);
+    const res = await SetStoragePath(storagePath.trim());
+    setLoading(false);
+    if (!res.success) return err(res.error || 'Invalid path.');
+
+    // Load hostname for device name
+    const h = await GetHostname();
+    setHostname(h);
+    setDeviceName(h);
+    setStep(STEPS.REGISTER);
+  }
+
+  // ── Step 4: Register device ───────────────────────────────
+  async function handleRegister() {
+    if (!deviceName.trim()) return err('Device name is required.');
+    setError('');
+    setLoading(true);
+    try {
+      const res = await RegisterDevice(
+        String(selectedWorkspace.id),
+        selectedWorkspace.name,
+        deviceName.trim()
+      );
+      setLoading(false);
+      if (!res.success) return err(res.error || 'Registration failed.');
+
+      const state = await GetConnectionState();
+      setConnState(state);
+      setStep(STEPS.CONNECTED);
+    } catch (e) { err(e.message || 'Unexpected error'); }
+  }
+
+  // ── Disconnect ────────────────────────────────────────────
+  async function handleDisconnect() {
+    setLoading(true);
+    await Disconnect();
+    setLoading(false);
+    setConnState(null);
+    setEmail(''); setPassword('');
+    setSelectedWorkspace(null);
+    setStep(STEPS.LOGIN);
+  }
+
+  // ─────────────────────────────────────────────────────────
+  if (step === STEPS.LOADING) {
+    return (
+      <div className="app-root center">
+        <SpinnerIcon />
+        <p style={{ marginTop: 12, color: 'var(--muted)' }}>Loading…</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="app-root">
+      {/* Header */}
+      <div className="header">
+        <div className="brand">
+          <div className="brand-icon"><CloudIcon /></div>
+          <div>
+            <div className="brand-name">MSPK Connector</div>
+            <div className="brand-sub">Storage Agent</div>
+          </div>
+        </div>
+      </div>
+
+      {/* Step Indicator (only during setup steps) */}
+      {step !== STEPS.CONNECTED && <StepIndicator step={step} />}
+
+      {/* Content */}
+      <div className="content">
+
+        {/* ── Connected screen ── */}
+        {step === STEPS.CONNECTED && (
+          <div className="screen center">
+            <div className="status-dot online pulse" />
+            <h2 className="screen-title">Connected</h2>
+            <p className="screen-sub">Your device is online and sending heartbeats.</p>
+
+            <div className="info-card">
+              <div className="info-row">
+                <ServerIcon />
+                <span className="info-label">Device</span>
+                <span className="info-value">{connState?.deviceName || '—'}</span>
+              </div>
+              <div className="info-row">
+                <FolderIcon />
+                <span className="info-label">Workspace</span>
+                <span className="info-value">{connState?.workspaceName || '—'}</span>
+              </div>
+              <div className="info-row">
+                <FolderIcon />
+                <span className="info-label">Storage</span>
+                <span className="info-value path">{connState?.storagePath || '—'}</span>
+              </div>
+            </div>
+
+            <button className="btn btn-outline danger" onClick={handleDisconnect} disabled={loading}>
+              {loading ? <SpinnerIcon /> : 'Disconnect'}
+            </button>
+          </div>
+        )}
+
+        {/* ── Login ── */}
+        {step === STEPS.LOGIN && (
+          <div className="screen">
+            <h2 className="screen-title">Sign in to MSPK</h2>
+            <p className="screen-sub">Use your MSPK account credentials.</p>
+            <form onSubmit={handleLogin} className="form">
+              <div className="field">
+                <label>Email</label>
+                <input
+                  id="email" type="email" value={email}
+                  onChange={e => setEmail(e.target.value)}
+                  placeholder="you@example.com" autoComplete="email"
+                />
+              </div>
+              <div className="field">
+                <label>Password</label>
+                <input
+                  id="password" type="password" value={password}
+                  onChange={e => setPassword(e.target.value)}
+                  placeholder="••••••••" autoComplete="current-password"
+                />
+              </div>
+              {error && <div className="error-msg">{error}</div>}
+              <button className="btn btn-primary" type="submit" disabled={loading}>
+                {loading ? <><SpinnerIcon /> Signing in…</> : 'Continue →'}
+              </button>
+            </form>
+          </div>
+        )}
+
+        {/* ── Workspace selection ── */}
+        {step === STEPS.WORKSPACE && (
+          <div className="screen">
+            <h2 className="screen-title">Select Workspace</h2>
+            <p className="screen-sub">Choose the workspace this device will serve storage for.</p>
+            <div className="workspace-list">
+              {workspaces.length === 0 && (
+                <div className="empty-notice">No workspaces found. Create one in the portal first.</div>
+              )}
+              {workspaces.map(ws => (
+                <button
+                  key={ws.id}
+                  className={`workspace-item ${selectedWorkspace?.id === ws.id ? 'selected' : ''}`}
+                  onClick={() => handleSelectWorkspace(ws)}
+                >
+                  <div className="ws-icon"><FolderIcon /></div>
+                  <div className="ws-info">
+                    <div className="ws-name">{ws.name}</div>
+                    <div className="ws-desc">{ws.description || 'No description'}</div>
+                  </div>
+                  {selectedWorkspace?.id === ws.id && (
+                    <div className="ws-check"><CheckIcon /></div>
+                  )}
+                </button>
+              ))}
+            </div>
+            {error && <div className="error-msg">{error}</div>}
+            <button className="btn btn-primary" onClick={handleWorkspaceNext} disabled={!selectedWorkspace}>
+              Continue →
+            </button>
+          </div>
+        )}
+
+        {/* ── Storage path ── */}
+        {step === STEPS.STORAGE && (
+          <div className="screen">
+            <h2 className="screen-title">Storage Location</h2>
+            <p className="screen-sub">Files in this folder will be indexed and accessible through the portal.</p>
+            <div className="form">
+              <div className="field">
+                <label><FolderIcon /> Storage Path</label>
+                <input
+                  id="storagePath" type="text" value={storagePath}
+                  onChange={e => setStoragePath(e.target.value)}
+                  placeholder="C:\MSPK Cloud"
+                />
+                <span className="field-hint">The folder will be created if it doesn't exist.</span>
+              </div>
+              {error && <div className="error-msg">{error}</div>}
+              <button className="btn btn-primary" onClick={handleStorageNext} disabled={loading}>
+                {loading ? <><SpinnerIcon /> Validating…</> : 'Continue →'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ── Register device ── */}
+        {step === STEPS.REGISTER && (
+          <div className="screen">
+            <h2 className="screen-title">Register Device</h2>
+            <p className="screen-sub">Give this machine a recognisable name in the workspace.</p>
+            <div className="form">
+              <div className="field">
+                <label><ServerIcon /> Device Name</label>
+                <input
+                  id="deviceName" type="text" value={deviceName}
+                  onChange={e => setDeviceName(e.target.value)}
+                  placeholder={hostname || 'MY-PC'}
+                />
+                <span className="field-hint">Detected hostname: <strong>{hostname}</strong></span>
+              </div>
+              {error && <div className="error-msg">{error}</div>}
+              <button className="btn btn-primary" onClick={handleRegister} disabled={loading}>
+                {loading ? <><SpinnerIcon /> Registering…</> : 'Register & Connect'}
+              </button>
+            </div>
+          </div>
+        )}
+
+      </div>
+    </div>
+  );
+}

@@ -285,25 +285,34 @@ export default function DashboardPage() {
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 16 }}>
               {workspaces.map(ws => (
-                <div key={ws.id || ws.uuid} className="stat-card" style={{ cursor: 'pointer' }}>
-                  <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 12 }}>
-                    <div className="stat-icon blue"><FolderIcon /></div>
-                    <span style={{
-                      fontSize: '0.7rem', fontWeight: 600, padding: '2px 8px',
-                      borderRadius: 20, background: 'rgba(16,185,129,0.12)',
-                      color: 'var(--accent-green)', border: '1px solid rgba(16,185,129,0.2)'
-                    }}>{ws.status || 'ACTIVE'}</span>
+                <Link
+                  key={ws.id || ws.uuid}
+                  to={`/workspaces/${ws.id}`}
+                  style={{ textDecoration: 'none', color: 'inherit' }}
+                >
+                  <div className="stat-card" style={{ cursor: 'pointer', transition: 'border-color 0.2s, transform 0.2s' }}
+                    onMouseOver={e => { e.currentTarget.style.borderColor = 'rgba(59,130,246,0.4)'; e.currentTarget.style.transform = 'translateY(-2px)'; }}
+                    onMouseOut={e => { e.currentTarget.style.borderColor = ''; e.currentTarget.style.transform = ''; }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 12 }}>
+                      <div className="stat-icon blue"><FolderIcon /></div>
+                      <span style={{
+                        fontSize: '0.7rem', fontWeight: 600, padding: '2px 8px',
+                        borderRadius: 20, background: 'rgba(16,185,129,0.12)',
+                        color: 'var(--accent-green)', border: '1px solid rgba(16,185,129,0.2)'
+                      }}>{ws.status || 'ACTIVE'}</span>
+                    </div>
+                    <div style={{ fontWeight: 700, fontSize: '1rem', marginBottom: 4 }}>{ws.name}</div>
+                    <div style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', marginBottom: 16 }}>
+                      {ws.description || 'No description'}
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end' }}>
+                      <span style={{ fontSize: '0.8125rem', color: 'var(--text-accent)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                        Open <ArrowRightIcon />
+                      </span>
+                    </div>
                   </div>
-                  <div style={{ fontWeight: 700, fontSize: '1rem', marginBottom: 4 }}>{ws.name}</div>
-                  <div style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', marginBottom: 16 }}>
-                    {ws.description || 'No description'}
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end' }}>
-                    <span style={{ fontSize: '0.8125rem', color: 'var(--text-accent)', display: 'flex', alignItems: 'center', gap: 4 }}>
-                      Open <ArrowRightIcon />
-                    </span>
-                  </div>
-                </div>
+                </Link>
               ))}
             </div>
           )}

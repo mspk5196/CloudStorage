@@ -8,8 +8,16 @@ const router = express.Router();
 router.use(requireAuth);
 
 function getAuthUserId(req) {
-  // MSPK Auth token payload — user id may be under different keys
-  return req.user?.auth_user_id || req.user?.id || req.user?.user_id || req.user?.sub;
+  const u = req.user;
+  if (!u) return null;
+  return u.userId
+      || u.auth_user_id
+      || u.id
+      || u.user_id
+      || u.sub
+      || u.user?.id
+      || u.user?.userId
+      || u.user?.sub;
 }
 
 /**

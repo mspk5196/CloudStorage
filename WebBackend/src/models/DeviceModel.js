@@ -1,5 +1,11 @@
 import pool from '../config/db.js';
 import { v4 as uuidv4 } from 'uuid';
+import crypto from 'crypto';
+
+/** Generate a secure random device token */
+function generateDeviceToken() {
+  return 'dt_' + crypto.randomBytes(32).toString('hex');
+}
 
 export const DeviceModel = {
   /** Register a new device or update existing if name + workspace matches */
@@ -10,14 +16,23 @@ export const DeviceModel = {
 
       // Check if device with this name already exists in the workspace
       const [existing] = await conn.query(`
-        SELECT id, uuid FROM devices 
+        SELECT id, uuid, device_token FROM devices 
         WHERE workspace_id = ? AND device_name = ? AND status != 'DELETED'
       `, [workspaceId, name]);
 
       let deviceId;
+      let deviceToken;
 
       if (existing.length > 0) {
-        deviceId = existing[0].id;
+        deviceId    = existing[0].id;
+        deviceToken = existing[0].device_token;
+
+        // If no token yet (legacy device), generate one now
+        if (!deviceToken) {
+          deviceToken = generateDeviceToken();
+          await conn.query(`UPDATE devices SET device_token = ? WHERE id = ?`, [deviceToken, deviceId]);
+        }
+
         // Update existing device
         await conn.query(`
           UPDATE devices 
@@ -36,10 +51,12 @@ export const DeviceModel = {
       } else {
         // Create new device
         const deviceUuid = uuidv4();
+        deviceToken = generateDeviceToken();
+
         const [result] = await conn.query(`
-          INSERT INTO devices (uuid, workspace_id, auth_user_id, device_name, os_type, status)
-          VALUES (?, ?, ?, ?, ?, 'ONLINE')
-        `, [deviceUuid, workspaceId, authUserId, name, osType || 'WINDOWS']);
+          INSERT INTO devices (uuid, workspace_id, auth_user_id, device_name, os_type, status, device_token)
+          VALUES (?, ?, ?, ?, ?, 'ONLINE', ?)
+        `, [deviceUuid, workspaceId, authUserId, name, osType || 'WINDOWS', deviceToken]);
         
         deviceId = result.insertId;
 
@@ -59,6 +76,8 @@ export const DeviceModel = {
         WHERE d.id = ?
       `, [deviceId]);
       
+      // Attach the token to the returned object (only exposed on register/re-register)
+      device.device_token = deviceToken;
       return device;
     } catch (err) {
       await conn.rollback();
@@ -71,7 +90,10 @@ export const DeviceModel = {
   /** Get all active devices for a workspace */
   async getByWorkspace(workspaceId) {
     const [rows] = await pool.query(`
-      SELECT d.*, ds.total_space as total_storage_bytes, ds.storage_path
+      SELECT d.id, d.uuid, d.workspace_id, d.auth_user_id, d.device_name,
+             d.os_type, d.status, d.last_seen, d.created_at, d.updated_at,
+             ds.total_space as total_storage_bytes, ds.used_space, ds.free_space,
+             ds.storage_path, ds.last_scan_at
       FROM devices d
       LEFT JOIN device_storage ds ON ds.device_id = d.id
       WHERE d.workspace_id = ? AND d.status != 'DELETED'
@@ -80,7 +102,7 @@ export const DeviceModel = {
     return rows;
   },
 
-  /** Update device status (e.g., ONLINE, OFFLINE, MAINTENANCE) */
+  /** Update device status (e.g., ONLINE, OFFLINE, DISCONNECTED) via user JWT */
   async updateStatus(id, status) {
     const [result] = await pool.query(`
       UPDATE devices 
@@ -88,6 +110,48 @@ export const DeviceModel = {
       WHERE id = ?
     `, [status, status, id]);
     return result.affectedRows > 0;
+  },
+
+  /** Heartbeat: called by Connector via device token auth — marks device ONLINE */
+  async heartbeat(id) {
+    const [result] = await pool.query(`
+      UPDATE devices
+      SET status = 'ONLINE', last_seen = CURRENT_TIMESTAMP
+      WHERE id = ? AND status != 'DELETED'
+    `, [id]);
+    return result.affectedRows > 0;
+  },
+
+  /** Mark device OFFLINE (called when Connector disconnects) */
+  async markOffline(id) {
+    const [result] = await pool.query(`
+      UPDATE devices SET status = 'OFFLINE' WHERE id = ? AND status != 'DELETED'
+    `, [id]);
+    return result.affectedRows > 0;
+  },
+
+  /** Find device by its secret token */
+  async findByToken(token) {
+    const [[device]] = await pool.query(`
+      SELECT id, uuid, workspace_id, auth_user_id, device_name, status
+      FROM devices
+      WHERE device_token = ? AND status != 'DELETED'
+      LIMIT 1
+    `, [token]);
+    return device || null;
+  },
+
+  /**
+   * Update storage stats (called by Connector after a scan).
+   * @param {number} deviceId
+   * @param {{ usedSpace: number, freeSpace: number, totalSpace: number, lastScanAt: Date }} stats
+   */
+  async updateStorageStats(deviceId, { usedSpace, freeSpace, totalSpace, lastScanAt }) {
+    await pool.query(`
+      UPDATE device_storage
+      SET used_space = ?, free_space = ?, total_space = ?, last_scan_at = ?
+      WHERE device_id = ?
+    `, [usedSpace, freeSpace, totalSpace, lastScanAt || new Date(), deviceId]);
   },
 
   /** Soft delete device */
