@@ -142,16 +142,33 @@ export const DeviceModel = {
   },
 
   /**
-   * Update storage stats (called by Connector after a scan).
-   * @param {number} deviceId
-   * @param {{ usedSpace: number, freeSpace: number, totalSpace: number, lastScanAt: Date }} stats
+   * Update storage stats (called by Connector heartbeat / after a scan).
+   * Writes to BOTH device_storage (detailed) AND the denormalised columns on
+   * the devices table so the portal can join less.
    */
-  async updateStorageStats(deviceId, { usedSpace, freeSpace, totalSpace, lastScanAt }) {
-    await pool.query(`
-      UPDATE device_storage
-      SET used_space = ?, free_space = ?, total_space = ?, last_scan_at = ?
-      WHERE device_id = ?
-    `, [usedSpace, freeSpace, totalSpace, lastScanAt || new Date(), deviceId]);
+  async updateStorageStats(deviceId, { usedSpace, freeSpace, totalSpace, storagePath, lastScanAt }) {
+    const freeCalc = freeSpace ?? (totalSpace - usedSpace);
+    await Promise.all([
+      pool.query(`
+        INSERT INTO device_storage (device_id, storage_path, total_space, used_space, free_space, last_scan_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE
+          storage_path = VALUES(storage_path),
+          total_space  = VALUES(total_space),
+          used_space   = VALUES(used_space),
+          free_space   = VALUES(free_space),
+          last_scan_at = VALUES(last_scan_at)
+      `, [deviceId, storagePath || null, totalSpace || 0, usedSpace || 0, freeCalc || 0, lastScanAt || new Date()]),
+
+      // Denormalised columns on devices for fast portal queries
+      pool.query(`
+        UPDATE devices
+        SET storage_path        = COALESCE(?, storage_path),
+            total_storage_bytes = COALESCE(?, total_storage_bytes),
+            used_space          = COALESCE(?, used_space)
+        WHERE id = ?
+      `, [storagePath || null, totalSpace || null, usedSpace || null, deviceId]),
+    ]);
   },
 
   /** Soft delete device */
@@ -163,3 +180,4 @@ export const DeviceModel = {
     return result.affectedRows > 0;
   }
 };
+

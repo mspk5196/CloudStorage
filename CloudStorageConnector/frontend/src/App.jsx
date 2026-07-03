@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Login, GetWorkspaces, RegisterDevice, GetConnectionState, GetHostname, GetDefaultStoragePath, SetStoragePath, Disconnect } from '../wailsjs/go/main/App';
+import { Login, GetWorkspaces, RegisterDevice, GetConnectionState, GetHostname, GetDefaultStoragePath, SetStoragePath, Disconnect, GetDiskInfo } from '../wailsjs/go/main/App';
 import './App.css';
 
 // ─── Step constants ───────────────────────────────────────────
@@ -69,6 +69,38 @@ function StepIndicator({ step }) {
   );
 }
 
+// ─── Helpers ──────────────────────────────────────────────────
+function fmtBytes(b) {
+  if (!+b) return '0 B';
+  const k = 1024, s = ['B','KB','MB','GB','TB'], i = Math.floor(Math.log(b) / Math.log(k));
+  return `${parseFloat((b / Math.pow(k, i)).toFixed(1))} ${s[i]}`;
+}
+
+// Disk bar shown on the Connected screen — polls GetDiskInfo on mount
+function ConnectedDiskBar({ storagePath }) {
+  const [info, setInfo] = useState(null);
+  useEffect(() => {
+    if (!storagePath) return;
+    GetDiskInfo().then(r => setInfo(r)).catch(() => {});
+  }, [storagePath]);
+  if (!info || !info.totalBytes) return null;
+  const pct = Math.min(100, Math.round((info.usedBytes / info.totalBytes) * 100));
+  const bar  = pct > 85 ? '#ef4444' : pct > 60 ? '#f59e0b' : '#10b981';
+  return (
+    <div style={{ margin: '12px 0 16px', padding: '12px 14px', background: 'rgba(255,255,255,0.04)', borderRadius: 10, border: '1px solid rgba(255,255,255,0.08)' }}>
+      <div style={{ fontSize: '0.7rem', color: 'rgba(255,255,255,0.4)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 6 }}>Drive Usage</div>
+      <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.6)', display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+        <span>{fmtBytes(info.usedBytes)} used</span>
+        <span>{pct}%</span>
+      </div>
+      <div style={{ height: 5, borderRadius: 4, background: 'rgba(255,255,255,0.08)', overflow: 'hidden' }}>
+        <div style={{ width: `${pct}%`, height: '100%', borderRadius: 4, background: bar, transition: 'width 0.5s ease' }} />
+      </div>
+      <div style={{ fontSize: '0.7rem', color: 'rgba(255,255,255,0.35)', marginTop: 4 }}>{fmtBytes(info.freeBytes)} free of {fmtBytes(info.totalBytes)}</div>
+    </div>
+  );
+}
+
 // ─── Main App ─────────────────────────────────────────────────
 export default function App() {
   const [step,       setStep]       = useState(STEPS.LOADING);
@@ -92,6 +124,9 @@ export default function App() {
 
   // Connected state
   const [connState, setConnState] = useState(null);
+
+  // Disk info (fetched after storage path is confirmed)
+  const [diskInfo, setDiskInfo] = useState(null);
 
   // ── On mount: check if already registered ─────────────────
   useEffect(() => {
@@ -141,7 +176,7 @@ export default function App() {
     setStep(STEPS.STORAGE);
   }
 
-  // ── Step 3: Storage path ──────────────────────────────────
+  // ── Step 3: Storage path ────────────────────────────────────────────
   async function handleStorageNext() {
     if (!storagePath.trim()) return err('Please enter a storage path.');
     setError('');
@@ -149,6 +184,11 @@ export default function App() {
     const res = await SetStoragePath(storagePath.trim());
     setLoading(false);
     if (!res.success) return err(res.error || 'Invalid path.');
+
+    // SetStoragePath now returns disk info
+    if (res.totalBytes != null) {
+      setDiskInfo({ total: res.totalBytes, free: res.freeBytes, used: res.usedBytes });
+    }
 
     // Load hostname for device name
     const h = await GetHostname();
@@ -241,6 +281,9 @@ export default function App() {
                 <span className="info-value path">{connState?.storagePath || '—'}</span>
               </div>
             </div>
+
+            {/* Disk usage bar on connected screen */}
+            <ConnectedDiskBar storagePath={connState?.storagePath} />
 
             <button className="btn btn-outline danger" onClick={handleDisconnect} disabled={loading}>
               {loading ? <SpinnerIcon /> : 'Disconnect'}
@@ -340,7 +383,19 @@ export default function App() {
             <h2 className="screen-title">Register Device</h2>
             <p className="screen-sub">Give this machine a recognisable name in the workspace.</p>
             <div className="form">
-              <div className="field">
+              {diskInfo && (
+                <div style={{ marginBottom: 14 }}>
+                  <div style={{ fontSize: '0.72rem', color: 'rgba(255,255,255,0.45)', marginBottom: 5, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Drive capacity</div>
+                  <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.6)', display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                    <span>{fmtBytes(diskInfo.used)} used</span>
+                    <span>{fmtBytes(diskInfo.total)} total</span>
+                  </div>
+                  <div style={{ height: 5, borderRadius: 4, background: 'rgba(255,255,255,0.08)', overflow: 'hidden' }}>
+                    <div style={{ width: `${Math.min(100, Math.round(diskInfo.used / diskInfo.total * 100))}%`, height: '100%', borderRadius: 4, background: 'linear-gradient(90deg, #3b82f6, #8b5cf6)', transition: 'width 0.5s ease' }} />
+                  </div>
+                  <div style={{ fontSize: '0.72rem', color: 'rgba(255,255,255,0.4)', marginTop: 3 }}>{fmtBytes(diskInfo.free)} free</div>
+                </div>
+              )}
                 <label><ServerIcon /> Device Name</label>
                 <input
                   id="deviceName" type="text" value={deviceName}

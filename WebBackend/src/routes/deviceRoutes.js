@@ -180,11 +180,17 @@ router.post('/disconnect', requireDeviceToken, async (req, res) => {
  */
 router.patch('/storage-stats', requireDeviceToken, async (req, res) => {
   try {
-    const { usedSpace, freeSpace, totalSpace } = req.body;
+    const {
+      usedSpace, freeSpace, totalSpace,
+      // New fields from Go Connector
+      totalStorageBytes, storagePath,
+    } = req.body;
+
     await DeviceModel.updateStorageStats(req.device.id, {
-      usedSpace:  usedSpace  || 0,
-      freeSpace:  freeSpace  || 0,
-      totalSpace: totalSpace || 0,
+      storagePath: storagePath || null,
+      totalSpace:  totalStorageBytes || totalSpace || 0,
+      usedSpace:   usedSpace  || 0,
+      freeSpace:   freeSpace  || 0,
     });
     return res.json({ success: true, message: 'Storage stats updated' });
   } catch (err) {

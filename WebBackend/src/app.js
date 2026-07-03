@@ -5,8 +5,11 @@ import bodyParser from 'body-parser';
 import pool from './config/db.js';
 import authRoutes      from './routes/authRoutes.js';
 import workspaceRoutes from './routes/workspaceRoutes.js';
+import memberRoutes    from './routes/memberRoutes.js';
 import deviceRoutes    from './routes/deviceRoutes.js';
 import fileRoutes      from './routes/fileRoutes.js';
+import folderRoutes    from './routes/folderRoutes.js';
+import aclRoutes       from './routes/aclRoutes.js';
 
 const app = express();
 
@@ -26,6 +29,9 @@ app.use(bodyParser.urlencoded({ extended: true }));
 // ---------------------------------------------------------------------------
 app.use('/api/auth', authRoutes);
 app.use('/api/workspaces', workspaceRoutes);
+app.use('/api/workspaces/:workspaceId/members', memberRoutes);
+app.use('/api/workspaces/:workspaceId/folders',  folderRoutes);
+app.use('/api/workspaces/:workspaceId/acl',      aclRoutes);
 app.use('/api/devices', deviceRoutes);
 app.use('/api/files', fileRoutes);
 

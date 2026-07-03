@@ -7,35 +7,39 @@ import (
 )
 
 const (
-	// HeartbeatInterval is how often the Connector pings the backend.
 	HeartbeatInterval = 30 * time.Second
-
-	// HeartbeatTimeout is the max time to wait for a heartbeat response.
-	HeartbeatTimeout = 10 * time.Second
+	HeartbeatTimeout  = 10 * time.Second
 )
 
-// HeartbeatService manages the background goroutine that keeps the device ONLINE.
+// HeartbeatService manages the background goroutine that keeps the device ONLINE
+// and periodically pushes disk usage statistics to the backend.
 type HeartbeatService struct {
 	api         *APIClient
 	deviceToken string
+	storagePath string
+	onStatus    func(online bool) // called after each ping
 	stopCh      chan struct{}
 	once        sync.Once
 }
 
 // NewHeartbeatService creates a new heartbeat service.
-func NewHeartbeatService(api *APIClient, deviceToken string) *HeartbeatService {
+//   - api         — API client (already has device token set)
+//   - deviceToken — used in the Authorization: Device header
+//   - storagePath — local path for calculating disk usage
+//   - onStatus    — called with true/false after each ping attempt
+func NewHeartbeatService(api *APIClient, deviceToken, storagePath string, onStatus func(bool)) *HeartbeatService {
 	return &HeartbeatService{
 		api:         api,
 		deviceToken: deviceToken,
+		storagePath: storagePath,
+		onStatus:    onStatus,
 		stopCh:      make(chan struct{}),
 	}
 }
 
 // Start launches the heartbeat loop in a background goroutine.
-// It sends the first ping immediately, then every HeartbeatInterval.
 func (h *HeartbeatService) Start() {
 	go func() {
-		// Send an immediate ping on start
 		h.ping()
 
 		ticker := time.NewTicker(HeartbeatInterval)
@@ -54,19 +58,30 @@ func (h *HeartbeatService) Start() {
 	fmt.Println("[Heartbeat] Started — pinging every", HeartbeatInterval)
 }
 
-// Stop signals the heartbeat goroutine to exit.
-// Safe to call multiple times.
+// Stop signals the heartbeat goroutine to exit cleanly.
 func (h *HeartbeatService) Stop() {
 	h.once.Do(func() {
 		close(h.stopCh)
 	})
 }
 
-// ping sends a single heartbeat to the backend.
+// ping sends a heartbeat and pushes disk stats to the backend.
 func (h *HeartbeatService) ping() {
+	ok := true
 	if err := h.api.Heartbeat(h.deviceToken); err != nil {
 		fmt.Println("[Heartbeat] Ping failed:", err)
+		ok = false
 	} else {
 		fmt.Println("[Heartbeat] Ping OK —", time.Now().Format("15:04:05"))
+		// Push current disk usage alongside the heartbeat
+		if h.storagePath != "" {
+			info := GetDiskInfo(h.storagePath)
+			if err := h.api.UpdateStorageStats(h.deviceToken, h.storagePath, info.Total, info.Used); err != nil {
+				fmt.Println("[Heartbeat] Storage stats update failed:", err)
+			}
+		}
+	}
+	if h.onStatus != nil {
+		h.onStatus(ok)
 	}
 }

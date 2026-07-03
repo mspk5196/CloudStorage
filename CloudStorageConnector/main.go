@@ -1,21 +1,50 @@
 package main
 
 import (
+	"context"
 	"embed"
+	"os"
+
+	"CloudStorageConnector/service"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 //go:embed all:frontend/dist
 var assets embed.FS
 
 func main() {
-	// Create an instance of the app structure
 	app := NewApp()
 
-	// Create application with options
+	// ctx is captured after Wails initialises — used by tray callbacks.
+	var appCtx context.Context
+
+	tray := service.NewTrayService(
+		// OnShow — reveal the window
+		func() {
+			if appCtx != nil {
+				wailsRuntime.WindowShow(appCtx)
+			}
+		},
+		// OnDisconnect — delegate to the App method
+		func() {
+			app.Disconnect()
+			if tray := app.GetTray(); tray != nil {
+				tray.SetStatus(false)
+			}
+		},
+		// OnQuit — actually exit (not just hide)
+		func() {
+			app.shutdown(appCtx)
+			os.Exit(0)
+		},
+	)
+	// Give the app a reference to the tray so it can update the status badge.
+	app.SetTray(tray)
+
 	err := wails.Run(&options.App{
 		Title:  "MSPK Connector",
 		Width:  520,
@@ -24,8 +53,19 @@ func main() {
 			Assets: assets,
 		},
 		BackgroundColour: &options.RGBA{R: 10, G: 15, B: 28, A: 255},
-		OnStartup:        app.startup,
-		OnShutdown:       app.shutdown,
+
+		// Clicking ✕ hides the window; the tray icon remains.
+		HideWindowOnClose: true,
+
+		OnStartup: func(ctx context.Context) {
+			appCtx = ctx
+			app.startup(ctx)
+			// Launch tray in a background goroutine so wails.Run is not blocked.
+			go tray.Run()
+		},
+
+		OnShutdown: app.shutdown,
+
 		Bind: []interface{}{
 			app,
 		},
@@ -33,5 +73,6 @@ func main() {
 
 	if err != nil {
 		println("Error:", err.Error())
+		os.Exit(1)
 	}
 }

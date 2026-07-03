@@ -14,8 +14,16 @@ export function GetDefaultStoragePath() {
   return window['go']['main']['App']['GetDefaultStoragePath']();
 }
 
+export function GetDiskInfo() {
+  return window['go']['main']['App']['GetDiskInfo']();
+}
+
 export function GetHostname() {
   return window['go']['main']['App']['GetHostname']();
+}
+
+export function GetTray() {
+  return window['go']['main']['App']['GetTray']();
 }
 
 export function GetWorkspaces() {
@@ -32,4 +40,8 @@ export function RegisterDevice(arg1, arg2, arg3) {
 
 export function SetStoragePath(arg1) {
   return window['go']['main']['App']['SetStoragePath'](arg1);
+}
+
+export function SetTray(arg1) {
+  return window['go']['main']['App']['SetTray'](arg1);
 }

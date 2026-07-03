@@ -3,6 +3,7 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import { Sidebar } from './DashboardPage.jsx';
 import { workspacesApi } from '../api/workspaces.js';
 import { devicesApi } from '../api/devices.js';
+import { membersApi } from '../api/members.js';
 
 // ── Icons ──────────────────────────────────────────────────────────────────
 const FolderIcon = () => (
@@ -174,6 +175,36 @@ export default function WorkspacePage() {
     }
   };
 
+  // ── Member management ────────────────────────────────────────────────────
+  const [showAddMember, setShowAddMember] = useState(false);
+  const [addEmail,      setAddEmail]      = useState('');
+  const [addingMember,  setAddingMember]  = useState(false);
+  const [addError,      setAddError]      = useState('');
+
+  const handleAddMember = async () => {
+    if (!addEmail.trim()) return;
+    setAddingMember(true); setAddError('');
+    try {
+      await membersApi.add(id, addEmail.trim());
+      setAddEmail(''); setShowAddMember(false);
+      const res = await workspacesApi.getMembers(id);
+      setMembers(res.data?.data || []);
+    } catch (e) {
+      setAddError(e.response?.data?.message || 'Failed to add member. Check if the email is registered.');
+    } finally { setAddingMember(false); }
+  };
+
+  const handleRemoveMember = async (authUserId) => {
+    if (!window.confirm('Remove this member from the workspace?')) return;
+    try {
+      await membersApi.remove(id, authUserId);
+      setMembers(prev => prev.filter(m => m.auth_user_id !== authUserId));
+    } catch (e) {
+      alert(e.response?.data?.message || 'Failed to remove member');
+    }
+  };
+
+  const isOwner = !!workspace?.is_owner;
   const onlineCount = devices.filter(d => d.status === 'ONLINE').length;
 
   return (
@@ -227,6 +258,15 @@ export default function WorkspacePage() {
 
               <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
                 <button
+                  id="browse-files-btn"
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ width: 'auto', padding: '8px 14px', gap: 6, fontSize: '0.8125rem' }}
+                  onClick={() => navigate(`/workspaces/${id}/files`)}
+                >
+                  <FolderIcon /> Browse Files
+                </button>
+                <button
                   id="refresh-workspace"
                   type="button"
                   className="btn btn-outline"
@@ -234,14 +274,6 @@ export default function WorkspacePage() {
                   onClick={load}
                 >
                   <RefreshIcon /> Refresh
-                </button>
-                <button
-                  id="edit-workspace"
-                  type="button"
-                  className="btn btn-outline"
-                  style={{ width: 'auto', padding: '8px 14px', gap: 6, fontSize: '0.8125rem' }}
-                >
-                  <EditIcon /> Edit
                 </button>
               </div>
             </div>
@@ -409,11 +441,60 @@ export default function WorkspacePage() {
             {/* ── Members tab ── */}
             {activeTab === 'members' && (
               <>
+                {/* Add Member Modal */}
+                {showAddMember && (
+                  <div style={{
+                    position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60,
+                  }} onClick={() => { setShowAddMember(false); setAddError(''); setAddEmail(''); }}>
+                    <div onClick={e => e.stopPropagation()} style={{
+                      background: 'var(--bg-card)', border: '1px solid var(--border-default)',
+                      borderRadius: 14, padding: 28, width: 380,
+                    }}>
+                      <h3 style={{ fontWeight: 700, marginBottom: 4 }}>Add Member</h3>
+                      <p style={{ color: 'var(--text-muted)', fontSize: '0.8rem', marginBottom: 16 }}>
+                        Enter the MSPK account email of the person you want to add.
+                      </p>
+                      <input
+                        id="add-member-email"
+                        className="form-input"
+                        type="email"
+                        placeholder="user@example.com"
+                        value={addEmail}
+                        onChange={e => setAddEmail(e.target.value)}
+                        onKeyDown={e => e.key === 'Enter' && handleAddMember()}
+                        autoFocus
+                        style={{ marginBottom: 10 }}
+                      />
+                      {addError && <div style={{ color: '#fca5a5', fontSize: '0.78rem', marginBottom: 10 }}>{addError}</div>}
+                      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                        <button className="btn btn-outline" style={{ width: 'auto', padding: '8px 14px', fontSize: '0.8125rem' }}
+                          onClick={() => { setShowAddMember(false); setAddError(''); setAddEmail(''); }}>Cancel</button>
+                        <button id="confirm-add-member" className="btn btn-primary" style={{ width: 'auto', padding: '8px 14px', fontSize: '0.8125rem' }}
+                          onClick={handleAddMember} disabled={addingMember || !addEmail.trim()}>
+                          {addingMember ? 'Adding…' : 'Add Member'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+                  <span style={{ color: 'var(--text-muted)', fontSize: '0.875rem' }}>{members.length} member{members.length !== 1 ? 's' : ''}</span>
+                  {isOwner && (
+                    <button id="add-member-btn" className="btn btn-primary"
+                      style={{ width: 'auto', padding: '8px 14px', gap: 6, fontSize: '0.8125rem' }}
+                      onClick={() => setShowAddMember(true)}>
+                      + Add Member
+                    </button>
+                  )}
+                </div>
+
                 {members.length === 0 ? (
                   <div className="empty-state">
                     <UsersIcon />
                     <h3>No Members Yet</h3>
-                    <p>Invite members to this workspace by email (coming in Phase 5).</p>
+                    <p>Add members to this workspace by their MSPK account email.</p>
                   </div>
                 ) : (
                   <div style={{
@@ -436,8 +517,8 @@ export default function WorkspacePage() {
                           {(m.name || m.email || 'U')[0].toUpperCase()}
                         </div>
                         <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>{m.name || m.email || `User ${m.auth_user_id}`}</div>
-                          <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>{m.email || ''}</div>
+                          <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>{m.name || m.email || `User ${m.auth_user_id?.slice(0, 8)}`}</div>
+                          <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontFamily: 'monospace' }}>{m.auth_user_id?.slice(0, 16)}…</div>
                         </div>
                         <span style={{
                           fontSize: '0.75rem', fontWeight: 600, padding: '3px 10px',
@@ -446,6 +527,22 @@ export default function WorkspacePage() {
                         }}>
                           {m.role_name || 'Member'}
                         </span>
+                        {isOwner && (
+                          <button
+                            id={`remove-member-${m.auth_user_id}`}
+                            title="Remove member"
+                            onClick={() => handleRemoveMember(m.auth_user_id)}
+                            style={{
+                              background: 'transparent', border: 'none', cursor: 'pointer',
+                              color: 'var(--text-muted)', padding: 6, borderRadius: 6,
+                              flexShrink: 0, transition: 'color 0.15s',
+                            }}
+                            onMouseOver={e => { e.currentTarget.style.color = '#ef4444'; }}
+                            onMouseOut={e => { e.currentTarget.style.color = 'var(--text-muted)'; }}
+                          >
+                            <TrashIcon />
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>

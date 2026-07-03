@@ -144,10 +144,12 @@ func (c *APIClient) GetWorkspaces() ([]map[string]interface{}, error) {
 
 // RegisterDeviceRequest holds the registration payload.
 type RegisterDeviceRequest struct {
-	WorkspaceID string `json:"workspaceId"`
-	DeviceName  string `json:"name"`
-	StoragePath string `json:"storagePath"`
-	OSType      string `json:"osType"`
+	WorkspaceID       string `json:"workspaceId"`
+	DeviceName        string `json:"name"`
+	StoragePath       string `json:"storagePath"`
+	OSType            string `json:"osType"`
+	TotalStorageBytes uint64 `json:"totalStorageBytes"`
+	UsedSpace         uint64 `json:"usedSpace"`
 }
 
 // RegisterDeviceResult holds the response from device registration.
@@ -219,6 +221,30 @@ func (c *APIClient) Disconnect(deviceToken string) error {
 	resp, err := c.client.Do(req)
 	if err != nil {
 		return fmt.Errorf("disconnect request failed: %w", err)
+	}
+	defer resp.Body.Close()
+	return nil
+}
+
+// UpdateStorageStats pushes current disk usage to the backend using the device token.
+func (c *APIClient) UpdateStorageStats(deviceToken, storagePath string, totalBytes, usedBytes uint64) error {
+	payload := map[string]interface{}{
+		"storagePath":       storagePath,
+		"totalStorageBytes": totalBytes,
+		"usedSpace":         usedBytes,
+	}
+	data, _ := json.Marshal(payload)
+
+	req, err := http.NewRequest("PATCH", c.baseURL+"/api/devices/storage-stats", bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Device "+deviceToken)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("storage stats request failed: %w", err)
 	}
 	defer resp.Body.Close()
 	return nil
