@@ -19,6 +19,16 @@ const FileIcon = ({ ext }) => (
     <polyline points="14 2 14 8 20 8"/>
   </svg>
 );
+const DownloadIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+  </svg>
+);
+const UploadIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
+  </svg>
+);
 const ChevronRight = () => (
   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
     <path d="m9 18 6-6-6-6"/>
@@ -310,7 +320,14 @@ export default function FileBrowserPage() {
 
   // Rename state
   const [renameTarget, setRenameTarget] = useState(null);
-  const [renameName,   setRenameName]   = useState('');
+  const [renameName, setRenameName] = useState('');
+  const [renameFileTarget, setRenameFileTarget] = useState(null);
+  const [renameFileName, setRenameFileName] = useState('');
+
+  // File features
+  const fileInputRef = useRef(null);
+  const [uploading, setUploading] = useState(false);
+  const [downloading, setDownloading] = useState(null);
 
   const loadFolders = useCallback(async () => {
     const [wsRes, fRes, mRes] = await Promise.all([
@@ -377,6 +394,69 @@ export default function FileBrowserPage() {
     }
   }
 
+  async function handleUploadFile(e) {
+    const file = e.target.files[0];
+    if (!file || !workspace) {
+      e.target.value = null;
+      return;
+    }
+    setUploading(true);
+    try {
+      const deviceId = selectedFolder?.device_id || '';
+      await filesApi.upload(workspaceId, file, selectedFolder?.id, deviceId);
+      
+      // Poll for the new file 3 times over 6 seconds
+      let attempts = 0;
+      const poll = setInterval(async () => {
+        attempts++;
+        const r = await filesApi.getByWorkspace(workspaceId, { folderId: selectedFolder?.id });
+        setFiles(r.data?.data || []);
+        if (attempts >= 3) clearInterval(poll);
+      }, 2000);
+
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to queue upload');
+    } finally {
+      setUploading(false);
+      e.target.value = null;
+    }
+  }
+
+  async function handleRenameFile() {
+    if (!renameFileName.trim() || !renameFileTarget) return;
+    try {
+      await filesApi.rename(workspaceId, renameFileTarget.id, renameFileName);
+      
+      // Optimistic UI update
+      setFiles(prev => prev.map(f => f.id === renameFileTarget.id ? { ...f, file_name: renameFileName } : f));
+      
+      setRenameFileTarget(null); setRenameFileName('');
+    } catch (e) {
+      alert(e.response?.data?.message || 'Failed to rename file');
+    }
+  }
+
+  async function handleDownloadFile(file) {
+    setDownloading(file.id);
+    try {
+      await filesApi.download(workspaceId, file.id, file.file_name);
+    } catch (err) {
+      alert(err.message || 'Failed to download file');
+    } finally {
+      setDownloading(null);
+    }
+  }
+
+  async function handleDeleteFile(file) {
+    if (!window.confirm(`Delete file "${file.file_name}"?`)) return;
+    try {
+      await filesApi.delete(workspaceId, file.id);
+      setFiles(p => p.filter(f => f.id !== file.id));
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to delete file');
+    }
+  }
+
   const tree = buildTree(folders);
 
   const cardStyle = {
@@ -420,14 +500,31 @@ export default function FileBrowserPage() {
               {workspace?.name} — {folders.length} folders
             </p>
           </div>
-          <button
-            id="create-folder-btn"
-            className="btn btn-primary"
-            style={{ width: 'auto', padding: '9px 16px', gap: 6, fontSize: '0.8125rem' }}
-            onClick={() => setShowCreate(true)}
-          >
-            <PlusIcon /> New Folder
-          </button>
+          <div style={{ display: 'flex', gap: 12 }}>
+            <input 
+              type="file" 
+              ref={fileInputRef} 
+              style={{ display: 'none' }} 
+              onChange={handleUploadFile}
+            />
+            <button
+              id="upload-file-btn"
+              className="btn btn-outline"
+              style={{ width: 'auto', padding: '9px 16px', gap: 6, fontSize: '0.8125rem' }}
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploading}
+            >
+              <UploadIcon /> {uploading ? 'Uploading…' : 'Upload'}
+            </button>
+            <button
+              id="create-folder-btn"
+              className="btn btn-primary"
+              style={{ width: 'auto', padding: '9px 16px', gap: 6, fontSize: '0.8125rem' }}
+              onClick={() => setShowCreate(true)}
+            >
+              <PlusIcon /> New Folder
+            </button>
+          </div>
         </div>
 
         {error && <div className="alert alert-error" style={{ marginBottom: 16 }}>{error}</div>}
@@ -487,6 +584,34 @@ export default function FileBrowserPage() {
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
                 <button className="btn btn-outline" style={{ width: 'auto', padding: '8px 14px', fontSize: '0.8125rem' }} onClick={() => setRenameTarget(null)}>Cancel</button>
                 <button className="btn btn-primary" style={{ width: 'auto', padding: '8px 14px', fontSize: '0.8125rem' }} onClick={handleRenameFolder}>Rename</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Rename File Modal */}
+        {renameFileTarget && (
+          <div style={{
+            position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60,
+          }} onClick={() => setRenameFileTarget(null)}>
+            <div onClick={e => e.stopPropagation()} style={{
+              background: 'var(--bg-card)', border: '1px solid var(--border-default)',
+              borderRadius: 14, padding: 28, width: 360,
+            }}>
+              <h3 style={{ marginBottom: 16, fontWeight: 700 }}>Rename "{renameFileTarget.file_name}"</h3>
+              <input
+                className="form-input"
+                placeholder="New name"
+                value={renameFileName}
+                onChange={e => setRenameFileName(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && handleRenameFile()}
+                autoFocus
+                style={{ marginBottom: 14 }}
+              />
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                <button className="btn btn-outline" style={{ width: 'auto', padding: '8px 14px', fontSize: '0.8125rem' }} onClick={() => setRenameFileTarget(null)}>Cancel</button>
+                <button className="btn btn-primary" style={{ width: 'auto', padding: '8px 14px', fontSize: '0.8125rem' }} onClick={handleRenameFile}>Rename</button>
               </div>
             </div>
           </div>
@@ -583,8 +708,35 @@ export default function FileBrowserPage() {
                           </td>
                           <td style={{ padding: '11px 16px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>{formatBytes(f.file_size)}</td>
                           <td style={{ padding: '11px 16px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>{f.file_extension || '—'}</td>
-                          <td style={{ padding: '11px 16px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>{timeAgo(f.last_modified_at)}</td>
-                          <td style={{ padding: '11px 16px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>{f.device_name || '—'}</td>
+                          <td style={{ padding: '11px 16px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                            {new Date(f.last_modified_at || f.created_at).toLocaleString()}
+                          </td>
+                          <td style={{ padding: '11px 16px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                              <button 
+                                onClick={() => handleDownloadFile(f)} 
+                                style={{ ...iconBtn, color: downloading === f.id ? 'var(--text-muted)' : 'var(--accent-blue)' }}
+                                disabled={downloading === f.id}
+                                title="Download"
+                              >
+                                <DownloadIcon />
+                              </button>
+                              <button 
+                                onClick={() => { setRenameFileTarget(f); setRenameFileName(f.file_name); }} 
+                                style={{ ...iconBtn, color: 'var(--text-muted)' }}
+                                title="Rename"
+                              >
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+                              </button>
+                              <button 
+                                onClick={() => handleDeleteFile(f)} 
+                                style={{ ...iconBtn, color: '#ef4444' }}
+                                title="Delete"
+                              >
+                                <TrashIcon />
+                              </button>
+                            </div>
+                          </td>
                         </tr>
                       ))}
                     </tbody>

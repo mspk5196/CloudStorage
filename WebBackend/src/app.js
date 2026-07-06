@@ -10,6 +10,7 @@ import deviceRoutes    from './routes/deviceRoutes.js';
 import fileRoutes      from './routes/fileRoutes.js';
 import folderRoutes    from './routes/folderRoutes.js';
 import aclRoutes       from './routes/aclRoutes.js';
+import taskRoutes      from './routes/taskRoutes.js';
 
 const app = express();
 
@@ -33,6 +34,7 @@ app.use('/api/workspaces/:workspaceId/members', memberRoutes);
 app.use('/api/workspaces/:workspaceId/folders',  folderRoutes);
 app.use('/api/workspaces/:workspaceId/acl',      aclRoutes);
 app.use('/api/devices', deviceRoutes);
+app.use('/api/devices/tasks', taskRoutes);
 app.use('/api/files', fileRoutes);
 
 // Health check — tests both API and DB connectivity
@@ -41,9 +43,9 @@ app.get('/api/health', async (req, res) => {
   let dbVersion = null;
 
   try {
-    const conn = await pool.getConnection();
-    const [[{ version }]] = await conn.query('SELECT VERSION() AS version');
-    conn.release();
+    const client = await pool.connect();
+    const { rows: [{ version }] } = await client.query('SELECT VERSION() AS version');
+    client.release();
     dbStatus = 'connected';
     dbVersion = version;
   } catch (err) {

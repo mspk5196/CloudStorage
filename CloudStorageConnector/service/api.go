@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
+	"os"
+	"path/filepath"
 	"time"
 )
 
@@ -247,6 +250,181 @@ func (c *APIClient) UpdateStorageStats(deviceToken, storagePath string, totalByt
 		return fmt.Errorf("storage stats request failed: %w", err)
 	}
 	defer resp.Body.Close()
+	return nil
+}
+
+// ─────────────────────────────────────────────────────────────
+// Indexing
+// ─────────────────────────────────────────────────────────────
+
+type FileIndexInfo struct {
+	FileName       string `json:"fileName"`
+	FileExtension  string `json:"fileExtension"`
+	MimeType       string `json:"mimeType"`
+	FileSize       int64  `json:"fileSize"`
+	FileHash       string `json:"fileHash"`
+	RelativePath   string `json:"relativePath"`
+	LastModifiedAt string `json:"lastModifiedAt"`
+}
+
+type IndexFilesRequest struct {
+	WorkspaceID string          `json:"workspaceId"`
+	Files       []FileIndexInfo `json:"files"`
+}
+
+// IndexFiles pushes a batch of scanned files to the backend
+func (c *APIClient) IndexFiles(deviceToken string, req IndexFilesRequest) error {
+	data, _ := json.Marshal(req)
+	httpReq, err := http.NewRequest("POST", c.baseURL+"/api/files/index", bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	httpReq.Header.Set("Authorization", "Device "+deviceToken)
+	httpReq.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.client.Do(httpReq)
+	if err != nil {
+		return fmt.Errorf("index request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= 400 {
+		body, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("index rejected (HTTP %d): %s", resp.StatusCode, string(body))
+	}
+	return nil
+}
+
+// ─────────────────────────────────────────────────────────────
+// Tasks (Phase 5)
+// ─────────────────────────────────────────────────────────────
+
+type DeviceTask struct {
+	ID      int                    `json:"id"`
+	Action  string                 `json:"action"`
+	Payload map[string]interface{} `json:"payload"`
+}
+
+// GetTasks fetches pending tasks from the backend.
+func (c *APIClient) GetTasks(deviceToken string) ([]DeviceTask, error) {
+	req, err := http.NewRequest("GET", c.baseURL+"/api/devices/tasks", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Device "+deviceToken)
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("failed to fetch tasks: HTTP %d", resp.StatusCode)
+	}
+
+	var result struct {
+		Success bool         `json:"success"`
+		Tasks   []DeviceTask `json:"tasks"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return nil, err
+	}
+	return result.Tasks, nil
+}
+
+// CompleteTask marks a task as COMPLETED or FAILED.
+func (c *APIClient) CompleteTask(deviceToken string, taskID int, status string) error {
+	payload := map[string]string{"status": status}
+	data, _ := json.Marshal(payload)
+
+	req, err := http.NewRequest("POST", fmt.Sprintf("%s/api/devices/tasks/%d/complete", c.baseURL, taskID), bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Device "+deviceToken)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	return nil
+}
+
+// DownloadTaskFile downloads a file from the backend temp storage to a local path.
+func (c *APIClient) DownloadTaskFile(deviceToken string, taskID int, tempPath string, localPath string) error {
+	reqURL := fmt.Sprintf("%s/api/devices/tasks/%d/download?tempPath=%s", c.baseURL, taskID, tempPath)
+	req, err := http.NewRequest("GET", reqURL, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Device "+deviceToken)
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("download failed with status %d", resp.StatusCode)
+	}
+
+	// Ensure directory exists
+	if err := os.MkdirAll(filepath.Dir(localPath), 0755); err != nil {
+		return err
+	}
+
+	outFile, err := os.Create(localPath)
+	if err != nil {
+		return err
+	}
+	defer outFile.Close()
+
+	_, err = io.Copy(outFile, resp.Body)
+	return err
+}
+
+// UploadTaskFile uploads a local file to the backend temp storage.
+func (c *APIClient) UploadTaskFile(deviceToken string, taskID int, localPath string, tempPath string) error {
+	file, err := os.Open(localPath)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+
+	body := &bytes.Buffer{}
+	writer := multipart.NewWriter(body)
+	_ = writer.WriteField("tempPath", tempPath)
+	
+	part, err := writer.CreateFormFile("file", filepath.Base(localPath))
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(part, file); err != nil {
+		return err
+	}
+	writer.Close()
+
+	reqURL := fmt.Sprintf("%s/api/devices/tasks/%d/upload", c.baseURL, taskID)
+	req, err := http.NewRequest("POST", reqURL, body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Device "+deviceToken)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= 400 {
+		return fmt.Errorf("upload failed with status %d", resp.StatusCode)
+	}
 	return nil
 }
 

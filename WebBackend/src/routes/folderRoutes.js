@@ -2,6 +2,8 @@ import express from 'express';
 import { requireAuth } from '../middleware/requireAuth.js';
 import { WorkspaceModel } from '../models/WorkspaceModel.js';
 import { FolderModel } from '../models/FolderModel.js';
+import { TaskModel } from '../models/TaskModel.js';
+import { DeviceModel } from '../models/DeviceModel.js';
 
 const router = express.Router({ mergeParams: true }); // inherits :workspaceId
 router.use(requireAuth);
@@ -46,13 +48,35 @@ router.post('/', async (req, res) => {
     const { name, parentFolderId, deviceId } = req.body;
     if (!name?.trim()) return res.status(400).json({ success: false, message: 'Folder name is required' });
 
+    let resolvedDeviceId = deviceId;
+
+    if (!resolvedDeviceId) {
+      if (parentFolderId) {
+        const parent = await FolderModel.getById(parentFolderId, req.params.workspaceId);
+        if (parent) resolvedDeviceId = parent.device_id;
+      } else {
+        const devices = await DeviceModel.getByWorkspace(req.params.workspaceId);
+        if (devices.length > 0) resolvedDeviceId = devices[0].id;
+      }
+    }
+
     const folder = await FolderModel.create({
       workspaceId:    req.params.workspaceId,
-      deviceId:       deviceId       || null,
+      deviceId:       resolvedDeviceId || null,
       parentFolderId: parentFolderId || null,
       name,
       createdBy:      authUserId,
     });
+
+    if (folder.device_id) {
+      const relPath = await FolderModel.getRelativePath(folder.id);
+      await TaskModel.create({
+        deviceId: folder.device_id,
+        action: 'CREATE_FOLDER',
+        payload: { path: relPath }
+      });
+    }
+
     return res.status(201).json({ success: true, data: folder });
   } catch (err) {
     console.error('[Folders] Create error:', err);
@@ -87,8 +111,22 @@ router.delete('/:folderId', async (req, res) => {
   try {
     const authUserId = getAuthUserId(req);
     await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
+
+    const folder = await FolderModel.getById(req.params.folderId, req.params.workspaceId);
+    if (!folder) return res.status(404).json({ success: false, message: 'Folder not found' });
+    const relPath = await FolderModel.getRelativePath(folder.id);
+
     const ok = await FolderModel.delete(req.params.folderId, req.params.workspaceId);
     if (!ok) return res.status(404).json({ success: false, message: 'Folder not found' });
+
+    if (folder.device_id) {
+      await TaskModel.create({
+        deviceId: folder.device_id,
+        action: 'DELETE_FOLDER',
+        payload: { path: relPath }
+      });
+    }
+
     return res.json({ success: true, message: 'Folder deleted' });
   } catch (err) {
     return res.status(err.status || 500).json({ success: false, message: err.message });

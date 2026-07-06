@@ -10,16 +10,16 @@ export const WorkspaceMemberModel = {
    * @param {number|null} roleId — explicit role; if null, uses default Member role
    */
   async addMember(workspaceId, authUserId, addedBy, roleId = null) {
-    const conn = await pool.getConnection();
+    const conn = await pool.connect();
     try {
-      await conn.beginTransaction();
+      await conn.query('BEGIN');
 
       // Ensure a default "Member" role exists for this workspace
       let targetRoleId = roleId;
       if (!targetRoleId) {
-        const [[memberRole]] = await conn.query(`
+        const { rows: [memberRole] } = await conn.query(`
           SELECT id FROM roles
-          WHERE workspace_id = ? AND name = 'Member'
+          WHERE workspace_id = $1 AND name = 'Member'
           LIMIT 1
         `, [workspaceId]);
 
@@ -27,16 +27,16 @@ export const WorkspaceMemberModel = {
           targetRoleId = memberRole.id;
         } else {
           // Create default Member role with basic permissions
-          const [roleResult] = await conn.query(`
+          const roleResult = await conn.query(`
             INSERT INTO roles (workspace_id, name, description, is_default, created_by_auth_user_id)
-            VALUES (?, 'Member', 'Default member role', 1, ?)
+            VALUES ($1, 'Member', 'Default member role', 1, $2) RETURNING id
           `, [workspaceId, addedBy]);
-          targetRoleId = roleResult.insertId;
+          targetRoleId = roleResult.rows[0].id;
 
           // Grant VIEW_FILES and DOWNLOAD_FILES by default
           await conn.query(`
             INSERT IGNORE INTO role_permissions (role_id, permission_id)
-            SELECT ?, id FROM permissions WHERE code IN ('VIEW_FILES', 'DOWNLOAD_FILES')
+            SELECT $1, id FROM permissions WHERE code IN ('VIEW_FILES', 'DOWNLOAD_FILES')
           `, [targetRoleId]);
         }
       }
@@ -44,25 +44,44 @@ export const WorkspaceMemberModel = {
       // Insert the member (ignore duplicate — idempotent)
       await conn.query(`
         INSERT IGNORE INTO workspace_members (workspace_id, auth_user_id, role_id)
-        VALUES (?, ?, ?)
+        VALUES ($1, $2, $3)
       `, [workspaceId, authUserId, targetRoleId]);
 
-      await conn.commit();
+      await conn.query('COMMIT');
 
-      const [[member]] = await conn.query(`
+      const { rows: [member] } = await conn.query(`
         SELECT wm.*, r.name AS role_name
         FROM workspace_members wm
         JOIN roles r ON r.id = wm.role_id
-        WHERE wm.workspace_id = ? AND wm.auth_user_id = ?
+        WHERE wm.workspace_id = $1 AND wm.auth_user_id = $2
       `, [workspaceId, authUserId]);
 
       return member;
     } catch (err) {
-      await conn.rollback();
+      await conn.query('ROLLBACK');
       throw err;
     } finally {
       conn.release();
     }
+  },
+
+  /** Reconcile email invites to actual UUIDs when the user logs in */
+  async reconcileEmailToId(email, authUserId) {
+    if (!email || !authUserId) return;
+    const result = await pool.query(`
+      UPDATE workspace_members 
+      SET auth_user_id = $1 
+      WHERE auth_user_id = $2
+    `, [authUserId, email]);
+    
+    // Also reconcile roles just in case
+    await pool.query(`
+      UPDATE roles 
+      SET created_by_auth_user_id = $1 
+      WHERE created_by_auth_user_id = $2
+    `, [authUserId, email]);
+    
+    return result.rowCount;
   },
 
   /** Remove a member from a workspace. Cannot remove the owner. */
@@ -70,35 +89,35 @@ export const WorkspaceMemberModel = {
     if (authUserId === ownerAuthUserId) {
       throw new Error('Cannot remove the workspace owner');
     }
-    const [result] = await pool.query(`
+    const result = await pool.query(`
       DELETE FROM workspace_members
-      WHERE workspace_id = ? AND auth_user_id = ?
+      WHERE workspace_id = $1 AND auth_user_id = $2
     `, [workspaceId, authUserId]);
-    return result.affectedRows > 0;
+    return result.rowCount > 0;
   },
 
   /** Change a member's role */
   async changeMemberRole(workspaceId, authUserId, roleId) {
     // Verify the role belongs to this workspace
-    const [[role]] = await pool.query(`
-      SELECT id FROM roles WHERE id = ? AND workspace_id = ?
+    const { rows: [role] } = await pool.query(`
+      SELECT id FROM roles WHERE id = $1 AND workspace_id = $2
     `, [roleId, workspaceId]);
     if (!role) throw new Error('Role not found in this workspace');
 
-    const [result] = await pool.query(`
-      UPDATE workspace_members SET role_id = ?
-      WHERE workspace_id = ? AND auth_user_id = ?
+    const result = await pool.query(`
+      UPDATE workspace_members SET role_id = $1
+      WHERE workspace_id = $2 AND auth_user_id = $3
     `, [roleId, workspaceId, authUserId]);
-    return result.affectedRows > 0;
+    return result.rowCount > 0;
   },
 
   /** Get all roles defined for a workspace */
   async getRoles(workspaceId) {
-    const [rows] = await pool.query(`
+    const { rows: rows } = await pool.query(`
       SELECT r.*, COUNT(rp.permission_id) AS permission_count
       FROM roles r
       LEFT JOIN role_permissions rp ON rp.role_id = r.id
-      WHERE r.workspace_id = ?
+      WHERE r.workspace_id = $1
       GROUP BY r.id
       ORDER BY r.created_at ASC
     `, [workspaceId]);

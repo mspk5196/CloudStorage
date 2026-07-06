@@ -1,22 +1,15 @@
-import mysql from 'mysql2/promise';
+import pg from 'pg';
 
 /**
- * MySQL connection pool.
- * Uses mysql2/promise so all queries return Promises naturally.
- * connectionLimit keeps a pool of reusable connections rather than
- * opening a new TCP connection per request.
+ * PostgreSQL connection pool.
  */
-const pool = mysql.createPool({
+const pool = new pg.Pool({
   host:               process.env.DB_HOST     || 'localhost',
-  port:               Number(process.env.DB_PORT) || 3306,
-  user:               process.env.DB_USER     || 'root',
+  port:               Number(process.env.DB_PORT) || 5432,
+  user:               process.env.DB_USER     || 'postgres',
   password:           process.env.DB_PASS     || '',
   database:           process.env.DB_NAME     || 'cloudstorage',
-  waitForConnections: true,
-  connectionLimit:    10,
-  queueLimit:         0,
-  timezone:           'Z',           // store/retrieve as UTC
-  decimalNumbers:     true,
+  max:                10,
 });
 
 /**
@@ -24,18 +17,19 @@ const pool = mysql.createPool({
  * Called once at server startup.
  */
 export async function testConnection() {
-  let conn;
+  let client;
   try {
-    conn = await pool.getConnection();
-    const [[{ version }]] = await conn.query('SELECT VERSION() AS version');
-    console.log(`✅ MySQL connected → ${process.env.DB_HOST}:${process.env.DB_PORT || 3306}/${process.env.DB_NAME} (v${version})`);
+    client = await pool.connect();
+    const { rows } = await client.query('SELECT VERSION() AS version');
+    console.log(`✅ PostgreSQL connected → ${process.env.DB_HOST}:${process.env.DB_PORT || 5432}/${process.env.DB_NAME}`);
+    console.log(`   ${rows[0].version}`);
     return true;
   } catch (err) {
-    console.error('❌ MySQL connection failed:', err.message);
+    console.error('❌ PostgreSQL connection failed:', err.message);
     console.error('   Check DB_HOST / DB_PORT / DB_USER / DB_PASS / DB_NAME in .env');
     return false;
   } finally {
-    if (conn) conn.release();
+    if (client) client.release();
   }
 }
 

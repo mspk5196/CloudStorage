@@ -409,7 +409,6 @@ export default function App() {
                 {loading ? <><SpinnerIcon /> Registering…</> : 'Register & Connect'}
               </button>
             </div>
-          </div>
         )}
 
       </div>

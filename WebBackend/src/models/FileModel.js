@@ -23,18 +23,49 @@ export const FileModel = {
   async upsertBatch(workspaceId, deviceId, files) {
     if (!files || files.length === 0) return { inserted: 0, updated: 0 };
 
-    const conn = await pool.getConnection();
+    const conn = await pool.connect();
     try {
-      await conn.beginTransaction();
+      await conn.query('BEGIN');
 
       let inserted = 0;
       let updated  = 0;
 
       for (const f of files) {
+        // Resolve folderId from relativePath
+        let folderId = f.folderId || null;
+        if (!folderId && f.relativePath && f.relativePath.includes('/')) {
+          const parts = f.relativePath.split('/');
+          parts.pop(); // remove file name
+          
+          let currentParent = null;
+          for (const folderName of parts) {
+            // Find folder by name and parent
+            let query = `SELECT id FROM folders WHERE workspace_id = $1 AND device_id = $2 AND name = $3`;
+            let params = [workspaceId, deviceId, folderName];
+            if (currentParent) {
+              query += ` AND parent_folder_id = $4`;
+              params.push(currentParent);
+            } else {
+              query += ` AND parent_folder_id IS NULL`;
+            }
+            const { rows: rows } = await conn.query(query, params);
+            if (rows.length > 0) {
+              currentParent = rows[0].id;
+            } else {
+              // If we can't resolve the full path, default to whatever we found so far or null
+              currentParent = null;
+              break;
+            }
+          }
+          if (currentParent) {
+            folderId = currentParent;
+          }
+        }
+
         // Check if this file already exists (by relative_path + device)
-        const [existing] = await conn.query(`
+        const { rows: existing } = await conn.query(`
           SELECT id FROM files
-          WHERE device_id = ? AND relative_path = ? AND status != 'DELETED'
+          WHERE device_id = $1 AND relative_path = $2 AND status != 'DELETED'
           LIMIT 1
         `, [deviceId, f.relativePath]);
 
@@ -42,14 +73,15 @@ export const FileModel = {
           // Update metadata
           await conn.query(`
             UPDATE files
-            SET file_name = ?, file_extension = ?, mime_type = ?,
-                file_size = ?, file_hash = ?, last_modified_at = ?,
-                status = 'ACTIVE', updated_at = CURRENT_TIMESTAMP
-            WHERE id = ?
+            SET file_name = $1, file_extension = $2, mime_type = $3,
+                file_size = $4, file_hash = $5, last_modified_at = $6,
+                folder_id = $7, status = 'ACTIVE', updated_at = CURRENT_TIMESTAMP
+            WHERE id = $8
           `, [
             f.fileName, f.fileExtension || null, f.mimeType || null,
             f.fileSize || 0, f.fileHash || null,
             f.lastModifiedAt || null,
+            folderId,
             existing[0].id,
           ]);
           updated++;
@@ -60,10 +92,10 @@ export const FileModel = {
               (workspace_id, folder_id, device_id, file_name, file_extension,
                mime_type, file_size, file_hash, relative_path, last_modified_at,
                created_by_auth_user_id, status)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE')
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'ACTIVE') RETURNING id
           `, [
             workspaceId,
-            f.folderId || null,
+            folderId,
             deviceId,
             f.fileName,
             f.fileExtension || null,
@@ -78,10 +110,10 @@ export const FileModel = {
         }
       }
 
-      await conn.commit();
+      await conn.query('COMMIT');
       return { inserted, updated };
     } catch (err) {
-      await conn.rollback();
+      await conn.query('ROLLBACK');
       throw err;
     } finally {
       conn.release();
@@ -100,16 +132,16 @@ export const FileModel = {
       // If no files reported, mark everything from this device as deleted
       await pool.query(`
         UPDATE files SET status = 'DELETED', deleted_at = CURRENT_TIMESTAMP
-        WHERE device_id = ? AND status = 'ACTIVE'
+        WHERE device_id = $1 AND status = 'ACTIVE'
       `, [deviceId]);
       return;
     }
 
     // Mark files NOT in the current list as deleted
-    const placeholders = existingPaths.map(() => '?').join(', ');
+    const placeholders = existingPaths.map((_, i) => `$${i + 2}`).join(', ');
     await pool.query(`
       UPDATE files SET status = 'DELETED', deleted_at = CURRENT_TIMESTAMP
-      WHERE device_id = ? AND status = 'ACTIVE'
+      WHERE device_id = $1 AND status = 'ACTIVE'
         AND relative_path NOT IN (${placeholders})
     `, [deviceId, ...existingPaths]);
   },
@@ -129,31 +161,31 @@ export const FileModel = {
       SELECT f.*, d.device_name
       FROM files f
       JOIN devices d ON d.id = f.device_id
-      WHERE f.workspace_id = ? AND f.status = 'ACTIVE'
+      WHERE f.workspace_id = $1 AND f.status = 'ACTIVE'
     `;
     const params = [workspaceId];
 
     if (!allFolders) {
-      query += folderId ? ' AND f.folder_id = ?' : ' AND f.folder_id IS NULL';
+      query += folderId ? ' AND f.folder_id = $2' : ' AND f.folder_id IS NULL';
       if (folderId) params.push(folderId);
     }
 
-    query += ' ORDER BY f.file_name ASC LIMIT ? OFFSET ?';
+    query += ` ORDER BY f.file_name ASC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
     params.push(limit, offset);
 
-    const [rows] = await pool.query(query, params);
+    const { rows: rows } = await pool.query(query, params);
     return rows;
   },
 
   /** Get a single file by ID */
   async getById(fileId, workspaceId) {
-    const [[file]] = await pool.query(`
+    const { rows: [file] } = await pool.query(`
       SELECT f.*, d.device_name, d.status as device_status,
              ds.storage_path
       FROM files f
       JOIN devices d ON d.id = f.device_id
       LEFT JOIN device_storage ds ON ds.device_id = d.id
-      WHERE f.id = ? AND f.workspace_id = ? AND f.status = 'ACTIVE'
+      WHERE f.id = $1 AND f.workspace_id = $2 AND f.status = 'ACTIVE'
     `, [fileId, workspaceId]);
     return file || null;
   },

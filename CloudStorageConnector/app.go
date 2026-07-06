@@ -15,6 +15,8 @@ type App struct {
 	cfg  *service.Config
 	api  *service.APIClient
 	hb   *service.HeartbeatService
+	tw   *service.TaskWorker
+	idx  *service.IndexerService
 	tray *service.TrayService
 }
 
@@ -65,6 +67,12 @@ func (a *App) shutdown(ctx context.Context) {
 	if a.hb != nil {
 		a.hb.Stop()
 	}
+	if a.tw != nil {
+		a.tw.Stop()
+	}
+	if a.idx != nil {
+		a.idx.Stop()
+	}
 	if a.cfg != nil && a.cfg.DeviceToken != "" {
 		_ = a.api.Disconnect(a.cfg.DeviceToken)
 	}
@@ -77,6 +85,22 @@ func (a *App) startHeartbeat() {
 	}
 	a.hb = service.NewHeartbeatService(a.api, a.cfg.DeviceToken, a.cfg.StoragePath, a.onHeartbeatStatus)
 	a.hb.Start()
+
+	if a.tw != nil {
+		a.tw.Stop()
+	}
+	a.tw = service.NewTaskWorker(a.api, a.cfg.DeviceToken, a.cfg.StoragePath, func() {
+		if a.idx != nil {
+			a.idx.ForceScan()
+		}
+	})
+	a.tw.Start()
+
+	if a.idx != nil {
+		a.idx.Stop()
+	}
+	a.idx = service.NewIndexerService(a.api, a.cfg.DeviceToken, a.cfg.WorkspaceID, a.cfg.StoragePath)
+	a.idx.Start()
 }
 
 // onHeartbeatStatus is called by the heartbeat goroutine after each ping so
@@ -218,6 +242,14 @@ func (a *App) Disconnect() map[string]interface{} {
 	if a.hb != nil {
 		a.hb.Stop()
 		a.hb = nil
+	}
+	if a.tw != nil {
+		a.tw.Stop()
+		a.tw = nil
+	}
+	if a.idx != nil {
+		a.idx.Stop()
+		a.idx = nil
 	}
 	if a.cfg.DeviceToken != "" {
 		_ = a.api.Disconnect(a.cfg.DeviceToken)

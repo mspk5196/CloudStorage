@@ -5,16 +5,16 @@ export const WorkspaceModel = {
 
   /** Get all workspaces where user is owner OR member */
   async getByUser(authUserId) {
-    const [rows] = await pool.query(`
+    const { rows: rows } = await pool.query(`
       SELECT DISTINCT w.*,
-        (w.owner_auth_user_id = ?) AS is_owner,
+        (w.owner_auth_user_id = $1) AS is_owner,
         wm.role_id,
         r.name AS role_name
       FROM workspaces w
       LEFT JOIN workspace_members wm
-        ON wm.workspace_id = w.id AND wm.auth_user_id = ?
+        ON wm.workspace_id = w.id AND wm.auth_user_id = $2
       LEFT JOIN roles r ON r.id = wm.role_id
-      WHERE w.owner_auth_user_id = ? OR wm.auth_user_id = ?
+      WHERE w.owner_auth_user_id = $3 OR wm.auth_user_id = $4
       ORDER BY w.created_at DESC
     `, [authUserId, authUserId, authUserId, authUserId]);
     return rows;
@@ -22,14 +22,14 @@ export const WorkspaceModel = {
 
   /** Get single workspace (with ownership/membership check) */
   async getById(id, authUserId) {
-    const [[row]] = await pool.query(`
+    const { rows: [row] } = await pool.query(`
       SELECT w.*,
-        (w.owner_auth_user_id = ?) AS is_owner
+        (w.owner_auth_user_id = $1) AS is_owner
       FROM workspaces w
-      WHERE w.id = ?
-        AND (w.owner_auth_user_id = ? OR EXISTS (
+      WHERE w.id = $2
+        AND (w.owner_auth_user_id = $3 OR EXISTS (
           SELECT 1 FROM workspace_members wm
-          WHERE wm.workspace_id = w.id AND wm.auth_user_id = ?
+          WHERE wm.workspace_id = w.id AND wm.auth_user_id = $4
         ))
     `, [authUserId, id, authUserId, authUserId]);
     return row || null;
@@ -37,50 +37,50 @@ export const WorkspaceModel = {
 
   /** Create a new workspace and add owner as a member with an "Owner" role */
   async create({ name, description, authUserId }) {
-    const conn = await pool.getConnection();
+    const conn = await pool.connect();
     try {
-      await conn.beginTransaction();
+      await conn.query('BEGIN');
 
       const wsUuid = uuidv4();
 
       // 1. Create workspace
-      const [wsResult] = await conn.query(`
+      const wsResult = await conn.query(`
         INSERT INTO workspaces (uuid, name, description, owner_auth_user_id)
-        VALUES (?, ?, ?, ?)
+        VALUES ($1, $2, $3, $4) RETURNING id
       `, [wsUuid, name, description || null, authUserId]);
-      const workspaceId = wsResult.insertId;
+      const workspaceId = wsResult.rows[0].id;
 
       // 2. Create a default "Owner" role for this workspace
-      const [roleResult] = await conn.query(`
+      const roleResult = await conn.query(`
         INSERT INTO roles (workspace_id, name, description, is_default, created_by_auth_user_id)
-        VALUES (?, 'Owner', 'Full workspace control', 0, ?)
+        VALUES ($1, 'Owner', 'Full workspace control', 0, $2) RETURNING id
       `, [workspaceId, authUserId]);
-      const ownerRoleId = roleResult.insertId;
+      const ownerRoleId = roleResult.rows[0].id;
 
       // 3. Assign all permissions to Owner role
       await conn.query(`
         INSERT INTO role_permissions (role_id, permission_id)
-        SELECT ?, id FROM permissions
+        SELECT $1, id FROM permissions
       `, [ownerRoleId]);
 
       // 4. Add owner as workspace member
       await conn.query(`
         INSERT INTO workspace_members (workspace_id, auth_user_id, role_id)
-        VALUES (?, ?, ?)
+        VALUES ($1, $2, $3) RETURNING id
       `, [workspaceId, authUserId, ownerRoleId]);
 
       // 5. Log activity
       await conn.query(`
         INSERT INTO activity_logs (workspace_id, auth_user_id, action, entity_type, entity_id)
-        VALUES (?, ?, 'CREATE', 'WORKSPACE', ?)
+        VALUES ($1, $2, 'CREATE', 'WORKSPACE', $3) RETURNING id
       `, [workspaceId, authUserId, workspaceId]);
 
-      await conn.commit();
+      await conn.query('COMMIT');
 
-      const [[created]] = await conn.query('SELECT * FROM workspaces WHERE id = ?', [workspaceId]);
+      const { rows: [created] } = await conn.query('SELECT * FROM workspaces WHERE id = $1', [workspaceId]);
       return created;
     } catch (err) {
-      await conn.rollback();
+      await conn.query('ROLLBACK');
       throw err;
     } finally {
       conn.release();
@@ -89,29 +89,29 @@ export const WorkspaceModel = {
 
   /** Update workspace (owner only) */
   async update(id, authUserId, { name, description }) {
-    const [result] = await pool.query(`
-      UPDATE workspaces SET name = COALESCE(?, name), description = COALESCE(?, description)
-      WHERE id = ? AND owner_auth_user_id = ?
+    const result = await pool.query(`
+      UPDATE workspaces SET name = COALESCE($1, name), description = COALESCE($2, description)
+      WHERE id = $3 AND owner_auth_user_id = $4
     `, [name || null, description !== undefined ? description : null, id, authUserId]);
-    return result.affectedRows > 0;
+    return result.rowCount > 0;
   },
 
   /** Soft-delete workspace (owner only) */
   async delete(id, authUserId) {
-    const [result] = await pool.query(`
+    const result = await pool.query(`
       UPDATE workspaces SET status = 'DELETED'
-      WHERE id = ? AND owner_auth_user_id = ?
+      WHERE id = $1 AND owner_auth_user_id = $2
     `, [id, authUserId]);
-    return result.affectedRows > 0;
+    return result.rowCount > 0;
   },
 
   /** Get members of a workspace */
   async getMembers(workspaceId) {
-    const [rows] = await pool.query(`
+    const { rows: rows } = await pool.query(`
       SELECT wm.*, r.name AS role_name, r.description AS role_description
       FROM workspace_members wm
       JOIN roles r ON r.id = wm.role_id
-      WHERE wm.workspace_id = ?
+      WHERE wm.workspace_id = $1
       ORDER BY wm.joined_at ASC
     `, [workspaceId]);
     return rows;

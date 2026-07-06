@@ -1,6 +1,7 @@
 import express from 'express';
 import { requireAuth } from '../middleware/requireAuth.js';
 import { WorkspaceModel } from '../models/WorkspaceModel.js';
+import { WorkspaceMemberModel } from '../models/WorkspaceMemberModel.js';
 
 const router = express.Router();
 
@@ -27,6 +28,13 @@ function getAuthUserId(req) {
 router.get('/', async (req, res) => {
   try {
     const authUserId = getAuthUserId(req);
+    const email = req.user?.email || req.user?.user?.email;
+    
+    // Automatically convert any pending email invites to the user's actual UUID
+    if (email) {
+      await WorkspaceMemberModel.reconcileEmailToId(email, authUserId);
+    }
+
     const workspaces = await WorkspaceModel.getByUser(authUserId);
     return res.json({ success: true, data: workspaces });
   } catch (err) {

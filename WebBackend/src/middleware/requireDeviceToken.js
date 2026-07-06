@@ -25,10 +25,10 @@ export async function requireDeviceToken(req, res, next) {
 
     const token = match[1].trim();
 
-    const [[device]] = await pool.query(
+    const { rows: [device] } = await pool.query(
       `SELECT id, uuid, workspace_id, auth_user_id, device_name, status
        FROM devices
-       WHERE device_token = ? AND status != 'DELETED'
+       WHERE device_token = $1 AND status != 'DELETED'
        LIMIT 1`,
       [token]
     );
