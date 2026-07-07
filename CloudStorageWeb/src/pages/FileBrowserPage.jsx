@@ -191,176 +191,464 @@ function FileViewerModal({ file, blobUrl, textContent, onClose }) {
 }
 
 // ── ACL Drawer ─────────────────────────────────────────────────────────────
-function ACLDrawer({ workspaceId, item, itemType, members, onClose }) {
-  const [entries, setEntries]       = useState([]);
-  const [loading, setLoading]       = useState(true);
-  const [addEmail, setAddEmail]     = useState('');
-  const [addLevel, setAddLevel]     = useState('READ');
-  const [addLimit, setAddLimit]     = useState('');
-  const [saving, setSaving]         = useState(false);
-  const [error, setError]           = useState('');
+function ACLDrawer({ workspaceId, item, itemType, onClose, currentUserEmail }) {
+  const [entries, setEntries]     = useState([]);
+  const [loading, setLoading]     = useState(true);
+  const [addEmail, setAddEmail]   = useState('');
+  const [addLevel, setAddLevel]   = useState('READ');
+  const [saving, setSaving]       = useState(false);
+  const [error, setError]         = useState('');
+  const [success, setSuccess]     = useState('');
+  const [copied, setCopied]       = useState(false);
+
+  // Link Sharing State — loaded from backend
+  const [linkEnabled, setLinkEnabled] = useState(!!item.link_enabled);
+  const [linkLevel, setLinkLevel]     = useState(item.link_access_level || 'READ');
+  const [linkShareId, setLinkShareId] = useState(item.link_share_id);
+  const [linkSaving, setLinkSaving]   = useState(false);
+
+  const shareUrl = linkShareId
+    ? `${window.location.origin}/shared/${itemType === 'folder' ? 'folder' : 'file'}/${linkShareId}`
+    : null;
 
   useEffect(() => {
     setLoading(true);
     const getFn = itemType === 'folder' ? aclApi.getForFolder : aclApi.getForFile;
     getFn(workspaceId, item.id)
-      .then(r => setEntries(r.data?.data || []))
+      .then(r => {
+        setEntries(r.data?.data || []);
+        // Update link info from backend (source of truth)
+        const linkInfo = r.data?.linkInfo || {};
+        if (linkInfo.link_share_id) setLinkShareId(linkInfo.link_share_id);
+        if (linkInfo.link_access_level) setLinkLevel(linkInfo.link_access_level);
+        setLinkEnabled(!!linkInfo.link_enabled);
+      })
       .catch(() => setEntries([]))
       .finally(() => setLoading(false));
   }, [item.id, workspaceId, itemType]);
 
-  function memberName(authUserId) {
-    const m = members.find(m => m.auth_user_id === authUserId);
-    return m ? (m.name || m.email || authUserId) : authUserId;
-  }
-
-  async function handleAddOrUpdate(existingUserId = null) {
-    setSaving(true); setError('');
+  async function handleShare() {
+    if (!addEmail || !addEmail.includes('@')) {
+      setError('Please enter a valid email address');
+      return;
+    }
+    setSaving(true); setError(''); setSuccess('');
     try {
-      let userId = existingUserId;
-      if (!userId) {
-        const found = members.find(m => m.email === addEmail || m.auth_user_id === addEmail);
-        if (!found) { setError('Member not found in workspace. Add them first.'); setSaving(false); return; }
-        userId = found.auth_user_id;
+      const shareFn = itemType === 'folder' ? aclApi.shareFolder : aclApi.shareFile;
+      const r = await shareFn(workspaceId, item.id, addEmail, addLevel);
+      // Update linkShareId if it was just created
+      if (r.data?.linkShareId && !linkShareId) {
+        setLinkShareId(r.data.linkShareId);
+        item.link_share_id = r.data.linkShareId;
       }
-      
-      if (itemType === 'folder') {
-        const limitBytes = addLimit ? parseInt(addLimit) * 1024 * 1024 : null;
-        await aclApi.setAccess(workspaceId, item.id, userId, addLevel, limitBytes);
-      } else {
-        await aclApi.setFileAccess(workspaceId, item.id, userId, addLevel);
-      }
-
+      // Refresh entries
       const getFn = itemType === 'folder' ? aclApi.getForFolder : aclApi.getForFile;
-      const r = await getFn(workspaceId, item.id);
-      setEntries(r.data?.data || []);
-      setAddEmail(''); setAddLimit('');
+      const updated = await getFn(workspaceId, item.id);
+      setEntries(updated.data?.data || []);
+      setAddEmail('');
+      setSuccess(`Access granted and notification email sent to ${addEmail}`);
     } catch (e) {
-      setError(e.response?.data?.message || 'Failed to update access');
+      setError(e.response?.data?.message || 'Failed to share');
     } finally { setSaving(false); }
   }
 
-  async function handleRevoke(authUserId) {
-    if (itemType === 'folder') {
-      await aclApi.revokeAccess(workspaceId, item.id, authUserId);
-    } else {
-      await aclApi.revokeFileAccess(workspaceId, item.id, authUserId);
+  async function handleRevokeById(aclId) {
+    try {
+      const revokeFn = itemType === 'folder' ? aclApi.revokeFolder : aclApi.revokeFile;
+      await revokeFn(workspaceId, item.id, aclId);
+      setEntries(p => p.filter(e => e.id !== aclId));
+    } catch (e) {
+      setError(e.response?.data?.message || 'Failed to revoke');
     }
-    setEntries(p => p.filter(e => e.auth_user_id !== authUserId));
   }
 
-  const levelColor = { READ: '#60a5fa', WRITE: '#f59e0b', FULL: '#10b981' };
+  async function handleUpdateLevel(aclId, newLevel) {
+    try {
+      const updateFn = itemType === 'folder' ? aclApi.updateFolderEntry : aclApi.updateFileEntry;
+      await updateFn(workspaceId, item.id, aclId, newLevel);
+      setEntries(p => p.map(x => x.id === aclId ? { ...x, access_level: newLevel } : x));
+    } catch (e) {
+      setError(e.response?.data?.message || 'Failed to update');
+    }
+  }
+
+  async function handleLinkUpdate(newEnabled, newLevel) {
+    setLinkSaving(true); setError('');
+    try {
+      const r = itemType === 'folder'
+        ? await aclApi.setFolderLinkSharing(workspaceId, item.id, newEnabled, newLevel)
+        : await aclApi.setFileLinkSharing(workspaceId, item.id, newEnabled, newLevel);
+      setLinkEnabled(newEnabled);
+      setLinkLevel(newLevel);
+      if (r.data?.linkShareId) {
+        setLinkShareId(r.data.linkShareId);
+        item.link_share_id = r.data.linkShareId;
+      }
+      item.link_enabled = newEnabled;
+      item.link_access_level = newLevel;
+    } catch (e) {
+      setError(e.response?.data?.message || 'Failed to update link sharing');
+    } finally { setLinkSaving(false); }
+  }
+
+  const copyLink = async () => {
+    if (!shareUrl) return;
+    await navigator.clipboard.writeText(shareUrl);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const levelColor   = { READ: '#60a5fa', WRITE: '#f59e0b', FULL: '#10b981' };
+  const levelLabel   = { READ: 'Viewer', WRITE: 'Editor', FULL: 'Full Access' };
+  const levelBg      = { READ: 'rgba(96,165,250,0.1)', WRITE: 'rgba(245,158,11,0.1)', FULL: 'rgba(16,185,129,0.1)' };
 
   return (
-    <div style={{
-      position: 'fixed', top: 0, right: 0, bottom: 0, width: 380,
-      background: 'var(--bg-secondary)', borderLeft: '1px solid var(--border-default)',
-      display: 'flex', flexDirection: 'column', zIndex: 50,
-      boxShadow: '-8px 0 32px rgba(0,0,0,0.4)',
-      animation: 'slideIn 0.2s ease',
-    }}>
-      <style>{`@keyframes slideIn { from { transform: translateX(100%); } to { transform: translateX(0); } }`}</style>
+    <>
+      {/* Backdrop */}
+      <div
+        onClick={onClose}
+        style={{
+          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)',
+          zIndex: 49, backdropFilter: 'blur(2px)',
+        }}
+      />
 
-      {/* Header */}
-      <div style={{ padding: '20px 20px 16px', borderBottom: '1px solid var(--border-default)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div>
-            <div style={{ fontWeight: 700, fontSize: '0.9375rem' }}>{itemType === 'folder' ? 'Folder Access' : 'File Access'}</div>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 2 }}>
-              <ShieldIcon /> {itemType === 'folder' ? item.name : item.file_name}
-            </div>
-          </div>
-          <button onClick={onClose} style={{ ...iconBtn, color: 'var(--text-muted)' }}><CloseIcon /></button>
-        </div>
-      </div>
+      {/* Drawer panel */}
+      <div style={{
+        position: 'fixed', top: 0, right: 0, bottom: 0, width: 420,
+        background: 'var(--bg-secondary)',
+        borderLeft: '1px solid var(--border-default)',
+        display: 'flex', flexDirection: 'column', zIndex: 50,
+        boxShadow: '-12px 0 48px rgba(0,0,0,0.5)',
+        animation: 'aclSlideIn 0.25s cubic-bezier(0.16,1,0.3,1)',
+      }}>
+        <style>{`
+          @keyframes aclSlideIn {
+            from { transform: translateX(100%); opacity: 0; }
+            to   { transform: translateX(0);    opacity: 1; }
+          }
+          .acl-entry:hover { background: rgba(255,255,255,0.05) !important; }
+          .acl-lvl-select {
+            background: transparent; border: none; outline: none;
+            font-family: inherit; cursor: pointer;
+            font-size: 0.75rem; font-weight: 700; padding: 4px 8px;
+            border-radius: 6px;
+          }
+          .acl-lvl-select option { background: #0D1526; color: #F1F5F9; }
+          .acl-gen-select {
+            background: transparent; border: none; outline: none;
+            font-family: inherit; cursor: pointer; font-size: 0.875rem;
+            font-weight: 700; color: var(--text-primary); padding: 0;
+          }
+          .acl-gen-select:disabled { opacity: 0.7; cursor: default; }
+          .acl-gen-select option { background: #0D1526; color: #F1F5F9; }
+          .acl-copy-btn:hover:not(:disabled) { border-color: var(--accent-blue) !important; color: var(--accent-blue) !important; }
+        `}</style>
 
-      {/* Current ACL entries */}
-      <div style={{ flex: 1, overflowY: 'auto', padding: 16 }}>
-        <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Current Access</div>
-        {loading ? (
-          <div style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>Loading…</div>
-        ) : entries.length === 0 ? (
-          <div style={{ color: 'var(--text-muted)', fontSize: '0.8rem', padding: '12px 0' }}>No explicit permissions set. Workspace members have default access based on their role.</div>
-        ) : entries.map(e => (
-          <div key={e.auth_user_id} style={{
-            display: 'flex', alignItems: 'center', gap: 10,
-            padding: '10px 12px', background: 'rgba(255,255,255,0.03)',
-            borderRadius: 8, marginBottom: 6, border: '1px solid var(--border-default)',
-          }}>
-            <div style={{
-              width: 32, height: 32, borderRadius: '50%', background: 'var(--gradient-brand)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: '0.8rem', fontWeight: 700, color: 'white', flexShrink: 0,
-            }}>{memberName(e.auth_user_id)[0]?.toUpperCase() || 'U'}</div>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: '0.8125rem', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {memberName(e.auth_user_id)}
+        {/* ── Header ── */}
+        <div style={{
+          padding: '20px 20px 18px',
+          borderBottom: '1px solid var(--border-default)',
+          flexShrink: 0,
+          background: 'linear-gradient(180deg, rgba(59,130,246,0.04) 0%, transparent 100%)',
+        }}>
+          {/* Title row */}
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 16 }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: '0.6875rem', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 4 }}>
+                {itemType === 'folder' ? 'Folder sharing' : 'File sharing'}
               </div>
-              {e.storage_limit_bytes && (
-                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Limit: {formatBytes(e.storage_limit_bytes)}</div>
-              )}
+              <div style={{
+                fontWeight: 700, fontSize: '0.9375rem', color: 'var(--text-primary)',
+                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+              }}>
+                {itemType === 'folder' ? item.name : item.file_name}
+              </div>
             </div>
-            <select
-              value={e.access_level}
-              onChange={async ev => {
-                if (itemType === 'folder') {
-                  await aclApi.setAccess(workspaceId, item.id, e.auth_user_id, ev.target.value, e.storage_limit_bytes);
-                } else {
-                  await aclApi.setFileAccess(workspaceId, item.id, e.auth_user_id, ev.target.value);
-                }
-                setEntries(p => p.map(x => x.auth_user_id === e.auth_user_id ? { ...x, access_level: ev.target.value } : x));
-              }}
+            <button
+              onClick={onClose}
               style={{
-                background: 'var(--bg-secondary)', border: `1px solid ${levelColor[e.access_level]}`,
-                color: levelColor[e.access_level], borderRadius: 6, padding: '3px 6px',
-                fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer',
+                ...iconBtn, flexShrink: 0, width: 32, height: 32, borderRadius: 8,
+                color: 'var(--text-muted)', background: 'rgba(255,255,255,0.04)',
+                border: '1px solid var(--border-default)',
               }}
             >
-              <option value="READ">READ</option>
-              <option value="WRITE">WRITE</option>
-              <option value="FULL">FULL</option>
-            </select>
-            <button onClick={() => handleRevoke(e.auth_user_id)} style={{ ...iconBtn, color: '#ef4444' }}><TrashIcon /></button>
+              <CloseIcon />
+            </button>
           </div>
-        ))}
-      </div>
 
-      {/* Add member section */}
-      <div style={{ padding: 16, borderTop: '1px solid var(--border-default)', background: 'rgba(0,0,0,0.15)' }}>
-        <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: 10, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Grant Access</div>
-        <select
-          value={addEmail}
-          onChange={e => setAddEmail(e.target.value)}
-          className="form-input"
-          style={{ marginBottom: 8, fontSize: '0.8125rem' }}
-        >
-          <option value="">Select member…</option>
-          {members.map(m => (
-            <option key={m.auth_user_id} value={m.auth_user_id}>
-              {m.name ? `${m.name} (${m.email})` : m.email || m.auth_user_id}
-            </option>
-          ))}
-        </select>
-        <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-          <select value={addLevel} onChange={e => setAddLevel(e.target.value)} className="form-input" style={{ flex: 1, fontSize: '0.8125rem' }}>
-            <option value="READ">READ</option>
-            <option value="WRITE">WRITE</option>
-            <option value="FULL">FULL</option>
-          </select>
-          <input type="number" placeholder="Limit (MB)" value={addLimit} onChange={e => setAddLimit(e.target.value)}
-            className="form-input" style={{ flex: 1, fontSize: '0.8125rem' }} min="0" />
+          {/* Add-people row */}
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input
+              type="email"
+              placeholder="Add people by email…"
+              value={addEmail}
+              onChange={e => { setAddEmail(e.target.value); setError(''); setSuccess(''); }}
+              onKeyDown={e => e.key === 'Enter' && handleShare()}
+              className="form-input"
+              style={{ flex: 1, fontSize: '0.875rem', padding: '9px 12px' }}
+            />
+            <select
+              value={addLevel}
+              onChange={e => setAddLevel(e.target.value)}
+              className="form-input"
+              style={{ width: 90, fontSize: '0.8rem', padding: '9px 6px', flexShrink: 0 }}
+            >
+              <option value="READ">Viewer</option>
+              <option value="WRITE">Editor</option>
+            </select>
+            <button
+              onClick={handleShare}
+              disabled={saving || !addEmail}
+              style={{
+                flexShrink: 0, padding: '9px 16px',
+                background: 'var(--gradient-brand)', color: 'white',
+                border: 'none', borderRadius: 10, fontSize: '0.8125rem',
+                fontWeight: 700, cursor: saving || !addEmail ? 'not-allowed' : 'pointer',
+                opacity: saving || !addEmail ? 0.6 : 1,
+                transition: 'opacity 0.15s, box-shadow 0.15s',
+                boxShadow: saving || !addEmail ? 'none' : '0 4px 12px rgba(59,130,246,0.35)',
+              }}
+            >
+              {saving ? '…' : 'Share'}
+            </button>
+          </div>
+
+          {/* Feedback */}
+          {error   && (
+            <div style={{
+              marginTop: 8, padding: '8px 12px',
+              background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.25)',
+              borderRadius: 8, color: '#fca5a5', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: 6,
+            }}>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+              {error}
+            </div>
+          )}
+          {success && (
+            <div style={{
+              marginTop: 8, padding: '8px 12px',
+              background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.25)',
+              borderRadius: 8, color: '#6ee7b7', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: 6,
+            }}>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+              {success}
+            </div>
+          )}
         </div>
-        {error && <div style={{ color: '#fca5a5', fontSize: '0.75rem', marginBottom: 8 }}>{error}</div>}
-        <button
-          className="btn btn-primary"
-          style={{ width: '100%', padding: '9px', fontSize: '0.8125rem' }}
-          onClick={() => handleAddOrUpdate()}
-          disabled={saving || !addEmail}
-        >
-          {saving ? 'Saving…' : 'Grant Access'}
-        </button>
+
+        {/* ── People with access ── */}
+        <div style={{ flex: 1, overflowY: 'auto', padding: '14px 16px 8px' }}>
+          <div style={{
+            fontSize: '0.6875rem', fontWeight: 700, color: 'var(--text-muted)',
+            textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 10,
+          }}>
+            People with access
+          </div>
+
+          {loading ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-muted)', fontSize: '0.8rem', padding: '12px 0' }}>
+              <div style={{ width: 16, height: 16, border: '2px solid rgba(255,255,255,0.15)', borderTopColor: 'var(--accent-blue)', borderRadius: '50%', animation: 'spin 0.7s linear infinite' }}/>
+              Loading…
+            </div>
+          ) : entries.length === 0 ? (
+            <div style={{
+              padding: '20px 16px', textAlign: 'center',
+              background: 'rgba(255,255,255,0.02)', borderRadius: 10,
+              border: '1px dashed var(--border-default)',
+            }}>
+              <div style={{ color: 'var(--text-muted)', fontSize: '0.8125rem', lineHeight: 1.5 }}>
+                Only you have access.<br/>
+                <span style={{ color: 'var(--text-accent)', fontSize: '0.75rem' }}>Share with someone using the input above.</span>
+              </div>
+            </div>
+          ) : entries.map(e => (
+            <div
+              key={e.id}
+              className="acl-entry"
+              style={{
+                display: 'flex', alignItems: 'center', gap: 10,
+                padding: '10px 12px', background: 'rgba(255,255,255,0.025)',
+                borderRadius: 10, marginBottom: 6,
+                border: '1px solid var(--border-default)',
+                transition: 'background 0.15s',
+              }}
+            >
+              {/* Avatar */}
+              <div style={{
+                width: 36, height: 36, borderRadius: '50%', flexShrink: 0,
+                background: 'var(--gradient-brand)',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                fontSize: '0.875rem', fontWeight: 800, color: 'white',
+                boxShadow: '0 2px 8px rgba(59,130,246,0.3)',
+              }}>
+                {(e.email || e.auth_user_id || 'U')[0].toUpperCase()}
+              </div>
+
+              {/* Info */}
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{
+                  fontSize: '0.8125rem', fontWeight: 600,
+                  overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                  color: 'var(--text-primary)',
+                }}>
+                  {e.email || e.auth_user_id}
+                </div>
+                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: 1 }}>
+                  {e.email && e.auth_user_id !== e.email ? '✓ MSPK account' : '✉ Invited by email'}
+                </div>
+              </div>
+
+              {/* Access level badge-select */}
+              <select
+                value={e.access_level}
+                onChange={ev => handleUpdateLevel(e.id, ev.target.value)}
+                className="acl-lvl-select"
+                style={{
+                  color: levelColor[e.access_level] || '#9ca3af',
+                  background: levelBg[e.access_level] || 'rgba(156,163,175,0.1)',
+                }}
+              >
+                <option value="READ">Viewer</option>
+                <option value="WRITE">Editor</option>
+                {itemType === 'folder' && <option value="FULL">Full</option>}
+              </select>
+
+              {/* Revoke */}
+              <button
+                onClick={() => handleRevokeById(e.id)}
+                title="Remove access"
+                style={{
+                  ...iconBtn, flexShrink: 0, width: 28, height: 28, borderRadius: 6,
+                  color: '#ef4444', background: 'rgba(239,68,68,0.06)',
+                  border: '1px solid rgba(239,68,68,0.15)', padding: 0,
+                }}
+              >
+                <TrashIcon />
+              </button>
+            </div>
+          ))}
+        </div>
+
+        {/* ── General Access ── */}
+        <div style={{
+          padding: '16px 16px 20px',
+          borderTop: '1px solid var(--border-default)',
+          background: 'rgba(0,0,0,0.18)',
+          flexShrink: 0,
+        }}>
+          <div style={{
+            fontSize: '0.6875rem', fontWeight: 700, color: 'var(--text-muted)',
+            textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 14,
+          }}>
+            General Access
+          </div>
+
+          {/* Access mode row */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+            {/* Icon */}
+            <div style={{
+              width: 44, height: 44, borderRadius: 12, flexShrink: 0,
+              background: linkEnabled ? 'rgba(16,185,129,0.12)' : 'rgba(100,116,139,0.12)',
+              border: `1px solid ${linkEnabled ? 'rgba(16,185,129,0.25)' : 'rgba(100,116,139,0.2)'}`,
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              color: linkEnabled ? '#10b981' : '#64748b',
+              transition: 'all 0.25s',
+            }}>
+              {linkEnabled ? (
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+                  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+                </svg>
+              ) : (
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                </svg>
+              )}
+            </div>
+
+            {/* Controls */}
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <select
+                value={linkEnabled ? 'ANYONE' : 'RESTRICTED'}
+                onChange={e => handleLinkUpdate(e.target.value === 'ANYONE', linkLevel)}
+                disabled={linkSaving}
+                className="acl-gen-select"
+              >
+                <option value="RESTRICTED">Restricted</option>
+                <option value="ANYONE">Anyone with the link</option>
+              </select>
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: 3, lineHeight: 1.4 }}>
+                {linkEnabled
+                  ? 'Anyone on the internet with the link can access'
+                  : 'Only people with access can open with the link'}
+              </div>
+              {linkEnabled && (
+                <div style={{ marginTop: 6 }}>
+                  <select
+                    value={linkLevel}
+                    onChange={e => handleLinkUpdate(true, e.target.value)}
+                    disabled={linkSaving}
+                    style={{
+                      background: 'transparent', border: 'none', outline: 'none',
+                      color: levelColor[linkLevel] || 'var(--text-accent)',
+                      fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer', padding: 0,
+                      fontFamily: 'inherit',
+                    }}
+                  >
+                    <option value="READ">Viewer</option>
+                    <option value="WRITE">Editor</option>
+                  </select>
+                </div>
+              )}
+            </div>
+
+            {/* Saving spinner */}
+            {linkSaving && (
+              <div style={{ width: 16, height: 16, border: '2px solid rgba(255,255,255,0.15)', borderTopColor: 'var(--accent-blue)', borderRadius: '50%', animation: 'spin 0.7s linear infinite', flexShrink: 0 }}/>
+            )}
+          </div>
+
+          {/* Copy link button */}
+          <button
+            onClick={copyLink}
+            disabled={!shareUrl}
+            className="acl-copy-btn"
+            style={{
+              width: '100%', padding: '10px 16px',
+              background: copied ? 'rgba(16,185,129,0.1)' : 'rgba(255,255,255,0.03)',
+              border: `1px solid ${copied ? 'rgba(16,185,129,0.4)' : 'var(--border-default)'}`,
+              color: copied ? '#10b981' : 'var(--text-secondary)',
+              borderRadius: 10, fontSize: '0.8125rem', fontWeight: 600,
+              cursor: shareUrl ? 'pointer' : 'not-allowed',
+              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+              transition: 'all 0.2s', opacity: shareUrl ? 1 : 0.45,
+            }}
+          >
+            {copied ? (
+              <>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+                Link copied!
+              </>
+            ) : (
+              <>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+                  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+                </svg>
+                Copy link
+              </>
+            )}
+          </button>
+          {!shareUrl && (
+            <div style={{ textAlign: 'center', fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: 6 }}>
+              Share with someone above to generate a link
+            </div>
+          )}
+        </div>
       </div>
-    </div>
+    </>
   );
 }
 
@@ -657,7 +945,7 @@ export default function FileBrowserPage() {
 
       {/* Modals and Drawers */}
       {aclItem && (
-        <ACLDrawer workspaceId={workspaceId} item={aclItem.data} itemType={aclItem.type} members={members} onClose={() => setAclItem(null)} />
+        <ACLDrawer workspaceId={workspaceId} item={aclItem.data} itemType={aclItem.type} currentUserEmail={user?.email} onClose={() => setAclItem(null)} />
       )}
       
       {viewingFile && (

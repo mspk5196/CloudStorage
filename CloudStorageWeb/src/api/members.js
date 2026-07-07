@@ -19,18 +19,45 @@ export const membersApi = {
 };
 
 export const aclApi = {
-  /** Get ACL for a folder */
+  // ===== FOLDER ACL =====
+  /** Get ACL entries + linkInfo for a folder */
   getForFolder: (workspaceId, folderId) =>
     api.get(`/workspaces/${workspaceId}/acl/${folderId}`),
 
-  /** Set member access (accessLevel: 'READ'|'WRITE'|'FULL', storageLimitBytes?) */
-  setAccess: (workspaceId, folderId, authUserId, accessLevel, storageLimitBytes = null) =>
-    api.put(`/workspaces/${workspaceId}/acl/${folderId}/${authUserId}`, {
-      accessLevel,
-      storageLimitBytes,
-    }),
+  /** Share a folder with an email address (no workspace membership needed) */
+  shareFolder: (workspaceId, folderId, email, accessLevel) =>
+    api.post(`/workspaces/${workspaceId}/acl/${folderId}/share`, { email, accessLevel }),
 
-  /** Revoke member access */
-  revokeAccess: (workspaceId, folderId, authUserId) =>
-    api.delete(`/workspaces/${workspaceId}/acl/${folderId}/${authUserId}`),
+  /** Update an ACL entry by its ID */
+  updateFolderEntry: (workspaceId, folderId, aclId, accessLevel, storageLimitBytes = null) =>
+    api.put(`/workspaces/${workspaceId}/acl/${folderId}/${aclId}`, { accessLevel, storageLimitBytes }),
+
+  /** Revoke an ACL entry by its ID */
+  revokeFolder: (workspaceId, folderId, aclId) =>
+    api.delete(`/workspaces/${workspaceId}/acl/${folderId}/${aclId}`),
+
+  /** Configure link sharing for a folder */
+  setFolderLinkSharing: (workspaceId, folderId, enabled, accessLevel) =>
+    api.post(`/workspaces/${workspaceId}/acl/${folderId}/link`, { enabled, accessLevel }),
+
+  // ===== FILE ACL =====
+  /** Get ACL entries + linkInfo for a file */
+  getForFile: (workspaceId, fileId) =>
+    api.get(`/workspaces/${workspaceId}/acl/file/${fileId}`),
+
+  /** Share a file with an email address (no workspace membership needed) */
+  shareFile: (workspaceId, fileId, email, accessLevel) =>
+    api.post(`/workspaces/${workspaceId}/acl/file/${fileId}/share`, { email, accessLevel }),
+
+  /** Update a file ACL entry by its ID */
+  updateFileEntry: (workspaceId, fileId, aclId, accessLevel) =>
+    api.put(`/workspaces/${workspaceId}/acl/file/${fileId}/${aclId}`, { accessLevel }),
+
+  /** Revoke a file ACL entry by its ID */
+  revokeFile: (workspaceId, fileId, aclId) =>
+    api.delete(`/workspaces/${workspaceId}/acl/file/${fileId}/${aclId}`),
+
+  /** Configure link sharing for a file */
+  setFileLinkSharing: (workspaceId, fileId, enabled, accessLevel) =>
+    api.post(`/workspaces/${workspaceId}/acl/file/${fileId}/link`, { enabled, accessLevel }),
 };

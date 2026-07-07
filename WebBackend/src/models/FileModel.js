@@ -222,4 +222,41 @@ export const FileModel = {
     `, [authUserId]);
     return rows;
   },
+
+  /** Set link sharing options for a file */
+  async setLinkSharing(fileId, workspaceId, enabled, accessLevel) {
+    // Always get/generate the UUID — never clear it once set
+    const { rows: [existing] } = await pool.query(`SELECT link_share_id FROM files WHERE id = $1`, [fileId]);
+    const linkShareId = (existing && existing.link_share_id) ? existing.link_share_id : uuidv4();
+
+    await pool.query(`
+      UPDATE files SET link_enabled = $1, link_access_level = $2, link_share_id = $3
+      WHERE id = $4 AND workspace_id = $5
+    `, [enabled, accessLevel || 'READ', linkShareId, fileId, workspaceId]);
+    return linkShareId;
+  },
+
+  /** Get file by link share ID (public link — only when link_enabled=true) */
+  async getByLinkShareId(linkShareId) {
+    const { rows: [file] } = await pool.query(`
+      SELECT f.*, d.device_name, d.status as device_status, ds.storage_path
+      FROM files f
+      JOIN devices d ON d.id = f.device_id
+      LEFT JOIN device_storage ds ON ds.device_id = d.id
+      WHERE f.link_share_id = $1 AND f.link_enabled = true AND f.status = 'ACTIVE'
+    `, [linkShareId]);
+    return file || null;
+  },
+
+  /** Get file by link share ID regardless of link_enabled (for internal access checks) */
+  async getByLinkShareIdAny(linkShareId) {
+    const { rows: [file] } = await pool.query(`
+      SELECT f.*, d.device_name, d.status as device_status, ds.storage_path
+      FROM files f
+      JOIN devices d ON d.id = f.device_id
+      LEFT JOIN device_storage ds ON ds.device_id = d.id
+      WHERE f.link_share_id = $1 AND f.status = 'ACTIVE'
+    `, [linkShareId]);
+    return file || null;
+  },
 };

@@ -11,6 +11,7 @@ import fileRoutes      from './routes/fileRoutes.js';
 import folderRoutes    from './routes/folderRoutes.js';
 import aclRoutes       from './routes/aclRoutes.js';
 import taskRoutes      from './routes/taskRoutes.js';
+import sharedRoutes    from './routes/sharedRoutes.js';
 
 const app = express();
 
@@ -36,6 +37,7 @@ app.use((req, res, next) => {
 // ---------------------------------------------------------------------------
 // Routes
 // ---------------------------------------------------------------------------
+app.use('/api/shared', sharedRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/workspaces', workspaceRoutes);
 app.use('/api/workspaces/:workspaceId/members', memberRoutes);

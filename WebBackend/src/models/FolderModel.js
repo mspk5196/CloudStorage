@@ -7,6 +7,7 @@ export const FolderModel = {
     const { rows: rows } = await pool.query(`
       SELECT f.id, f.workspace_id, f.device_id, f.parent_folder_id,
              f.name, f.created_by_auth_user_id, f.created_at, f.updated_at,
+             f.link_share_id, f.link_enabled, f.link_access_level,
              d.device_name
       FROM folders f
       LEFT JOIN devices d ON d.id = f.device_id
@@ -67,4 +68,40 @@ export const FolderModel = {
     `, [folderId, workspaceId]);
     return result.rowCount > 0;
   },
+
+  /** Set link sharing options for a folder */
+  async setLinkSharing(folderId, workspaceId, enabled, accessLevel) {
+    // Always get/generate the UUID — never clear it once set
+    const { rows: [existing] } = await pool.query(`SELECT link_share_id FROM folders WHERE id = $1`, [folderId]);
+    const linkShareId = (existing && existing.link_share_id) ? existing.link_share_id : uuidv4();
+
+    await pool.query(`
+      UPDATE folders SET link_enabled = $1, link_access_level = $2, link_share_id = $3
+      WHERE id = $4 AND workspace_id = $5
+    `, [enabled, accessLevel || 'READ', linkShareId, folderId, workspaceId]);
+    return linkShareId;
+  },
+
+  /** Get folder by link share ID (public — only when link_enabled=true) */
+  async getByLinkShareId(linkShareId) {
+    const { rows: [folder] } = await pool.query(`
+      SELECT f.*, d.device_name
+      FROM folders f
+      LEFT JOIN devices d ON d.id = f.device_id
+      WHERE f.link_share_id = $1 AND f.link_enabled = true
+    `, [linkShareId]);
+    return folder || null;
+  },
+
+  /** Get folder by link share ID regardless of link_enabled (for restricted link access) */
+  async getByLinkShareIdAny(linkShareId) {
+    const { rows: [folder] } = await pool.query(`
+      SELECT f.*, d.device_name
+      FROM folders f
+      LEFT JOIN devices d ON d.id = f.device_id
+      WHERE f.link_share_id = $1
+    `, [linkShareId]);
+    return folder || null;
+  },
 };
+

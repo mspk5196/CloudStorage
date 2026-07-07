@@ -13,6 +13,7 @@
   "license": "ISC",
   "dependencies": {
     "@mspkapps/auth-client": "^0.1.33",
+    "archiver": "^8.0.0",
     "body-parser": "^2.3.0",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",

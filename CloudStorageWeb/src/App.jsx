@@ -12,6 +12,7 @@ import FileBrowserPage        from './pages/FileBrowserPage.jsx'
 import ProgressPage           from './pages/ProgressPage.jsx'
 import TransferWidget         from './components/TransferWidget.jsx'
 import SharedPage             from './pages/SharedPage.jsx'
+import SharedLinkPage         from './pages/SharedLinkPage.jsx'
 import { GoogleOAuthProvider } from '@react-oauth/google';
 
 function Protected({ children }) {
@@ -29,6 +30,7 @@ export default function App() {
         <Route path="/register"        element={<RegisterPage />} />
         <Route path="/verify-email"    element={<VerifyEmailPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/shared/:type/:shareId" element={<SharedLinkPage />} />
 
         {/* Protected routes — require valid MSPK JWT */}
         <Route path="/dashboard" element={<Protected><DashboardPage /></Protected>} />

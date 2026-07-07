@@ -44,7 +44,9 @@ export default function LoginPage() {
   // with the new auth state, preventing the ProtectedRoute race condition.
   useEffect(() => {
     if (token) {
-      const dest = location.state?.from?.pathname || '/dashboard';
+      const searchParams = new URLSearchParams(location.search);
+      const redirectParam = searchParams.get('redirect');
+      const dest = redirectParam || location.state?.from?.pathname || '/dashboard';
       navigate(dest, { replace: true });
     }
   }, [token, navigate, location]);
