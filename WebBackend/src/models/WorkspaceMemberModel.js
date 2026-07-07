@@ -9,7 +9,7 @@ export const WorkspaceMemberModel = {
    * @param {string} addedBy     — the admin's auth_user_id
    * @param {number|null} roleId — explicit role; if null, uses default Member role
    */
-  async addMember(workspaceId, authUserId, addedBy, roleId = null) {
+  async addMember(workspaceId, authUserId, addedBy, roleId = null, name = null, email = null) {
     const conn = await pool.connect();
     try {
       await conn.query('BEGIN');
@@ -29,23 +29,25 @@ export const WorkspaceMemberModel = {
           // Create default Member role with basic permissions
           const roleResult = await conn.query(`
             INSERT INTO roles (workspace_id, name, description, is_default, created_by_auth_user_id)
-            VALUES ($1, 'Member', 'Default member role', 1, $2) RETURNING id
+            VALUES ($1, 'Member', 'Default member role', true, $2) RETURNING id
           `, [workspaceId, addedBy]);
           targetRoleId = roleResult.rows[0].id;
 
           // Grant VIEW_FILES and DOWNLOAD_FILES by default
           await conn.query(`
-            INSERT IGNORE INTO role_permissions (role_id, permission_id)
+            INSERT INTO role_permissions (role_id, permission_id)
             SELECT $1, id FROM permissions WHERE code IN ('VIEW_FILES', 'DOWNLOAD_FILES')
+            ON CONFLICT (role_id, permission_id) DO NOTHING
           `, [targetRoleId]);
         }
       }
 
       // Insert the member (ignore duplicate — idempotent)
       await conn.query(`
-        INSERT IGNORE INTO workspace_members (workspace_id, auth_user_id, role_id)
-        VALUES ($1, $2, $3)
-      `, [workspaceId, authUserId, targetRoleId]);
+        INSERT INTO workspace_members (workspace_id, auth_user_id, role_id, name, email)
+        VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT (workspace_id, auth_user_id) DO UPDATE SET name = $4, email = $5
+      `, [workspaceId, authUserId, targetRoleId, name, email]);
 
       await conn.query('COMMIT');
 
@@ -122,5 +124,19 @@ export const WorkspaceMemberModel = {
       ORDER BY r.created_at ASC
     `, [workspaceId]);
     return rows;
+  },
+
+  /** Update user's name and email across all workspaces they are a member of */
+  async syncProfile(authUserId, name, email) {
+    if (!authUserId) return;
+    try {
+      await pool.query(`
+        UPDATE workspace_members
+        SET name = $1, email = $2
+        WHERE auth_user_id = $3
+      `, [name || null, email || null, authUserId]);
+    } catch (e) {
+      console.error('[WorkspaceMemberModel] syncProfile failed:', e);
+    }
   },
 };

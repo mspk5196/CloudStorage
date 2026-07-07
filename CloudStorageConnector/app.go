@@ -2,10 +2,17 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
+	"net"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"time"
 
+	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 	"CloudStorageConnector/service"
 )
 
@@ -130,6 +137,117 @@ func (a *App) GetConnectionState() map[string]interface{} {
 // Login authenticates the user against the MSPK Auth Service.
 func (a *App) Login(email, password string) map[string]interface{} {
 	result, err := a.api.Login(email, password)
+	if err != nil {
+		return map[string]interface{}{"success": false, "error": err.Error()}
+	}
+	a.api.SetUserToken(result.UserToken)
+	a.cfg.AuthUserID = result.AuthUserID
+	return map[string]interface{}{
+		"success":   true,
+		"userToken": result.UserToken,
+		"user":      result.User,
+	}
+}
+
+// StartGoogleOAuth implements the loopback redirect OAuth 2.0 flow for native apps.
+// It:
+//  1. Starts a temporary HTTP server on a random local port.
+//  2. Opens the Google consent screen in the user's default browser.
+//  3. Waits up to 2 minutes for Google to redirect back to the local server.
+//  4. Sends the captured auth code to the backend to exchange for a user_token.
+//
+// The Google client_secret never touches the connector — it lives only on the backend.
+func (a *App) StartGoogleOAuth() map[string]interface{} {
+	// ── 1. Bind to the fixed callback port ───────────────────────────────────
+	// This port MUST be registered as an authorized redirect URI in Google Cloud Console:
+	//   http://127.0.0.1:<PORT>/callback
+	// Override via GOOGLE_OAUTH_CALLBACK_PORT env var if the default is in use.
+	callbackPort := os.Getenv("GOOGLE_OAUTH_CALLBACK_PORT")
+	if callbackPort == "" {
+		callbackPort = "59823"
+	}
+	addr := "127.0.0.1:" + callbackPort
+
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		return map[string]interface{}{
+			"success": false,
+			"error":   fmt.Sprintf("Port %s is already in use. Set GOOGLE_OAUTH_CALLBACK_PORT to a free port registered in Google Cloud Console.", callbackPort),
+		}
+	}
+	redirectURI := fmt.Sprintf("http://127.0.0.1:%s/callback", callbackPort)
+
+	// ── 2. Build Google OAuth URL ────────────────────────────────────────────
+	clientID := os.Getenv("GOOGLE_CLIENT_ID")
+	if clientID == "" {
+		// fall back to the same client_id used by the web portal
+		clientID = "988458222119-2hoh20jdck2jqaos0s5o4kjvccqfqqnf.apps.googleusercontent.com"
+	}
+
+	stateBytes := make([]byte, 16)
+	_, _ = rand.Read(stateBytes)
+	state := hex.EncodeToString(stateBytes)
+
+	params := url.Values{
+		"client_id":     {clientID},
+		"redirect_uri":  {redirectURI},
+		"response_type": {"code"},
+		"scope":         {"openid email profile"},
+		"state":         {state},
+		"access_type":   {"offline"},
+	}
+	authURL := "https://accounts.google.com/o/oauth2/v2/auth?" + params.Encode()
+
+	// ── 3. Start the local callback server ───────────────────────────────────
+	codeCh := make(chan string, 1)
+	errCh  := make(chan error, 1)
+
+	mux := http.NewServeMux()
+	srv := &http.Server{Handler: mux}
+
+	mux.HandleFunc("/callback", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("state") != state {
+			errCh <- fmt.Errorf("state mismatch — possible CSRF")
+			http.Error(w, "State mismatch", http.StatusBadRequest)
+			return
+		}
+		code := r.URL.Query().Get("code")
+		if code == "" {
+			errCh <- fmt.Errorf("no code in OAuth callback")
+			http.Error(w, "Missing code", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(`<!DOCTYPE html><html><body style="font-family:system-ui,sans-serif;text-align:center;padding:60px;background:#0f1117;color:#fff">` +
+			`<h2 style="color:#10b981">&#10003; Signed in successfully!</h2>` +
+			`<p style="color:#94a3b8">You can close this tab and return to the MSPK Connector.</p>` +
+			`<script>setTimeout(()=>window.close(),1500)</script></body></html>`))
+		codeCh <- code
+	})
+
+	go func() { _ = srv.Serve(listener) }()
+
+	// ── 4. Open the browser ───────────────────────────────────────────────────
+	wailsRuntime.BrowserOpenURL(a.ctx, authURL)
+
+	// ── 5. Wait for callback (2-minute timeout) ───────────────────────────────
+	ctx2, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+
+	var code string
+	select {
+	case code = <-codeCh:
+	case cbErr := <-errCh:
+		_ = srv.Close()
+		return map[string]interface{}{"success": false, "error": cbErr.Error()}
+	case <-ctx2.Done():
+		_ = srv.Close()
+		return map[string]interface{}{"success": false, "error": "Google login timed out (2 minutes)"}
+	}
+	_ = srv.Close()
+
+	// ── 6. Exchange code via backend ─────────────────────────────────────────
+	result, err := a.api.GoogleLoginWithCode(code, redirectURI)
 	if err != nil {
 		return map[string]interface{}{"success": false, "error": err.Error()}
 	}

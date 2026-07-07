@@ -21,9 +21,17 @@ app.use(cors({
   origin: ['http://localhost:5173', 'http://localhost:5174', 'http://localhost:5175', 'http://127.0.0.1:5173'],
   credentials: true,
 }));
-
 app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({ extended: true }));
+
+app.use((req, res, next) => {
+  if (Object.keys(req.body || {}).length > 0) {
+    console.log(`[${req.method}] ${req.url}`, req.body);
+  } else {
+    console.log(`[${req.method}] ${req.url}`);
+  }
+  next();
+});
 
 // ---------------------------------------------------------------------------
 // Routes
@@ -36,6 +44,7 @@ app.use('/api/workspaces/:workspaceId/acl',      aclRoutes);
 app.use('/api/devices', deviceRoutes);
 app.use('/api/devices/tasks', taskRoutes);
 app.use('/api/files', fileRoutes);
+
 
 // Health check — tests both API and DB connectivity
 app.get('/api/health', async (req, res) => {
@@ -66,10 +75,7 @@ app.get('/api/health', async (req, res) => {
     },
   });
 });
-app.use((req, res, next) => {
-  console.log(`[${req.method}] ${req.url}`, req.body);
-  next();
-});
+
 // 404 handler
 app.use((req, res) => {
   res.status(404).json({ success: false, message: 'Route not found' });

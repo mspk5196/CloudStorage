@@ -63,9 +63,17 @@ export function AuthProvider({ children }) {
   }, []);
 
   /**
-   * Login — MSPK Auth returns: { success, data: { user_token, user } }
+   * Login — accepts either credentials or a pre-fetched token (e.g. from Google auth).
+   * If `token` is passed directly, skip the API call and save the session immediately.
+   * MSPK Auth login returns: { success, data: { user_token, user } }
    */
-  const login = useCallback(async ({ email, username, password }) => {
+  const login = useCallback(async ({ email, username, password, token: preToken, user: preUser } = {}) => {
+    // Short-circuit: Google auth handler already has the token
+    if (preToken) {
+      saveSession(preToken, preUser || {});
+      return preUser || {};
+    }
+
     const res     = await authApi.login({ email, username, password });
     const payload = res.data;
 

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { Sidebar } from './DashboardPage.jsx';
@@ -58,6 +58,12 @@ const ShieldIcon = () => (
 const CloseIcon = () => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
+  </svg>
+);
+const EyeIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+    <circle cx="12" cy="12" r="3" />
   </svg>
 );
 const ArrowLeftIcon = () => (
@@ -136,8 +142,56 @@ const iconBtn = {
   display: 'inline-flex', alignItems: 'center',
 };
 
+// ── File Viewer Modal ──────────────────────────────────────────────────────
+function FileViewerModal({ file, blobUrl, textContent, onClose }) {
+  if (!file) return null;
+  const ext = file.file_extension?.toLowerCase() || '';
+  
+  let content = null;
+  
+  if (['.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg'].includes(ext)) {
+    content = <img src={blobUrl} style={{ maxWidth: '100%', maxHeight: '80vh', objectFit: 'contain' }} alt={file.file_name} />;
+  } else if (['.mp4', '.webm', '.ogg'].includes(ext)) {
+    content = <video src={blobUrl} controls style={{ maxWidth: '100%', maxHeight: '80vh' }} />;
+  } else if (['.mp3', '.wav'].includes(ext)) {
+    content = <audio src={blobUrl} controls style={{ width: '400px' }} />;
+  } else if (ext === '.pdf') {
+    content = <iframe src={blobUrl} style={{ width: '100%', height: '80vh', border: 'none' }} title={file.file_name} />;
+  } else if (textContent !== null) {
+    content = <pre style={{ width: '100%', height: '80vh', overflow: 'auto', background: 'var(--bg-input)', padding: 16, color: 'var(--text-primary)', fontSize: '0.875rem' }}>{textContent}</pre>;
+  } else {
+    content = (
+      <div style={{ textAlign: 'center', color: 'var(--text-muted)' }}>
+        <p>Preview not available for this file type.</p>
+        <p style={{ marginTop: 8 }}>Please download it to view.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{
+      position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.8)',
+      display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100,
+    }} onClick={onClose}>
+      <div onClick={e => e.stopPropagation()} style={{
+        background: 'var(--bg-card)', border: '1px solid var(--border-default)',
+        borderRadius: 14, padding: 24, width: '90%', maxWidth: 1000,
+        display: 'flex', flexDirection: 'column', gap: 16
+      }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 600 }}>{file.file_name}</h3>
+          <button onClick={onClose} style={iconBtn}><CloseIcon /></button>
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', flex: 1, minHeight: 200 }}>
+          {content}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── ACL Drawer ─────────────────────────────────────────────────────────────
-function ACLDrawer({ workspaceId, folder, members, onClose }) {
+function ACLDrawer({ workspaceId, item, itemType, members, onClose }) {
   const [entries, setEntries]       = useState([]);
   const [loading, setLoading]       = useState(true);
   const [addEmail, setAddEmail]     = useState('');
@@ -148,13 +202,13 @@ function ACLDrawer({ workspaceId, folder, members, onClose }) {
 
   useEffect(() => {
     setLoading(true);
-    aclApi.getForFolder(workspaceId, folder.id)
+    const getFn = itemType === 'folder' ? aclApi.getForFolder : aclApi.getForFile;
+    getFn(workspaceId, item.id)
       .then(r => setEntries(r.data?.data || []))
       .catch(() => setEntries([]))
       .finally(() => setLoading(false));
-  }, [folder.id, workspaceId]);
+  }, [item.id, workspaceId, itemType]);
 
-  // Find a member name from their auth_user_id
   function memberName(authUserId) {
     const m = members.find(m => m.auth_user_id === authUserId);
     return m ? (m.name || m.email || authUserId) : authUserId;
@@ -163,16 +217,22 @@ function ACLDrawer({ workspaceId, folder, members, onClose }) {
   async function handleAddOrUpdate(existingUserId = null) {
     setSaving(true); setError('');
     try {
-      // If adding by email, look up the member
       let userId = existingUserId;
       if (!userId) {
         const found = members.find(m => m.email === addEmail || m.auth_user_id === addEmail);
         if (!found) { setError('Member not found in workspace. Add them first.'); setSaving(false); return; }
         userId = found.auth_user_id;
       }
-      const limitBytes = addLimit ? parseInt(addLimit) * 1024 * 1024 : null;
-      await aclApi.setAccess(workspaceId, folder.id, userId, addLevel, limitBytes);
-      const r = await aclApi.getForFolder(workspaceId, folder.id);
+      
+      if (itemType === 'folder') {
+        const limitBytes = addLimit ? parseInt(addLimit) * 1024 * 1024 : null;
+        await aclApi.setAccess(workspaceId, item.id, userId, addLevel, limitBytes);
+      } else {
+        await aclApi.setFileAccess(workspaceId, item.id, userId, addLevel);
+      }
+
+      const getFn = itemType === 'folder' ? aclApi.getForFolder : aclApi.getForFile;
+      const r = await getFn(workspaceId, item.id);
       setEntries(r.data?.data || []);
       setAddEmail(''); setAddLimit('');
     } catch (e) {
@@ -181,7 +241,11 @@ function ACLDrawer({ workspaceId, folder, members, onClose }) {
   }
 
   async function handleRevoke(authUserId) {
-    await aclApi.revokeAccess(workspaceId, folder.id, authUserId);
+    if (itemType === 'folder') {
+      await aclApi.revokeAccess(workspaceId, item.id, authUserId);
+    } else {
+      await aclApi.revokeFileAccess(workspaceId, item.id, authUserId);
+    }
     setEntries(p => p.filter(e => e.auth_user_id !== authUserId));
   }
 
@@ -190,7 +254,7 @@ function ACLDrawer({ workspaceId, folder, members, onClose }) {
   return (
     <div style={{
       position: 'fixed', top: 0, right: 0, bottom: 0, width: 380,
-      background: 'var(--bg-card)', borderLeft: '1px solid var(--border-default)',
+      background: 'var(--bg-secondary)', borderLeft: '1px solid var(--border-default)',
       display: 'flex', flexDirection: 'column', zIndex: 50,
       boxShadow: '-8px 0 32px rgba(0,0,0,0.4)',
       animation: 'slideIn 0.2s ease',
@@ -201,9 +265,9 @@ function ACLDrawer({ workspaceId, folder, members, onClose }) {
       <div style={{ padding: '20px 20px 16px', borderBottom: '1px solid var(--border-default)' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div>
-            <div style={{ fontWeight: 700, fontSize: '0.9375rem' }}>Folder Access</div>
+            <div style={{ fontWeight: 700, fontSize: '0.9375rem' }}>{itemType === 'folder' ? 'Folder Access' : 'File Access'}</div>
             <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 2 }}>
-              <ShieldIcon /> {folder.name}
+              <ShieldIcon /> {itemType === 'folder' ? item.name : item.file_name}
             </div>
           </div>
           <button onClick={onClose} style={{ ...iconBtn, color: 'var(--text-muted)' }}><CloseIcon /></button>
@@ -239,7 +303,11 @@ function ACLDrawer({ workspaceId, folder, members, onClose }) {
             <select
               value={e.access_level}
               onChange={async ev => {
-                await aclApi.setAccess(workspaceId, folder.id, e.auth_user_id, ev.target.value, e.storage_limit_bytes);
+                if (itemType === 'folder') {
+                  await aclApi.setAccess(workspaceId, item.id, e.auth_user_id, ev.target.value, e.storage_limit_bytes);
+                } else {
+                  await aclApi.setFileAccess(workspaceId, item.id, e.auth_user_id, ev.target.value);
+                }
                 setEntries(p => p.map(x => x.auth_user_id === e.auth_user_id ? { ...x, access_level: ev.target.value } : x));
               }}
               style={{
@@ -269,7 +337,7 @@ function ACLDrawer({ workspaceId, folder, members, onClose }) {
           <option value="">Select member…</option>
           {members.map(m => (
             <option key={m.auth_user_id} value={m.auth_user_id}>
-              {m.name || m.email || m.auth_user_id}
+              {m.name ? `${m.name} (${m.email})` : m.email || m.auth_user_id}
             </option>
           ))}
         </select>
@@ -310,8 +378,12 @@ export default function FileBrowserPage() {
   const [loading,         setLoading]         = useState(true);
   const [filesLoading,    setFilesLoading]    = useState(false);
   const [error,           setError]           = useState('');
-  const [aclFolder,       setAclFolder]       = useState(null);  // which folder has drawer open
+  const [aclItem,         setAclItem]         = useState(null);  // { data, type: 'file' | 'folder' }
   const [isOwner,         setIsOwner]         = useState(false);
+  const [viewingFile,     setViewingFile]     = useState(null);
+  const [viewFileBlobUrl, setViewFileBlobUrl] = useState(null);
+  const [viewFileTextContent, setViewFileTextContent] = useState(null);
+  const [selectedFiles,   setSelectedFiles]   = useState(new Set());
 
   // Create folder modal state
   const [showCreate,   setShowCreate]   = useState(false);
@@ -349,9 +421,10 @@ export default function FileBrowserPage() {
 
   // Load files when folder changes
   useEffect(() => {
-    if (!selectedFolder) { setFiles([]); return; }
+    if (!workspaceId) return;
     setFilesLoading(true);
-    filesApi.getByWorkspace(workspaceId, { folderId: selectedFolder.id })
+    setSelectedFiles(new Set());
+    filesApi.getByWorkspace(workspaceId, { folderId: selectedFolder?.id || 'root' })
       .then(r => setFiles(r.data?.data || []))
       .catch(() => setFiles([]))
       .finally(() => setFilesLoading(false));
@@ -395,29 +468,54 @@ export default function FileBrowserPage() {
   }
 
   async function handleUploadFile(e) {
-    const file = e.target.files[0];
-    if (!file || !workspace) {
+    const selectedFiles = Array.from(e.target.files);
+    if (!selectedFiles.length || !workspace) {
       e.target.value = null;
       return;
     }
-    setUploading(true);
+
+    if (selectedFiles.length > 50) {
+      alert("You can only upload up to 50 files at once.");
+      e.target.value = null;
+      return;
+    }
+
     try {
       const deviceId = selectedFolder?.device_id || '';
-      await filesApi.upload(workspaceId, file, selectedFolder?.id, deviceId);
       
-      // Poll for the new file 3 times over 6 seconds
-      let attempts = 0;
-      const poll = setInterval(async () => {
-        attempts++;
-        const r = await filesApi.getByWorkspace(workspaceId, { folderId: selectedFolder?.id });
-        setFiles(r.data?.data || []);
-        if (attempts >= 3) clearInterval(poll);
-      }, 2000);
+      const localTaskId = `local-${Date.now()}-batch`;
+      const totalSize = selectedFiles.reduce((acc, file) => acc + file.size, 0);
+      const batchName = selectedFiles.length === 1 ? selectedFiles[0].name : `${selectedFiles.length} files`;
 
+      window.dispatchEvent(new CustomEvent('local-upload', {
+        detail: { id: localTaskId, name: batchName, size: totalSize, progress: 0, status: 'PENDING' }
+      }));
+
+      try {
+        await filesApi.upload(workspaceId, selectedFiles, selectedFolder?.id, deviceId, (progressEvent) => {
+          const percentCompleted = Math.round((progressEvent.loaded * 100) / progressEvent.total);
+          window.dispatchEvent(new CustomEvent('local-upload', {
+            detail: { id: localTaskId, name: batchName, size: totalSize, progress: percentCompleted, status: 'IN_PROGRESS' }
+          }));
+        });
+        
+        window.dispatchEvent(new CustomEvent('local-upload', {
+          detail: { id: localTaskId, name: batchName, size: totalSize, progress: 100, status: 'COMPLETED' }
+        }));
+      } catch (e) {
+        window.dispatchEvent(new CustomEvent('local-upload', {
+          detail: { id: localTaskId, name: batchName, size: totalSize, progress: 0, status: 'FAILED' }
+        }));
+        throw e;
+      }
+      
+      // Refresh file list — the backend optimistically inserts the file records
+      // so they show up immediately in the correct folder
+      const r = await filesApi.getByWorkspace(workspaceId, { folderId: selectedFolder?.id || 'root' });
+      setFiles(r.data?.data || []);
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to queue upload');
+      alert(err.response?.data?.message || 'Failed to upload files');
     } finally {
-      setUploading(false);
       e.target.value = null;
     }
   }
@@ -440,11 +538,57 @@ export default function FileBrowserPage() {
     setDownloading(file.id);
     try {
       await filesApi.download(workspaceId, file.id, file.file_name);
-    } catch (err) {
-      alert(err.message || 'Failed to download file');
+    } catch (e) {
+      alert(e.response?.data?.message || 'Download failed');
     } finally {
       setDownloading(null);
     }
+  }
+
+  async function handleViewFile(file) {
+    const ext = file.file_extension?.toLowerCase() || '';
+    const isExecutable = ['.exe', '.bat', '.cmd', '.sh', '.msi', '.apk', '.app', '.run', '.bin'].includes(ext);
+    if (isExecutable) {
+      alert("Security restriction: Executable files cannot be viewed.");
+      return;
+    }
+
+    setDownloading(file.id); // reuse downloading spinner/state for loading
+    try {
+      const blob = await filesApi.getFileBlob(workspaceId, file.id);
+      const url = window.URL.createObjectURL(blob);
+      
+      const isText = ['.txt', '.md', '.csv', '.json', '.js', '.jsx', '.ts', '.tsx', '.py', '.html', '.css', '.go'].includes(ext);
+      const isMediaOrPdf = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.mp4', '.webm', '.ogg', '.mp3', '.wav', '.pdf'].includes(ext);
+      
+      if (isText || isMediaOrPdf) {
+        if (isText) {
+          const text = await blob.text();
+          setViewFileTextContent(text);
+        } else {
+          setViewFileTextContent(null);
+        }
+        setViewFileBlobUrl(url);
+        setViewingFile(file);
+      } else {
+        // For unknown files, open the Blob URL safely in a new tab (avoids exposing host paths)
+        window.open(url, '_blank');
+        // Do not revoke here immediately, otherwise the new tab won't be able to load it.
+      }
+    } catch (e) {
+      alert(e.response?.data?.message || 'Failed to open file for viewing');
+    } finally {
+      setDownloading(null);
+    }
+  }
+
+  function handleCloseViewer() {
+    if (viewFileBlobUrl) {
+      window.URL.revokeObjectURL(viewFileBlobUrl);
+    }
+    setViewingFile(null);
+    setViewFileBlobUrl(null);
+    setViewFileTextContent(null);
   }
 
   async function handleDeleteFile(file) {
@@ -452,8 +596,51 @@ export default function FileBrowserPage() {
     try {
       await filesApi.delete(workspaceId, file.id);
       setFiles(p => p.filter(f => f.id !== file.id));
+      setSelectedFiles(p => {
+        const next = new Set(p);
+        next.delete(file.id);
+        return next;
+      });
     } catch (err) {
       alert(err.response?.data?.message || 'Failed to delete file');
+    }
+  }
+
+  async function handleBulkDelete() {
+    if (selectedFiles.size === 0) return;
+    if (!window.confirm(`Delete ${selectedFiles.size} selected files?`)) return;
+    
+    setFilesLoading(true);
+    let successCount = 0;
+    try {
+      for (const fileId of selectedFiles) {
+        await filesApi.delete(workspaceId, fileId);
+        successCount++;
+      }
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to delete some files');
+    } finally {
+      setSelectedFiles(new Set());
+      const r = await filesApi.getByWorkspace(workspaceId, { folderId: selectedFolder?.id || 'root' });
+      setFiles(r.data?.data || []);
+      setFilesLoading(false);
+    }
+  }
+
+  function toggleFileSelection(fileId) {
+    setSelectedFiles(prev => {
+      const next = new Set(prev);
+      if (next.has(fileId)) next.delete(fileId);
+      else next.add(fileId);
+      return next;
+    });
+  }
+
+  function toggleAllSelection() {
+    if (selectedFiles.size === files.length) {
+      setSelectedFiles(new Set());
+    } else {
+      setSelectedFiles(new Set(files.map(f => f.id)));
     }
   }
 
@@ -468,28 +655,51 @@ export default function FileBrowserPage() {
     <div style={{ display: 'flex', minHeight: '100vh', background: 'var(--bg-primary)' }}>
       <Sidebar active="/workspaces" />
 
-      {aclFolder && (
-        <ACLDrawer
-          workspaceId={workspaceId}
-          folder={aclFolder}
-          members={members}
-          onClose={() => setAclFolder(null)}
+      {/* Modals and Drawers */}
+      {aclItem && (
+        <ACLDrawer workspaceId={workspaceId} item={aclItem.data} itemType={aclItem.type} members={members} onClose={() => setAclItem(null)} />
+      )}
+      
+      {viewingFile && (
+        <FileViewerModal 
+          file={viewingFile} 
+          blobUrl={viewFileBlobUrl} 
+          textContent={viewFileTextContent} 
+          onClose={handleCloseViewer} 
         />
       )}
 
       <main style={{ flex: 1, padding: '40px 48px', overflowY: 'auto', animation: 'fadeInUp 0.4s ease both' }}>
 
         {/* Back / breadcrumb */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 24 }}>
-          <button onClick={() => navigate(`/workspaces/${workspaceId}`)} style={{ ...iconBtn, color: 'var(--text-muted)', gap: 4, fontSize: '0.8rem' }}>
-            <ArrowLeftIcon /> {workspace?.name || 'Workspace'}
-          </button>
-          <span style={{ color: 'var(--border-default)' }}>/</span>
-          <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>Files</span>
-          {selectedFolder && <>
-            <span style={{ color: 'var(--border-default)' }}>/</span>
-            <span style={{ fontSize: '0.8rem' }}>{selectedFolder.name}</span>
-          </>}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 24, fontSize: '0.875rem' }}>
+          <span 
+            onClick={() => setSelectedFolder(null)} 
+            style={{ color: !selectedFolder ? 'var(--text-primary)' : 'var(--accent-blue)', cursor: 'pointer', fontWeight: !selectedFolder ? 600 : 400 }}
+          >
+            Root
+          </span>
+          {(() => {
+            if (!selectedFolder) return null;
+            // Build path back to root
+            const path = [];
+            let curr = selectedFolder;
+            while (curr) {
+              path.unshift(curr);
+              curr = folders.find(f => f.id === curr.parent_folder_id);
+            }
+            return path.map(f => (
+              <React.Fragment key={f.id}>
+                <span style={{ color: 'var(--text-muted)' }}>/</span>
+                <span 
+                  onClick={() => setSelectedFolder(f)}
+                  style={{ color: selectedFolder.id === f.id ? 'var(--text-primary)' : 'var(--accent-blue)', cursor: 'pointer', fontWeight: selectedFolder.id === f.id ? 600 : 400 }}
+                >
+                  {f.name}
+                </span>
+              </React.Fragment>
+            ));
+          })()}
         </div>
 
         {/* Header */}
@@ -501,20 +711,37 @@ export default function FileBrowserPage() {
             </p>
           </div>
           <div style={{ display: 'flex', gap: 12 }}>
+            {selectedFiles.size > 0 && (
+              <button
+                className="btn btn-outline"
+                style={{ width: 'auto', padding: '9px 16px', gap: 6, fontSize: '0.8125rem', color: '#ef4444', borderColor: '#ef4444' }}
+                onClick={handleBulkDelete}
+              >
+                <TrashIcon /> Delete {selectedFiles.size}
+              </button>
+            )}
             <input 
               type="file" 
+              multiple
               ref={fileInputRef} 
               style={{ display: 'none' }} 
               onChange={handleUploadFile}
             />
             <button
+              id="transfers-btn"
+              className="btn btn-outline"
+              style={{ width: 'auto', padding: '9px 16px', gap: 6, fontSize: '0.8125rem' }}
+              onClick={() => navigate(`/workspaces/${workspaceId}/progress`)}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg> Transfers
+            </button>
+            <button
               id="upload-file-btn"
               className="btn btn-outline"
               style={{ width: 'auto', padding: '9px 16px', gap: 6, fontSize: '0.8125rem' }}
               onClick={() => fileInputRef.current?.click()}
-              disabled={uploading}
             >
-              <UploadIcon /> {uploading ? 'Uploading…' : 'Upload'}
+              <UploadIcon /> Upload
             </button>
             <button
               id="create-folder-btn"
@@ -620,30 +847,10 @@ export default function FileBrowserPage() {
         {loading ? (
           <div style={{ color: 'var(--text-muted)', textAlign: 'center', padding: 48 }}>Loading…</div>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: '260px 1fr', gap: 16 }}>
-
-            {/* Folder Tree */}
-            <div style={{ ...cardStyle, padding: '12px 8px', height: 'calc(100vh - 220px)', overflowY: 'auto' }}>
-              <div style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)', padding: '0 8px 8px', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-                Folders
-              </div>
-              {tree.length === 0 ? (
-                <div style={{ color: 'var(--text-muted)', fontSize: '0.8rem', padding: '16px 8px', textAlign: 'center' }}>
-                  No folders yet.<br/>Click "New Folder" to create one.
-                </div>
-              ) : tree.map(node => (
-                <FolderNode key={node.id} node={node} depth={0}
-                  selected={selectedFolder}
-                  onSelect={setSelectedFolder}
-                  onDelete={handleDeleteFolder}
-                  onRename={f => { setRenameTarget(f); setRenameName(f.name); }}
-                  isOwner={isOwner}
-                />
-              ))}
-            </div>
-
-            {/* File list */}
-            <div style={{ ...cardStyle, height: 'calc(100vh - 220px)', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            {/* Main Content Area */}
+            <div style={{ ...cardStyle, flex: 1, height: 'calc(100vh - 220px)', overflowY: 'auto' }}>
+              
               {/* Folder header bar */}
               {selectedFolder && (
                 <div style={{
@@ -659,7 +866,7 @@ export default function FileBrowserPage() {
                   {isOwner && (
                     <button
                       id={`acl-btn-${selectedFolder.id}`}
-                      onClick={() => setAclFolder(selectedFolder)}
+                      onClick={() => setAclItem({ data: selectedFolder, type: 'folder' })}
                       style={{
                         display: 'flex', alignItems: 'center', gap: 6,
                         background: 'rgba(59,130,246,0.08)', border: '1px solid rgba(59,130,246,0.2)',
@@ -673,78 +880,125 @@ export default function FileBrowserPage() {
                 </div>
               )}
 
-              {/* File table */}
-              <div style={{ flex: 1, overflowY: 'auto' }}>
-                {!selectedFolder ? (
-                  <div style={{ color: 'var(--text-muted)', textAlign: 'center', padding: '64px 24px', fontSize: '0.875rem' }}>
-                    ← Select a folder to view its files
+              {/* Folders & Files Table */}
+              {files.length === 0 && folders.filter(f => f.parent_folder_id === (selectedFolder?.id || null)).length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '64px 20px', color: 'var(--text-muted)' }}>
+                  <div style={{ marginBottom: 16 }}>
+                    <FolderIcon />
                   </div>
-                ) : filesLoading ? (
-                  <div style={{ color: 'var(--text-muted)', textAlign: 'center', padding: 32 }}>Loading files…</div>
-                ) : files.length === 0 ? (
-                  <div style={{ color: 'var(--text-muted)', textAlign: 'center', padding: '64px 24px', fontSize: '0.875rem' }}>
-                    No files indexed in this folder yet.<br/>
-                    <span style={{ fontSize: '0.8rem', opacity: 0.7 }}>Files are indexed automatically when the MSPK Connector runs.</span>
-                  </div>
-                ) : (
-                  <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                    <thead>
-                      <tr style={{ background: 'rgba(255,255,255,0.02)', borderBottom: '1px solid var(--border-default)' }}>
-                        {['Name', 'Size', 'Type', 'Modified', 'Device'].map(h => (
-                          <th key={h} style={{ padding: '12px 16px', fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', textAlign: 'left' }}>
-                            {h}
-                          </th>
-                        ))}
+                  <div>This folder is empty.</div>
+                  <div style={{ fontSize: '0.8rem', marginTop: 8 }}>Create a sub-folder or upload files here.</div>
+                </div>
+              ) : (
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '1px solid var(--border-default)' }}>
+                      <th style={{ width: 40, padding: '12px 16px' }}>
+                        <input type="checkbox" checked={files.length > 0 && selectedFiles.size === files.length} onChange={toggleAllSelection} />
+                      </th>
+                      <th style={{ textAlign: 'left', padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600, width: '45%' }}>Name</th>
+                      <th style={{ textAlign: 'left', padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600 }}>Size</th>
+                      <th style={{ textAlign: 'left', padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600 }}>Modified</th>
+                      <th style={{ textAlign: 'right', padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600 }}>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {/* Nested Folders */}
+                    {folders.filter(f => f.parent_folder_id === (selectedFolder?.id || null)).map(f => (
+                      <tr 
+                        key={`folder-${f.id}`}
+                        onClick={() => setSelectedFolder(f)}
+                        style={{ borderBottom: '1px solid var(--border-default)', transition: 'background 0.2s', cursor: 'pointer' }}
+                        onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-surface)'}
+                        onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                      >
+                        <td style={{ padding: '12px 16px' }}></td>
+                        <td style={{ padding: '12px 16px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                            <div style={{ color: 'var(--accent-blue)', display: 'flex' }}><FolderIcon /></div>
+                            <span style={{ fontWeight: 500 }}>{f.name}</span>
+                          </div>
+                        </td>
+                        <td style={{ padding: '12px 16px', color: 'var(--text-muted)' }}>—</td>
+                        <td style={{ padding: '12px 16px', color: 'var(--text-muted)' }}>—</td>
+                        <td style={{ padding: '12px 16px', textAlign: 'right' }}>
+                          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 4 }}>
+                            <button onClick={(e) => { e.stopPropagation(); setRenameTarget(f); setRenameName(f.name); }} style={{ ...iconBtn, color: 'var(--text-muted)' }} title="Rename Folder">
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+                            </button>
+                            <button onClick={(e) => { e.stopPropagation(); handleDeleteFolder(f); }} style={{ ...iconBtn, color: '#ef4444' }} title="Delete Folder">
+                              <TrashIcon />
+                            </button>
+                          </div>
+                        </td>
                       </tr>
-                    </thead>
-                    <tbody>
-                      {files.map(f => (
-                        <tr key={f.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
-                          <td style={{ padding: '11px 16px' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                              <span style={{ color: '#60a5fa' }}><FileIcon /></span>
-                              <span style={{ fontWeight: 500, fontSize: '0.8125rem' }}>{f.file_name}</span>
-                            </div>
-                          </td>
-                          <td style={{ padding: '11px 16px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>{formatBytes(f.file_size)}</td>
-                          <td style={{ padding: '11px 16px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>{f.file_extension || '—'}</td>
-                          <td style={{ padding: '11px 16px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                            {new Date(f.last_modified_at || f.created_at).toLocaleString()}
-                          </td>
-                          <td style={{ padding: '11px 16px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                              <button 
-                                onClick={() => handleDownloadFile(f)} 
-                                style={{ ...iconBtn, color: downloading === f.id ? 'var(--text-muted)' : 'var(--accent-blue)' }}
-                                disabled={downloading === f.id}
-                                title="Download"
-                              >
-                                <DownloadIcon />
-                              </button>
-                              <button 
-                                onClick={() => { setRenameFileTarget(f); setRenameFileName(f.file_name); }} 
-                                style={{ ...iconBtn, color: 'var(--text-muted)' }}
-                                title="Rename"
-                              >
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
-                              </button>
-                              <button 
-                                onClick={() => handleDeleteFile(f)} 
-                                style={{ ...iconBtn, color: '#ef4444' }}
-                                title="Delete"
-                              >
-                                <TrashIcon />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </div>
-            </div>
+                    ))}
 
+                    {/* Files */}
+                    {files.map(f => (
+                      <tr key={f.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                        <td style={{ padding: '11px 16px' }}>
+                          <input type="checkbox" checked={selectedFiles.has(f.id)} onChange={() => toggleFileSelection(f.id)} />
+                        </td>
+                        <td style={{ padding: '11px 16px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <span style={{ color: '#60a5fa' }}><FileIcon /></span>
+                            <span style={{ fontWeight: 500, fontSize: '0.8125rem' }}>{f.file_name}</span>
+                          </div>
+                        </td>
+                        <td style={{ padding: '11px 16px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>{formatBytes(f.file_size)}</td>
+                        <td style={{ padding: '11px 16px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                          {new Date(f.last_modified_at || f.created_at).toLocaleString()}
+                        </td>
+                        <td style={{ padding: '11px 16px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                            {isOwner && (
+                              <button
+                                onClick={() => setAclItem({ data: f, type: 'file' })}
+                                style={{ ...iconBtn, color: 'var(--accent-blue)' }}
+                                title="Share"
+                              >
+                                <ShieldIcon />
+                              </button>
+                            )}
+                            <button 
+                              onClick={() => handleViewFile(f)} 
+                              style={{ ...iconBtn, color: downloading === f.id ? 'var(--text-muted)' : 'var(--text-accent)' }}
+                              disabled={downloading === f.id}
+                              title="View"
+                            >
+                              {downloading === f.id ? <span className="btn-spinner" style={{ width: 14, height: 14, borderWidth: 1 }} /> : <EyeIcon />}
+                            </button>
+                            <button 
+                              onClick={() => handleDownloadFile(f)} 
+                              style={{ ...iconBtn, color: downloading === f.id ? 'var(--text-muted)' : 'var(--accent-blue)' }}
+                              disabled={downloading === f.id}
+                              title="Download"
+                            >
+                              <DownloadIcon />
+                            </button>
+                            <button 
+                              onClick={() => { setRenameFileTarget(f); setRenameFileName(f.file_name); }} 
+                              style={{ ...iconBtn, color: 'var(--text-muted)' }}
+                              title="Rename"
+                            >
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+                            </button>
+                            <button 
+                              onClick={() => handleDeleteFile(f)} 
+                              style={{ ...iconBtn, color: '#ef4444' }}
+                              title="Delete"
+                            >
+                              <TrashIcon />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
           </div>
         )}
       </main>

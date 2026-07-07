@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { authApi } from '../api/auth.js';
+import { GoogleLogin } from '@react-oauth/google';
+
 
 const CloudIcon = () => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -99,6 +101,29 @@ export default function LoginPage() {
     finally { setResendLoading(false); }
   };
 
+  const handleGoogleSuccess = async (credentialResponse) => {
+    try {
+      setLoading(true);
+      setError('');
+      // Authenticate via backend proxy — authclient secrets stay on the server
+      const res = await authApi.googleLogin(credentialResponse.credential);
+      const payload = res?.data;
+      // Extract token (MSPK returns nested under data.data or data)
+      const token = payload?.data?.user_token
+                 ?? payload?.data?.access_token
+                 ?? payload?.data?.accessToken
+                 ?? payload?.user_token
+                 ?? payload?.access_token;
+      const user  = payload?.data?.user ?? payload?.user ?? {};
+      if (!token) throw new Error(payload?.message || 'Google login returned no token');
+      await login({ token, user });
+    } catch (err) {
+      setError(err.response?.data?.message || err.message || 'Google Login failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div className="auth-layout">
       <div className="auth-container">
@@ -189,6 +214,22 @@ export default function LoginPage() {
               {loading ? 'Signing in...' : 'Sign in'}
             </button>
           </form>
+
+          <div style={{ marginTop: '1.5rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem' }}>
+            <div style={{ width: '100%', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <div style={{ flex: 1, height: '1px', background: 'var(--border-default)' }}></div>
+              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>OR</span>
+              <div style={{ flex: 1, height: '1px', background: 'var(--border-default)' }}></div>
+            </div>
+            
+            <GoogleLogin
+              onSuccess={handleGoogleSuccess}
+              onError={() => setError('Google Login Failed')}
+              useOneTap
+              theme="filled_black"
+              shape="pill"
+            />
+          </div>
         </div>
 
         <div className="card-footer">

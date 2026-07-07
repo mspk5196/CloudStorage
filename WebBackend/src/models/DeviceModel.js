@@ -45,7 +45,7 @@ export const DeviceModel = {
         await conn.query(`
           INSERT INTO device_storage (device_id, storage_path, total_space)
           VALUES ($1, $2, $3)
-          ON DUPLICATE KEY UPDATE storage_path = VALUES(storage_path), total_space = VALUES(total_space) RETURNING id
+          ON CONFLICT (device_id) DO UPDATE SET storage_path = EXCLUDED.storage_path, total_space = EXCLUDED.total_space RETURNING id
         `, [deviceId, storagePath || 'C:\\MSPK Cloud', totalStorageBytes || 0]);
 
       } else {
@@ -152,22 +152,13 @@ export const DeviceModel = {
       pool.query(`
         INSERT INTO device_storage (device_id, storage_path, total_space, used_space, free_space, last_scan_at)
         VALUES ($1, $2, $3, $4, $5, $6)
-        ON DUPLICATE KEY UPDATE
-          storage_path = VALUES(storage_path),
-          total_space  = VALUES(total_space),
-          used_space   = VALUES(used_space),
-          free_space   = VALUES(free_space),
-          last_scan_at = VALUES(last_scan_at) RETURNING id
+        ON CONFLICT (device_id) DO UPDATE SET
+          storage_path = EXCLUDED.storage_path,
+          total_space  = EXCLUDED.total_space,
+          used_space   = EXCLUDED.used_space,
+          free_space   = EXCLUDED.free_space,
+          last_scan_at = EXCLUDED.last_scan_at RETURNING id
       `, [deviceId, storagePath || null, totalSpace || 0, usedSpace || 0, freeCalc || 0, lastScanAt || new Date()]),
-
-      // Denormalised columns on devices for fast portal queries
-      pool.query(`
-        UPDATE devices
-        SET storage_path        = COALESCE($1, storage_path),
-            total_storage_bytes = COALESCE($2, total_storage_bytes),
-            used_space          = COALESCE($3, used_space)
-        WHERE id = $4
-      `, [storagePath || null, totalSpace || null, usedSpace || null, deviceId]),
     ]);
   },
 

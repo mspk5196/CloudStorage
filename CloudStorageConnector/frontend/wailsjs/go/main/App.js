@@ -45,3 +45,7 @@ export function SetStoragePath(arg1) {
 export function SetTray(arg1) {
   return window['go']['main']['App']['SetTray'](arg1);
 }
+
+export function StartGoogleOAuth() {
+  return window['go']['main']['App']['StartGoogleOAuth']();
+}

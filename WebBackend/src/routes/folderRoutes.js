@@ -4,6 +4,7 @@ import { WorkspaceModel } from '../models/WorkspaceModel.js';
 import { FolderModel } from '../models/FolderModel.js';
 import { TaskModel } from '../models/TaskModel.js';
 import { DeviceModel } from '../models/DeviceModel.js';
+import { ACLModel } from '../models/ACLModel.js';
 
 const router = express.Router({ mergeParams: true }); // inherits :workspaceId
 router.use(requireAuth);
@@ -48,6 +49,16 @@ router.post('/', async (req, res) => {
     const { name, parentFolderId, deviceId } = req.body;
     if (!name?.trim()) return res.status(400).json({ success: false, message: 'Folder name is required' });
 
+    // Enforce ACL on parent folder (or workspace root if null)
+    if (parentFolderId) {
+      const hasAccess = await ACLModel.checkInheritedAccess(parentFolderId, req.params.workspaceId, authUserId, 'WRITE');
+      if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: WRITE access required' });
+    } else {
+      // At root level, fallback to workspace level check
+      const hasAccess = await ACLModel.checkInheritedAccess(null, req.params.workspaceId, authUserId, 'WRITE');
+      if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: WRITE access required at root' });
+    }
+
     let resolvedDeviceId = deviceId;
 
     if (!resolvedDeviceId) {
@@ -91,8 +102,12 @@ router.post('/', async (req, res) => {
 router.patch('/:folderId', async (req, res) => {
   try {
     const authUserId = getAuthUserId(req);
-    const ws = await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
-    // Only owner or members with WRITE can rename
+    await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
+    
+    // Enforce ACL
+    const hasAccess = await ACLModel.checkInheritedAccess(req.params.folderId, req.params.workspaceId, authUserId, 'WRITE');
+    if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: WRITE access required' });
+
     const { name } = req.body;
     if (!name?.trim()) return res.status(400).json({ success: false, message: 'name is required' });
     const ok = await FolderModel.rename(req.params.folderId, req.params.workspaceId, name);
@@ -111,6 +126,10 @@ router.delete('/:folderId', async (req, res) => {
   try {
     const authUserId = getAuthUserId(req);
     await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
+
+    // Enforce ACL
+    const hasAccess = await ACLModel.checkInheritedAccess(req.params.folderId, req.params.workspaceId, authUserId, 'WRITE');
+    if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: WRITE access required' });
 
     const folder = await FolderModel.getById(req.params.folderId, req.params.workspaceId);
     if (!folder) return res.status(404).json({ success: false, message: 'Folder not found' });

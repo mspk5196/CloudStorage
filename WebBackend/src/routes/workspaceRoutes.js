@@ -1,6 +1,10 @@
 import express from 'express';
 import { requireAuth } from '../middleware/requireAuth.js';
 import { WorkspaceModel } from '../models/WorkspaceModel.js';
+import { TaskModel } from '../models/TaskModel.js';
+import { v4 as uuidv4 } from 'uuid';
+import authclient from '@mspkapps/auth-client';
+import pool from '../config/db.js';
 import { WorkspaceMemberModel } from '../models/WorkspaceMemberModel.js';
 
 const router = express.Router();
@@ -127,6 +131,112 @@ router.get('/:id/members', async (req, res) => {
   } catch (err) {
     console.error('Get members error:', err);
     return res.status(500).json({ success: false, message: 'Failed to fetch members' });
+  }
+});
+
+/**
+ * POST /api/workspaces/:id/invite
+ * Generate an invitation and send an email
+ */
+router.post('/:id/invite', requireAuth, async (req, res) => {
+  try {
+    const authUserId = getAuthUserId(req);
+    const ws = await WorkspaceModel.getById(req.params.id, authUserId);
+    if (!ws) return res.status(403).json({ success: false, message: 'Not authorized or workspace not found' });
+    
+    // Only owner can invite (for now)
+    if (!ws.is_owner) return res.status(403).json({ success: false, message: 'Only workspace owner can invite' });
+
+    const { email, roleId } = req.body;
+    if (!email || !roleId) return res.status(400).json({ success: false, message: 'email and roleId required' });
+
+    const token = uuidv4();
+    const expiresAt = new Date();
+    expiresAt.setDate(expiresAt.getDate() + 7); // 7 days
+
+    await pool.query(`
+      INSERT INTO workspace_invitations (uuid, workspace_id, email, role_id, token, expires_at, created_by_auth_user_id)
+      VALUES ($1, $2, $3, $4, $5, $6, $7)
+    `, [uuidv4(), req.params.id, email, roleId, token, expiresAt, authUserId]);
+
+    // Generate link
+    const acceptLink = `http://localhost:5173/workspaces/invite?token=${token}`;
+    
+    try {
+      await authclient.sendMail({
+        to: email,
+        subject: `You've been invited to join ${ws.name}`,
+        html: `<p>You have been invited to join the workspace <strong>${ws.name}</strong>.</p>
+               <p>Click the link below to accept the invitation:</p>
+               <a href="${acceptLink}">${acceptLink}</a>`,
+        fromName: 'Cloud Storage'
+      });
+    } catch (mailErr) {
+      console.error('Failed to send invite email:', mailErr);
+    }
+
+    return res.json({ success: true, message: 'Invitation sent' });
+  } catch (err) {
+    console.error('Invite error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to send invite' });
+  }
+});
+
+/**
+ * GET /api/workspaces/invite/:token/accept
+ * Accept an invitation
+ */
+router.post('/invite/accept', requireAuth, async (req, res) => {
+  try {
+    const authUserId = getAuthUserId(req);
+    const { token } = req.body;
+    if (!token) return res.status(400).json({ success: false, message: 'Token required' });
+
+    const { rows: [invite] } = await pool.query(`
+      SELECT * FROM workspace_invitations
+      WHERE token = $1 AND status = 'PENDING' AND expires_at > CURRENT_TIMESTAMP
+    `, [token]);
+
+    if (!invite) return res.status(400).json({ success: false, message: 'Invalid or expired invitation' });
+
+    // Add to workspace members
+    await pool.query(`
+      INSERT INTO workspace_members (workspace_id, auth_user_id, role_id)
+      VALUES ($1, $2, $3)
+      ON CONFLICT (workspace_id, auth_user_id) DO NOTHING
+    `, [invite.workspace_id, authUserId, invite.role_id]);
+
+    // Mark invite as accepted
+    await pool.query(`
+      UPDATE workspace_invitations 
+      SET status = 'ACCEPTED', accepted_at = CURRENT_TIMESTAMP, accepted_by_auth_user_id = $1
+      WHERE id = $2
+    `, [authUserId, invite.id]);
+
+    return res.json({ success: true, message: 'Invitation accepted', workspaceId: invite.workspace_id });
+  } catch (err) {
+    console.error('Accept invite error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to accept invite' });
+  }
+});
+
+/**
+ * GET /api/workspaces/:workspaceId/tasks
+
+ * Fetch recent tasks for the workspace (for Progress Page)
+ */
+router.get('/:workspaceId/tasks', async (req, res) => {
+  try {
+    const authUserId = getAuthUserId(req);
+    // Basic access check
+    const ws = await WorkspaceModel.getById(req.params.workspaceId, authUserId);
+    if (!ws) return res.status(403).json({ success: false, message: 'Not authorized or workspace not found' });
+    
+    const tasks = await TaskModel.getByWorkspace(req.params.workspaceId, 50);
+    return res.json({ success: true, data: tasks });
+  } catch (err) {
+    console.error('Get tasks error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to fetch tasks' });
   }
 });
 

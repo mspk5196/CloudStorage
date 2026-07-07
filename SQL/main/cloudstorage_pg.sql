@@ -196,3 +196,15 @@ INSERT INTO permissions (code, name, description) VALUES
 ('CREATE_FOLDER', 'Create Folder', 'Create folders'),
 ('DELETE_FOLDER', 'Delete Folder', 'Delete folders'),
 ('SHARE_FILES', 'Share Files', 'Share files and folders');
+CREATE TABLE folder_acl (
+    id BIGSERIAL PRIMARY KEY,
+    folder_id BIGINT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+    workspace_id BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    auth_user_id VARCHAR(100) NOT NULL,
+    access_level VARCHAR(20) NOT NULL,
+    storage_limit_bytes BIGINT NULL,
+    granted_by VARCHAR(100) NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(folder_id, auth_user_id)
+);

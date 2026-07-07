@@ -13,24 +13,50 @@ export const TaskModel = {
   /** Get pending tasks for a device */
   async getPending(deviceId, limit = 50) {
     const { rows: rows } = await pool.query(`
-      SELECT id, action, payload, status, created_at
+      SELECT id, device_id, action, payload, status, error_message, created_at, updated_at, completed_at,
+             progress_percent, transferred_bytes, total_bytes
       FROM device_tasks
-      WHERE device_id = $1 AND status = 'PENDING'
+      WHERE device_id = $1 AND status IN ('PENDING', 'IN_PROGRESS')
       ORDER BY created_at ASC
       LIMIT $2
     `, [deviceId, limit]);
     
     // Parse JSON payloads
-    return rows.map(r => ({ ...r, payload: typeof r.payload === 'string' ? JSON.parse(r.payload) : r.payload }));
+    return rows.map(r => ({ ...r, id: Number(r.id), payload: typeof r.payload === 'string' ? JSON.parse(r.payload) : r.payload }));
   },
 
-  /** Update task status */
-  async updateStatus(taskId, deviceId, status) {
+  async updateStatus(taskId, deviceId, status, errorMessage = null) {
+    const isCompleted = status === 'COMPLETED' || status === 'FAILED';
     const result = await pool.query(`
       UPDATE device_tasks
-      SET status = $1
-      WHERE id = $2 AND device_id = $3
-    `, [status, taskId, deviceId]);
+      SET status = $1, error_message = $2, completed_at = CASE WHEN $3::boolean THEN CURRENT_TIMESTAMP ELSE NULL END
+      WHERE id = $4 AND device_id = $5
+    `, [status, errorMessage, isCompleted, taskId, deviceId]);
     return result.rowCount > 0;
+  },
+
+  /** Update task progress */
+  async updateProgress(taskId, deviceId, progressPercent, transferred, total) {
+    await pool.query(`
+      UPDATE device_tasks
+      SET progress_percent = $1, transferred_bytes = $2, total_bytes = $3, updated_at = CURRENT_TIMESTAMP
+      WHERE id = $4 AND device_id = $5
+    `, [progressPercent, transferred, total, taskId, deviceId]);
+  },
+
+  /** Get recent tasks for a workspace (via its devices) */
+  async getByWorkspace(workspaceId, limit = 50) {
+    const { rows } = await pool.query(`
+      SELECT t.id, t.device_id, t.action, t.payload, t.status, t.error_message, t.created_at, t.updated_at, t.completed_at,
+             t.progress_percent, t.transferred_bytes, t.total_bytes,
+             d.device_name
+      FROM device_tasks t
+      JOIN devices d ON d.id = t.device_id
+      WHERE d.workspace_id = $1
+      ORDER BY t.created_at DESC
+      LIMIT $2
+    `, [workspaceId, limit]);
+    
+    return rows.map(r => ({ ...r, id: Number(r.id), payload: typeof r.payload === 'string' ? JSON.parse(r.payload) : r.payload }));
   }
 };

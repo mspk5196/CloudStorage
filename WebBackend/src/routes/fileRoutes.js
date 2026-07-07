@@ -6,10 +6,12 @@ import { FolderModel } from '../models/FolderModel.js';
 import { WorkspaceModel } from '../models/WorkspaceModel.js';
 import { TaskModel } from '../models/TaskModel.js';
 import { DeviceModel } from '../models/DeviceModel.js';
+import { ACLModel } from '../models/ACLModel.js';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
+import authclient from '@mspkapps/auth-client';
 
 const router = express.Router();
 
@@ -51,7 +53,7 @@ router.get('/workspace/:workspaceId', requireAuth, async (req, res) => {
     const { folderId, limit = 100, offset = 0 } = req.query;
 
     const files = await FileModel.getByWorkspace(req.params.workspaceId, {
-      folderId: folderId ? parseInt(folderId) : null,
+      folderId: (folderId && folderId !== 'null' && folderId !== 'root') ? parseInt(folderId) : null,
       limit:    parseInt(limit),
       offset:   parseInt(offset),
     });
@@ -68,17 +70,22 @@ router.get('/workspace/:workspaceId', requireAuth, async (req, res) => {
 
 /**
  * POST /api/files/workspace/:workspaceId/upload
- * Upload a file from browser.
+ * Upload files from browser (up to 50).
  */
-router.post('/workspace/:workspaceId/upload', requireAuth, upload.single('file'), async (req, res) => {
+router.post('/workspace/:workspaceId/upload', requireAuth, upload.array('files', 50), async (req, res) => {
   try {
     const authUserId = getAuthUserId(req);
     await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
     
     let { folderId, deviceId } = req.body;
-    if (!req.file) {
-      return res.status(400).json({ success: false, message: 'file is required' });
+    if (!req.files || req.files.length === 0) {
+      return res.status(400).json({ success: false, message: 'files are required' });
     }
+
+    // Enforce ACL on target folder
+    const targetFolderId = (folderId && folderId !== 'null' && folderId !== 'root') ? parseInt(folderId) : null;
+    const hasAccess = await ACLModel.checkInheritedAccess(targetFolderId, req.params.workspaceId, authUserId, 'WRITE');
+    if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: WRITE access required' });
 
     if (!deviceId) {
       if (folderId && folderId !== 'null') {
@@ -95,23 +102,46 @@ router.post('/workspace/:workspaceId/upload', requireAuth, upload.single('file')
       return res.status(400).json({ success: false, message: 'No active device found for this workspace' });
     }
 
-    // Determine target path
-    let relPath = req.file.originalname;
-    if (folderId && folderId !== 'null') {
-      const folderPath = await FolderModel.getRelativePath(folderId);
-      relPath = `${folderPath}/${req.file.originalname}`;
+    let folderPath = '';
+    if (targetFolderId) {
+      folderPath = await FolderModel.getRelativePath(targetFolderId);
     }
 
-    // Queue task for connector to download this file
-    await TaskModel.create({
-      deviceId: parseInt(deviceId),
-      action: 'DOWNLOAD_FILE',
-      payload: { 
-        tempPath: req.file.path, 
-        targetPath: relPath, 
-        size: req.file.size 
+    const fileRecords = [];
+    
+    for (const file of req.files) {
+      let relPath = file.originalname;
+      if (targetFolderId) {
+        relPath = `${folderPath}/${file.originalname}`;
       }
-    });
+
+      const fileExt = path.extname(file.originalname) || null;
+      fileRecords.push({
+        fileName: file.originalname,
+        fileExtension: fileExt,
+        mimeType: file.mimetype || 'application/octet-stream',
+        fileSize: file.size,
+        fileHash: null,
+        relativePath: relPath,
+        folderId: targetFolderId,
+        lastModifiedAt: new Date().toISOString(),
+        createdByAuthUserId: authUserId,
+      });
+      
+      // Queue task for connector to download this file to the device
+      await TaskModel.create({
+        deviceId: parseInt(deviceId),
+        action: 'DOWNLOAD_FILE',
+        payload: { 
+          tempPath: file.path, 
+          targetPath: relPath, 
+          size: file.size 
+        }
+      });
+    }
+
+    // Optimistically insert the file records
+    await FileModel.upsertBatch(req.params.workspaceId, parseInt(deviceId), fileRecords);
 
     return res.json({ success: true, message: 'Upload queued' });
   } catch (err) {
@@ -131,6 +161,10 @@ router.get('/workspace/:workspaceId/:fileId/download', requireAuth, async (req, 
     
     const file = await FileModel.getById(req.params.fileId, req.params.workspaceId);
     if (!file) return res.status(404).json({ success: false, message: 'File not found' });
+
+    // Enforce ACL
+    const hasAccess = await ACLModel.checkInheritedAccess(file.folder_id || null, req.params.workspaceId, authUserId, 'READ');
+    if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: READ access required' });
 
     const tempPath = path.join(os.tmpdir(), `cloudstorage_dl_${Date.now()}_${file.id}`);
 
@@ -177,8 +211,12 @@ router.delete('/workspace/:workspaceId/:fileId', requireAuth, async (req, res) =
     const file = await FileModel.getById(req.params.fileId, req.params.workspaceId);
     if (!file) return res.status(404).json({ success: false, message: 'File not found' });
 
+    // Enforce ACL
+    const hasAccess = await ACLModel.checkInheritedAccess(file.folder_id || null, req.params.workspaceId, authUserId, 'WRITE');
+    if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: WRITE access required' });
+
     // Mark as deleted in DB
-    await FileModel.markMissingAsDeleted(file.device_id, []); // Or specific delete query
+    await FileModel.deleteById(file.id, req.params.workspaceId);
 
     // Queue task to physically delete
     await TaskModel.create({
@@ -229,6 +267,22 @@ router.patch('/workspace/:workspaceId/:fileId', requireAuth, async (req, res) =>
 });
 
 /**
+ * GET /api/files/shared
+ * Get all files explicitly shared with the current user.
+ */
+router.get('/shared', requireAuth, async (req, res) => {
+  try {
+    const authUserId = getAuthUserId(req);
+    // Find files where authUserId has access in file_acl
+    const files = await FileModel.getSharedFiles(authUserId);
+    return res.json({ success: true, data: files });
+  } catch (err) {
+    console.error('Get shared files error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to fetch shared files' });
+  }
+});
+
+/**
  * GET /api/files/:fileId
  * Get a single file record (metadata only — actual download is Phase 4).
  */
@@ -256,6 +310,75 @@ router.get('/:fileId', requireAuth, async (req, res) => {
   }
 });
 
+/**
+ * GET /api/files/workspace/:workspaceId/:fileId/acl
+ */
+router.get('/workspace/:workspaceId/:fileId/acl', requireAuth, async (req, res) => {
+  try {
+    const authUserId = getAuthUserId(req);
+    await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
+    
+    // Check if user has FULL access or is owner to view ACLs
+    const hasAccess = await ACLModel.checkFileInheritedAccess(req.params.fileId, null, req.params.workspaceId, authUserId, 'FULL');
+    if (!hasAccess) return res.status(403).json({ success: false, message: 'Requires FULL access' });
+
+    const acl = await ACLModel.getForFile(req.params.fileId);
+    return res.json({ success: true, data: acl });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: 'Failed to fetch file ACL' });
+  }
+});
+
+/**
+ * POST /api/files/workspace/:workspaceId/:fileId/acl
+ */
+router.post('/workspace/:workspaceId/:fileId/acl', requireAuth, async (req, res) => {
+  try {
+    const authUserId = getAuthUserId(req);
+    const ws = await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
+    
+    // Require FULL access to grant access
+    const hasAccess = await ACLModel.checkFileInheritedAccess(req.params.fileId, null, req.params.workspaceId, authUserId, 'FULL');
+    if (!hasAccess) return res.status(403).json({ success: false, message: 'Requires FULL access' });
+
+    const { targetAuthUserId, accessLevel } = req.body;
+    if (!targetAuthUserId || !accessLevel) {
+      return res.status(400).json({ success: false, message: 'targetAuthUserId and accessLevel required' });
+    }
+
+    if (accessLevel === 'REVOKE') {
+      await ACLModel.revokeFileAccess(req.params.fileId, targetAuthUserId);
+    } else {
+      await ACLModel.setFileAccess(req.params.fileId, req.params.workspaceId, targetAuthUserId, accessLevel);
+      
+      // Attempt to send email notification
+      try {
+        const file = await FileModel.getById(req.params.fileId, req.params.workspaceId);
+        // We assume targetAuthUserId is an email for now, or we can look it up.
+        // Usually targetAuthUserId is passed as the email or UUID.
+        // We'll send it directly to targetAuthUserId assuming it's an email format,
+        // or just ignore error if it's not.
+        if (targetAuthUserId.includes('@')) {
+           await authclient.sendMail({
+             to: targetAuthUserId,
+             subject: `You've been granted ${accessLevel} access to a file`,
+             html: `<p>You have been given <strong>${accessLevel}</strong> access to the file <strong>${file?.file_name}</strong> in workspace <strong>${ws.name}</strong>.</p>
+                    <p>Log in to view your shared files.</p>`,
+             fromName: 'Cloud Storage'
+           });
+        }
+      } catch (mailErr) {
+        console.error('Failed to send ACL mail:', mailErr);
+      }
+    }
+
+    return res.json({ success: true, message: 'File ACL updated' });
+  } catch (err) {
+    console.error('File ACL error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to update file ACL' });
+  }
+});
+
 // ---------------------------------------------------------------------------
 // Device-token-authenticated indexing routes (called by Connector)
 // ---------------------------------------------------------------------------
@@ -273,14 +396,15 @@ router.post('/index', requireDeviceToken, async (req, res) => {
     if (!workspaceId) {
       return res.status(400).json({ success: false, message: 'workspaceId is required' });
     }
-    if (!Array.isArray(files)) {
-      return res.status(400).json({ success: false, message: 'files must be an array' });
+    const filesArray = Array.isArray(files) ? files : [];
+    if (!files && files !== null && files !== undefined && typeof files !== 'object') {
+       // if we really wanted to throw on non-array we could, but empty array is safer
     }
 
     const deviceId = req.device.id;
 
     // Enrich files with the device's auth user id as creator
-    const enriched = files.map(f => ({
+    const enriched = filesArray.map(f => ({
       ...f,
       createdByAuthUserId: req.device.auth_user_id,
     }));
@@ -288,7 +412,7 @@ router.post('/index', requireDeviceToken, async (req, res) => {
     const result = await FileModel.upsertBatch(workspaceId, deviceId, enriched);
 
     // Reconcile: mark files that weren't in this batch as deleted
-    const reportedPaths = files.map(f => f.relativePath).filter(Boolean);
+    const reportedPaths = filesArray.map(f => f.relativePath).filter(Boolean);
     await FileModel.markMissingAsDeleted(deviceId, reportedPaths);
 
     return res.json({

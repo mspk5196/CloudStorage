@@ -116,6 +116,104 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
+// GoogleLogin authenticates using a Google id_token by proxying through the backend.
+// The connector never touches @mspkapps/auth-client directly — all secrets live on the server.
+func (c *APIClient) GoogleLogin(idToken string) (*LoginResult, error) {
+	body := map[string]string{"id_token": idToken}
+	resp, err := c.post("/api/auth/google", body, false)
+	if err != nil {
+		return nil, err
+	}
+
+	var result struct {
+		Success bool   `json:"success"`
+		Message string `json:"message"`
+
+		// Top-level token variants
+		AccessToken  string `json:"access_token"`
+		AccessToken2 string `json:"accessToken"`
+		UserToken    string `json:"user_token"`
+
+		Data struct {
+			AccessToken  string                 `json:"access_token"`
+			AccessToken2 string                 `json:"accessToken"`
+			UserToken    string                 `json:"user_token"`
+			AuthUserID   string                 `json:"auth_user_id"`
+			User         map[string]interface{} `json:"user"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(resp, &result); err != nil {
+		return nil, fmt.Errorf("failed to parse google auth response: %w", err)
+	}
+	if !result.Success {
+		return nil, fmt.Errorf("%s", result.Message)
+	}
+
+	token := firstNonEmpty(
+		result.Data.AccessToken,
+		result.Data.AccessToken2,
+		result.Data.UserToken,
+		result.AccessToken,
+		result.AccessToken2,
+		result.UserToken,
+	)
+	if token == "" {
+		return nil, fmt.Errorf("google auth succeeded but no token was returned")
+	}
+
+	return &LoginResult{
+		UserToken:  token,
+		AuthUserID: result.Data.AuthUserID,
+		User:       result.Data.User,
+	}, nil
+}
+
+// GoogleLoginWithCode exchanges an OAuth authorization code (from the loopback
+// redirect flow) for a user_token via the backend. The client_secret never
+// leaves the server.
+func (c *APIClient) GoogleLoginWithCode(code, redirectURI string) (*LoginResult, error) {
+	body := map[string]string{"code": code, "redirect_uri": redirectURI}
+	resp, err := c.post("/api/auth/google-code", body, false)
+	if err != nil {
+		return nil, err
+	}
+
+	var result struct {
+		Success bool   `json:"success"`
+		Message string `json:"message"`
+
+		AccessToken  string `json:"access_token"`
+		AccessToken2 string `json:"accessToken"`
+		UserToken    string `json:"user_token"`
+
+		Data struct {
+			AccessToken  string                 `json:"access_token"`
+			AccessToken2 string                 `json:"accessToken"`
+			UserToken    string                 `json:"user_token"`
+			AuthUserID   string                 `json:"auth_user_id"`
+			User         map[string]interface{} `json:"user"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(resp, &result); err != nil {
+		return nil, fmt.Errorf("failed to parse google-code response: %w", err)
+	}
+	if !result.Success {
+		return nil, fmt.Errorf("%s", result.Message)
+	}
+	token := firstNonEmpty(
+		result.Data.AccessToken, result.Data.AccessToken2, result.Data.UserToken,
+		result.AccessToken, result.AccessToken2, result.UserToken,
+	)
+	if token == "" {
+		return nil, fmt.Errorf("google code exchange succeeded but no token was returned")
+	}
+	return &LoginResult{
+		UserToken:  token,
+		AuthUserID: result.Data.AuthUserID,
+		User:       result.Data.User,
+	}, nil
+}
+
 // ─────────────────────────────────────────────────────────────
 // Workspaces
 // ─────────────────────────────────────────────────────────────
@@ -383,7 +481,22 @@ func (c *APIClient) DownloadTaskFile(deviceToken string, taskID int, tempPath st
 	}
 	defer outFile.Close()
 
-	_, err = io.Copy(outFile, resp.Body)
+	totalBytes := resp.ContentLength
+	if totalBytes <= 0 {
+		_, err = io.Copy(outFile, resp.Body)
+		return err
+	}
+
+	reader := &ProgressReader{
+		Reader: resp.Body,
+		Total:  totalBytes,
+		OnProgress: func(transferred int64) {
+			pct := int((float64(transferred) / float64(totalBytes)) * 100)
+			_ = c.UpdateTaskProgress(deviceToken, taskID, int64(pct), transferred, totalBytes)
+		},
+	}
+
+	_, err = io.Copy(outFile, reader)
 	return err
 }
 
@@ -395,6 +508,12 @@ func (c *APIClient) UploadTaskFile(deviceToken string, taskID int, localPath str
 	}
 	defer file.Close()
 
+	fileInfo, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	totalBytes := fileInfo.Size()
+
 	body := &bytes.Buffer{}
 	writer := multipart.NewWriter(body)
 	_ = writer.WriteField("tempPath", tempPath)
@@ -403,7 +522,20 @@ func (c *APIClient) UploadTaskFile(deviceToken string, taskID int, localPath str
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(part, file); err != nil {
+
+	// We wrap the file reader to track progress during the io.Copy into the buffer
+	// Wait, body buffer holds everything in memory! Uploads will buffer entirely in memory.
+	// We will track it anyway.
+	reader := &ProgressReader{
+		Reader: file,
+		Total:  totalBytes,
+		OnProgress: func(transferred int64) {
+			pct := int((float64(transferred) / float64(totalBytes)) * 100)
+			_ = c.UpdateTaskProgress(deviceToken, taskID, int64(pct), transferred, totalBytes)
+		},
+	}
+
+	if _, err := io.Copy(part, reader); err != nil {
 		return err
 	}
 	writer.Close()
@@ -426,6 +558,53 @@ func (c *APIClient) UploadTaskFile(deviceToken string, taskID int, localPath str
 		return fmt.Errorf("upload failed with status %d", resp.StatusCode)
 	}
 	return nil
+}
+
+// UpdateTaskProgress reports task progress to the backend.
+func (c *APIClient) UpdateTaskProgress(deviceToken string, taskID int, progress, transferred, total int64) error {
+	payload := map[string]interface{}{
+		"progress":         progress,
+		"transferredBytes": transferred,
+		"totalBytes":       total,
+	}
+	data, _ := json.Marshal(payload)
+
+	reqURL := fmt.Sprintf("%s/api/devices/tasks/%d/progress", c.baseURL, taskID)
+	req, err := http.NewRequest("PATCH", reqURL, bytes.NewBuffer(data))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Device "+deviceToken)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	return nil
+}
+
+// ProgressReader wraps an io.Reader to track progress
+type ProgressReader struct {
+	io.Reader
+	Total      int64
+	read       int64
+	lastReport time.Time
+	OnProgress func(int64)
+}
+
+func (pr *ProgressReader) Read(p []byte) (int, error) {
+	n, err := pr.Reader.Read(p)
+	if n > 0 {
+		pr.read += int64(n)
+		// Report progress max once per second to avoid spamming the backend
+		if time.Since(pr.lastReport) > time.Second || pr.read == pr.Total {
+			pr.OnProgress(pr.read)
+			pr.lastReport = time.Now()
+		}
+	}
+	return n, err
 }
 
 // ─────────────────────────────────────────────────────────────

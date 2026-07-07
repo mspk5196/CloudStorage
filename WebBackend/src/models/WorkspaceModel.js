@@ -53,7 +53,7 @@ export const WorkspaceModel = {
       // 2. Create a default "Owner" role for this workspace
       const roleResult = await conn.query(`
         INSERT INTO roles (workspace_id, name, description, is_default, created_by_auth_user_id)
-        VALUES ($1, 'Owner', 'Full workspace control', 0, $2) RETURNING id
+        VALUES ($1, 'Owner', 'Full workspace control', false, $2) RETURNING id
       `, [workspaceId, authUserId]);
       const ownerRoleId = roleResult.rows[0].id;
 

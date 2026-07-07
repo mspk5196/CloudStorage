@@ -40,10 +40,10 @@ export const FileModel = {
           let currentParent = null;
           for (const folderName of parts) {
             // Find folder by name and parent
-            let query = `SELECT id FROM folders WHERE workspace_id = $1 AND device_id = $2 AND name = $3`;
-            let params = [workspaceId, deviceId, folderName];
+            let query = `SELECT id FROM folders WHERE workspace_id = $1 AND name = $2`;
+            let params = [workspaceId, folderName];
             if (currentParent) {
-              query += ` AND parent_folder_id = $4`;
+              query += ` AND parent_folder_id = $3`;
               params.push(currentParent);
             } else {
               query += ` AND parent_folder_id IS NULL`;
@@ -52,9 +52,14 @@ export const FileModel = {
             if (rows.length > 0) {
               currentParent = rows[0].id;
             } else {
-              // If we can't resolve the full path, default to whatever we found so far or null
-              currentParent = null;
-              break;
+              // Folder doesn't exist, create it
+              const insertQuery = `
+                INSERT INTO folders (workspace_id, device_id, parent_folder_id, name)
+                VALUES ($1, $2, $3, $4) RETURNING id
+              `;
+              const insertParams = [workspaceId, deviceId, currentParent || null, folderName];
+              const { rows: newFolder } = await conn.query(insertQuery, insertParams);
+              currentParent = newFolder[0].id;
             }
           }
           if (currentParent) {
@@ -70,20 +75,24 @@ export const FileModel = {
         `, [deviceId, f.relativePath]);
 
         if (existing.length > 0) {
-          // Update metadata
-          await conn.query(`
-            UPDATE files
-            SET file_name = $1, file_extension = $2, mime_type = $3,
-                file_size = $4, file_hash = $5, last_modified_at = $6,
-                folder_id = $7, status = 'ACTIVE', updated_at = CURRENT_TIMESTAMP
-            WHERE id = $8
-          `, [
+          // Update metadata — but only update folder_id if we successfully resolved it;
+          // otherwise keep the existing folder_id to avoid losing correct folder assignment.
+          const updateFolderClause = folderId !== null ? ', folder_id = $7' : '';
+          const updateParams = [
             f.fileName, f.fileExtension || null, f.mimeType || null,
             f.fileSize || 0, f.fileHash || null,
             f.lastModifiedAt || null,
-            folderId,
-            existing[0].id,
-          ]);
+          ];
+          if (folderId !== null) updateParams.push(folderId);
+          updateParams.push(existing[0].id);
+
+          await conn.query(`
+            UPDATE files
+            SET file_name = $1, file_extension = $2, mime_type = $3,
+                file_size = $4, file_hash = $5, last_modified_at = $6${updateFolderClause},
+                status = 'ACTIVE', updated_at = CURRENT_TIMESTAMP
+            WHERE id = $${updateParams.length}
+          `, updateParams);
           updated++;
         } else {
           // Insert new file record
@@ -147,6 +156,18 @@ export const FileModel = {
   },
 
   /**
+   * Mark a specific file as DELETED.
+   * @param {string|number} fileId
+   * @param {string|number} workspaceId
+   */
+  async deleteById(fileId, workspaceId) {
+    await pool.query(`
+      UPDATE files SET status = 'DELETED', deleted_at = CURRENT_TIMESTAMP
+      WHERE id = $1 AND workspace_id = $2
+    `, [fileId, workspaceId]);
+  },
+
+  /**
    * Get files for a workspace, optionally filtered by folder.
    *
    * @param {number} workspaceId
@@ -188,5 +209,17 @@ export const FileModel = {
       WHERE f.id = $1 AND f.workspace_id = $2 AND f.status = 'ACTIVE'
     `, [fileId, workspaceId]);
     return file || null;
+  },
+
+  /** Get files explicitly shared with a user */
+  async getSharedFiles(authUserId) {
+    const { rows: rows } = await pool.query(`
+      SELECT f.*, w.name as workspace_name, fa.access_level
+      FROM files f
+      JOIN file_acl fa ON fa.file_id = f.id
+      JOIN workspaces w ON w.id = f.workspace_id
+      WHERE fa.auth_user_id = $1 AND f.status = 'ACTIVE'
+    `, [authUserId]);
+    return rows;
   },
 };

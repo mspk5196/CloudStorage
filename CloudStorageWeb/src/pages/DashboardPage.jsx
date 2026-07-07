@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { workspacesApi } from '../api/workspaces.js';
 import { devicesApi } from '../api/devices.js';
 import CreateWorkspaceModal from '../components/ui/CreateWorkspaceModal.jsx';
+import { useTheme } from '../context/ThemeContext.jsx';
 
 // ── Icons ──────────────────────────────────────────────────────────────────
 const CloudIcon = () => (
@@ -82,19 +83,21 @@ function getDisplayName(user) {
 // ── Sidebar ────────────────────────────────────────────────────────────────
 function Sidebar({ active }) {
   const { logout, user } = useAuth();
+  const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const navItems = [
     { label: 'Dashboard',    path: '/dashboard',          icon: <CloudIcon /> },
     { label: 'Workspaces',   path: '/workspaces',         icon: <FolderIcon /> },
     { label: 'Devices',      path: '/devices',            icon: <ServerIcon /> },
     { label: 'Members',      path: '/members',            icon: <UsersIcon /> },
+    { label: 'Shared with me', path: '/shared',           icon: <CloudIcon /> },
     { label: 'Settings',     path: '/settings',           icon: <SettingsIcon /> },
   ];
 
   return (
     <aside style={{
       width: 240, flexShrink: 0,
-      background: 'rgba(13,21,38,0.9)',
+      background: 'var(--bg-secondary)',
       borderRight: '1px solid var(--border-default)',
       display: 'flex', flexDirection: 'column',
       height: '100vh', position: 'sticky', top: 0,
@@ -160,20 +163,34 @@ function Sidebar({ active }) {
             </div>
           </div>
         </div>
-        <button
-          id="logout-btn"
-          type="button"
-          onClick={() => { logout(); navigate('/login', { replace: true }); }}
-          style={{
-            width: '100%', display: 'flex', alignItems: 'center', gap: 8,
-            padding: '8px 12px', borderRadius: 8, border: '1px solid var(--border-default)',
-            background: 'transparent', color: 'var(--text-secondary)', fontSize: '0.8125rem',
-            cursor: 'pointer', transition: 'all 0.2s',
-          }}
-        >
-          <LogOutIcon />
-          Sign out
-        </button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button
+            onClick={toggleTheme}
+            style={{
+              flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+              padding: '8px', borderRadius: 8, border: '1px solid var(--border-default)',
+              background: 'transparent', color: 'var(--text-secondary)', fontSize: '0.8125rem',
+              cursor: 'pointer', transition: 'all 0.2s',
+            }}
+            title="Toggle Light/Dark Mode"
+          >
+            {theme === 'light' ? '🌙 Dark' : '☀️ Light'}
+          </button>
+          <button
+            id="logout-btn"
+            type="button"
+            onClick={() => { logout(); navigate('/login', { replace: true }); }}
+            style={{
+              flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+              padding: '8px', borderRadius: 8, border: '1px solid var(--border-default)',
+              background: 'transparent', color: 'var(--text-secondary)', fontSize: '0.8125rem',
+              cursor: 'pointer', transition: 'all 0.2s',
+            }}
+          >
+            <LogOutIcon />
+            Sign out
+          </button>
+        </div>
       </div>
     </aside>
   );

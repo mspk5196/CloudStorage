@@ -73,6 +73,27 @@
   --transition-slow: 400ms ease;
 }
 
+[data-theme="light"] {
+  --bg-primary: #F8FAFC;
+  --bg-secondary: #FFFFFF;
+  --bg-card: #FFFFFF;
+  --bg-card-hover: #F1F5F9;
+  --bg-input: #FFFFFF;
+  --bg-input-focus: #F1F5F9;
+
+  --border-default: #E2E8F0;
+  --border-focus: #3B82F6;
+  --border-card: #E2E8F0;
+
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --text-muted: #94A3B8;
+  --text-accent: #2563EB;
+
+  --gradient-card: linear-gradient(135deg, rgba(255,255,255,1) 0%, rgba(248,250,252,1) 100%);
+  --shadow-card: 0 1px 3px rgba(0,0,0,0.1), 0 1px 2px rgba(0,0,0,0.06);
+}
+
 html {
   font-size: 16px;
   -webkit-font-smoothing: antialiased;
@@ -259,6 +280,11 @@ body {
   font-size: 0.9375rem;
   transition: border-color var(--transition-fast), background var(--transition-fast), box-shadow var(--transition-fast);
   outline: none;
+}
+
+select.form-input option {
+  background: var(--bg-primary);
+  color: var(--text-primary);
 }
 
 .form-input::placeholder {
@@ -578,7 +604,7 @@ body {
   justify-content: space-between;
   padding: 0 var(--space-8);
   height: 64px;
-  background: rgba(13, 21, 38, 0.8);
+  background: var(--bg-secondary);
   backdrop-filter: blur(20px);
   border-bottom: 1px solid var(--border-default);
   position: sticky;

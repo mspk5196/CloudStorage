@@ -267,6 +267,15 @@ export default function WorkspacePage() {
                   <FolderIcon /> Browse Files
                 </button>
                 <button
+                  id="transfers-btn"
+                  type="button"
+                  className="btn btn-outline"
+                  style={{ width: 'auto', padding: '8px 14px', gap: 6, fontSize: '0.8125rem', color: 'var(--text-primary)' }}
+                  onClick={() => navigate(`/workspaces/${id}/progress`)}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg> Transfers
+                </button>
+                <button
                   id="refresh-workspace"
                   type="button"
                   className="btn btn-outline"
@@ -416,21 +425,23 @@ export default function WorkspacePage() {
                         </div>
 
                         {/* Remove button */}
-                        <button
-                          id={`remove-device-${device.id}`}
-                          type="button"
-                          title="Remove device"
-                          onClick={() => handleDeleteDevice(device.id)}
-                          style={{
-                            background: 'transparent', border: 'none', cursor: 'pointer',
-                            color: 'var(--text-muted)', padding: 6, borderRadius: 6,
-                            flexShrink: 0, transition: 'color 0.15s, background 0.15s',
-                          }}
-                          onMouseOver={e => { e.currentTarget.style.color = '#ef4444'; e.currentTarget.style.background = 'rgba(239,68,68,0.08)'; }}
-                          onMouseOut={e => { e.currentTarget.style.color = 'var(--text-muted)'; e.currentTarget.style.background = 'transparent'; }}
-                        >
-                          <TrashIcon />
-                        </button>
+                        {isOwner && (
+                          <button
+                            id={`remove-device-${device.id}`}
+                            type="button"
+                            title="Remove device"
+                            onClick={() => handleDeleteDevice(device.id)}
+                            style={{
+                              background: 'transparent', border: 'none', cursor: 'pointer',
+                              color: 'var(--text-muted)', padding: 6, borderRadius: 6,
+                              flexShrink: 0, transition: 'color 0.15s, background 0.15s',
+                            }}
+                            onMouseOver={e => { e.currentTarget.style.color = '#ef4444'; e.currentTarget.style.background = 'rgba(239,68,68,0.08)'; }}
+                            onMouseOut={e => { e.currentTarget.style.color = 'var(--text-muted)'; e.currentTarget.style.background = 'transparent'; }}
+                          >
+                            <TrashIcon />
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>

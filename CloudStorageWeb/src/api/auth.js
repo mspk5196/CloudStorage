@@ -26,11 +26,13 @@ api.interceptors.request.use((config) => {
 // ── Auth API ────────────────────────────────────────────────────────────────
 
 export const authApi = {
-  register:           (p)  => api.post('/auth/register', p),
-  login:              (p)  => api.post('/auth/login', p),
-  verifyToken:        (t)  => api.post('/auth/verify-token', { accessToken: t }),
-  resendVerification: (e)  => api.post('/auth/resend-verification', { email: e }),
-  requestPasswordReset:(e) => api.post('/auth/request-password-reset', { email: e }),
+  register:            (p)      => api.post('/auth/register', p),
+  login:               (p)      => api.post('/auth/login', p),
+  /** Google login: sends id_token to backend, which calls authclient.googleAuth() internally */
+  googleLogin:         (idToken) => api.post('/auth/google', { id_token: idToken }),
+  verifyToken:         (t)      => api.post('/auth/verify-token', { accessToken: t }),
+  resendVerification:  (e)      => api.post('/auth/resend-verification', { email: e }),
+  requestPasswordReset:(e)      => api.post('/auth/request-password-reset', { email: e }),
 };
 
 // ── User / Profile API ──────────────────────────────────────────────────────

@@ -24,21 +24,28 @@ export const filesApi = {
     return api.get(`/files/${fileId}?workspaceId=${workspaceId}`);
   },
 
-  /** Upload a file */
-  upload(workspaceId, file, folderId, deviceId) {
+  /** Upload multiple files */
+  upload(workspaceId, filesArray, folderId, deviceId, onUploadProgress) {
     const formData = new FormData();
-    formData.append('file', file);
+    filesArray.forEach(f => formData.append('files', f));
     formData.append('folderId', folderId || '');
     formData.append('deviceId', deviceId);
     return api.post(`/files/workspace/${workspaceId}/upload`, formData, {
-      headers: { 'Content-Type': 'multipart/form-data' }
+      headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress
     });
+  },
+
+  /** Fetch the raw blob for a file (useful for viewing inline) */
+  async getFileBlob(workspaceId, fileId) {
+    const res = await api.get(`/files/workspace/${workspaceId}/${fileId}/download`, { responseType: 'blob' });
+    return res.data;
   },
 
   /** Download a file */
   async download(workspaceId, fileId, fileName) {
-    const res = await api.get(`/files/workspace/${workspaceId}/${fileId}/download`, { responseType: 'blob' });
-    const url = window.URL.createObjectURL(new Blob([res.data]));
+    const blob = await this.getFileBlob(workspaceId, fileId);
+    const url = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
     link.setAttribute('download', fileName);

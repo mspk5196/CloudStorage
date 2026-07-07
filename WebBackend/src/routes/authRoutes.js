@@ -1,5 +1,6 @@
 import express from 'express';
 import authclient from '../auth/authClient.js';
+import { WorkspaceMemberModel } from '../models/WorkspaceMemberModel.js';
 import { AuthError } from '@mspkapps/auth-client';
 import { requireAuth } from '../middleware/requireAuth.js';
 
@@ -72,6 +73,16 @@ router.post('/login', async (req, res) => {
     const { email, username, password } = req.body;
     const resp = await authclient.login({ email, username, password });
     console.log('[LOGIN] full response:', JSON.stringify(resp, null, 2));
+
+    // Async sync profile to update name and email across workspaces
+    if (resp?.success && resp.data?.user) {
+      const u = resp.data.user;
+      const id = u.id || u.user_id || u.userId || u.sub;
+      const name = u.name || u.username;
+      const mail = u.email;
+      WorkspaceMemberModel.syncProfile(id, name, mail).catch(e => console.error(e));
+    }
+
     return res.json(resp);
   } catch (err) {
     // Log full error details from MSPK Auth so we can debug
@@ -82,6 +93,94 @@ router.post('/login', async (req, res) => {
       raw:     err.response ?? err,
     });
     return handleError(res, err, 'Login failed');
+  }
+});
+
+/**
+ * POST /api/auth/google
+ * Accepts a Google id_token from the frontend (both web and connector).
+ * Proxies it to MSPK Auth via authclient.googleAuth() — secrets never leave the backend.
+ * Returns: { success, data: { user_token, user } }
+ */
+router.post('/google', async (req, res) => {
+  try {
+    const { id_token } = req.body;
+    if (!id_token) {
+      return res.status(400).json({ success: false, message: 'id_token is required' });
+    }
+    const resp = await authclient.googleAuth({ id_token });
+    console.log('[GOOGLE AUTH] response:', JSON.stringify(resp, null, 2));
+
+    // Sync profile if available
+    if (resp?.success && resp.data?.user) {
+      const u = resp.data.user;
+      const id = u.id || u.user_id || u.userId || u.sub;
+      const name = u.name || u.username;
+      const mail = u.email;
+      WorkspaceMemberModel.syncProfile(id, name, mail).catch(e => console.error(e));
+    }
+
+    return res.json(resp);
+  } catch (err) {
+    console.error('[GOOGLE AUTH] failed —', err.message);
+    return handleError(res, err, 'Google login failed');
+  }
+});
+
+/**
+ * POST /api/auth/google-code
+ * Desktop connector loopback OAuth flow.
+ * Accepts { code, redirect_uri } from the native app's local callback server.
+ * Exchanges the auth code for an id_token (server-side, using GOOGLE_CLIENT_SECRET),
+ * then authenticates via authclient.googleAuth().
+ */
+router.post('/google-code', async (req, res) => {
+  try {
+    const { code, redirect_uri } = req.body;
+    if (!code || !redirect_uri) {
+      return res.status(400).json({ success: false, message: 'code and redirect_uri are required' });
+    }
+
+    // Exchange the auth code for Google tokens
+    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code,
+        client_id:     process.env.GOOGLE_CLIENT_ID,
+        client_secret: process.env.GOOGLE_CLIENT_SECRET,
+        redirect_uri,
+        grant_type:    'authorization_code',
+      }).toString(),
+    });
+    const tokenData = await tokenRes.json();
+
+    if (tokenData.error) {
+      console.error('[GOOGLE CODE] token exchange error:', tokenData);
+      return res.status(400).json({ success: false, message: tokenData.error_description || tokenData.error });
+    }
+
+    const { id_token } = tokenData;
+    if (!id_token) {
+      return res.status(400).json({ success: false, message: 'No id_token in Google token response' });
+    }
+
+    // Now authenticate with MSPK Auth using the id_token
+    const resp = await authclient.googleAuth({ id_token });
+    console.log('[GOOGLE CODE] auth response:', JSON.stringify(resp, null, 2));
+
+    if (resp?.success && resp.data?.user) {
+      const u = resp.data.user;
+      const id = u.id || u.user_id || u.userId || u.sub;
+      const name = u.name || u.username;
+      const mail = u.email;
+      WorkspaceMemberModel.syncProfile(id, name, mail).catch(e => console.error(e));
+    }
+
+    return res.json(resp);
+  } catch (err) {
+    console.error('[GOOGLE CODE] failed —', err.message);
+    return handleError(res, err, 'Google code exchange failed');
   }
 });
 
@@ -161,6 +260,16 @@ router.get('/profile', requireAuth, async (req, res) => {
     // req.user.userId is the primary field in the MSPK JWT payload
     const data = await mspkFetch('user/profile', req.token);
     if (!data.success) return res.status(400).json(data);
+
+    // Sync profile to database
+    if (data.data) {
+      const u = data.data;
+      const id = u.id || u.user_id || u.userId || u.sub;
+      const name = u.name || u.username;
+      const mail = u.email;
+      WorkspaceMemberModel.syncProfile(id, name, mail).catch(e => console.error(e));
+    }
+
     return res.json(data);
   } catch (err) {
     console.error('[GET PROFILE] error:', err.message);

@@ -41,6 +41,21 @@ router.post('/:id/complete', async (req, res) => {
 });
 
 /**
+ * PATCH /api/devices/tasks/:id/progress
+ * Report task progress.
+ */
+router.patch('/:id/progress', async (req, res) => {
+  try {
+    const { progress, transferredBytes, totalBytes } = req.body;
+    await TaskModel.updateProgress(req.params.id, req.device.id, progress || 0, transferredBytes || 0, totalBytes || 0);
+    return res.json({ success: true });
+  } catch (err) {
+    console.error('[Tasks] Progress error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to update progress' });
+  }
+});
+
+/**
  * GET /api/devices/tasks/:id/download
  * Device downloads a file for a DOWNLOAD_FILE task.
  */

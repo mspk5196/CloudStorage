@@ -9,34 +9,47 @@ import SettingsPage           from './pages/SettingsPage.jsx'
 import DevicesPage            from './pages/DevicesPage.jsx'
 import WorkspacePage          from './pages/WorkspacePage.jsx'
 import FileBrowserPage        from './pages/FileBrowserPage.jsx'
+import ProgressPage           from './pages/ProgressPage.jsx'
+import TransferWidget         from './components/TransferWidget.jsx'
+import SharedPage             from './pages/SharedPage.jsx'
+import { GoogleOAuthProvider } from '@react-oauth/google';
 
 function Protected({ children }) {
   return <ProtectedRoute>{children}</ProtectedRoute>;
 }
 
 export default function App() {
+  const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID; // Replace with a valid one if needed
+
   return (
-    <Routes>
-      {/* Public routes */}
-      <Route path="/login"           element={<LoginPage />} />
-      <Route path="/register"        element={<RegisterPage />} />
-      <Route path="/verify-email"    element={<VerifyEmailPage />} />
-      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+    <GoogleOAuthProvider clientId={googleClientId}>
+      <Routes>
+        {/* Public routes */}
+        <Route path="/login"           element={<LoginPage />} />
+        <Route path="/register"        element={<RegisterPage />} />
+        <Route path="/verify-email"    element={<VerifyEmailPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
 
-      {/* Protected routes — require valid MSPK JWT */}
-      <Route path="/dashboard" element={<Protected><DashboardPage /></Protected>} />
-      <Route path="/settings"  element={<Protected><SettingsPage /></Protected>} />
-      <Route path="/devices"   element={<Protected><DevicesPage /></Protected>} />
+        {/* Protected routes — require valid MSPK JWT */}
+        <Route path="/dashboard" element={<Protected><DashboardPage /></Protected>} />
+        <Route path="/settings"  element={<Protected><SettingsPage /></Protected>} />
+        <Route path="/devices"   element={<Protected><DevicesPage /></Protected>} />
 
-      {/* Workspace detail + file browser */}
-      <Route path="/workspaces/:id/files" element={<Protected><FileBrowserPage /></Protected>} />
-      <Route path="/workspaces/:id" element={<Protected><WorkspacePage /></Protected>} />
-      <Route path="/workspaces"     element={<Protected><DashboardPage /></Protected>} />
-      <Route path="/members"        element={<Protected><DashboardPage /></Protected>} />
+        {/* Workspace detail + file browser */}
+        <Route path="/workspaces/:id/progress" element={<Protected><ProgressPage /></Protected>} />
+        <Route path="/workspaces/:id/files" element={<Protected><FileBrowserPage /></Protected>} />
+        <Route path="/workspaces/:id" element={<Protected><WorkspacePage /></Protected>} />
+        <Route path="/workspaces"     element={<Protected><DashboardPage /></Protected>} />
+        <Route path="/members"        element={<Protected><DashboardPage /></Protected>} />
+        
+        {/* Shared items */}
+        <Route path="/shared"         element={<Protected><SharedPage /></Protected>} />
 
-      {/* Default redirect */}
-      <Route path="/" element={<Navigate to="/dashboard" replace />} />
-      <Route path="*" element={<Navigate to="/dashboard" replace />} />
-    </Routes>
+        {/* Default redirect */}
+        <Route path="/" element={<Navigate to="/dashboard" replace />} />
+        <Route path="*" element={<Navigate to="/dashboard" replace />} />
+      </Routes>
+      <TransferWidget />
+    </GoogleOAuthProvider>
   )
 }

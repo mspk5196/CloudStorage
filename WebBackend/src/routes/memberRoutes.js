@@ -46,11 +46,15 @@ router.post('/', async (req, res) => {
 
     // Look up the user by email via MSPK auth service
     let targetUserId;
+    let targetName = null;
+    let targetEmail = email.trim();
     try {
       const profile = await authclient.authed(`app/users/by-email?email=${encodeURIComponent(email.trim())}`, {
         method: 'GET',
       });
       targetUserId = profile?.data?.id || profile?.data?.user_id || profile?.data?.userId;
+      targetName = profile?.data?.name || profile?.data?.username || null;
+      if (profile?.data?.email) targetEmail = profile.data.email;
     } catch (e) {
       console.error('[Members] MSPK user lookup failed:', e.message);
       // Fallback: store by email directly — some auth setups use email as ID
@@ -70,7 +74,9 @@ router.post('/', async (req, res) => {
       req.params.workspaceId,
       targetUserId,
       ctx.authUserId,
-      roleId || null
+      roleId || null,
+      targetName,
+      targetEmail
     );
 
     return res.status(201).json({ success: true, data: member, message: 'Member added' });
