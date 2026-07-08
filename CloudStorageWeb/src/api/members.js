@@ -2,8 +2,8 @@ import api from './auth.js';
 
 export const membersApi = {
   /** Add a member by email */
-  add: (workspaceId, email, roleId = null) =>
-    api.post(`/workspaces/${workspaceId}/members`, { email, roleId }),
+  add: (workspaceId, email, roleId = null, storageLimitBytes = null) =>
+    api.post(`/workspaces/${workspaceId}/members`, { email, roleId, storageLimitBytes }),
 
   /** Remove a member */
   remove: (workspaceId, authUserId) =>
@@ -12,6 +12,14 @@ export const membersApi = {
   /** Change a member's role */
   changeRole: (workspaceId, authUserId, roleId) =>
     api.patch(`/workspaces/${workspaceId}/members/${authUserId}/role`, { roleId }),
+
+  /** Change a member's storage limit */
+  updateStorageLimit: (workspaceId, authUserId, storageLimitBytes) =>
+    api.patch(`/workspaces/${workspaceId}/members/${authUserId}/storage-limit`, { storageLimitBytes }),
+
+  /** Bulk update file/folder permissions */
+  updatePermissionsBulk: (workspaceId, authUserId, permissions) =>
+    api.post(`/workspaces/${workspaceId}/members/${authUserId}/permissions/bulk`, { permissions }),
 
   /** Get all roles in a workspace */
   getRoles: (workspaceId) =>

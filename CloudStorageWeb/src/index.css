@@ -799,7 +799,7 @@ select.form-input option {
   text-align: center;
 }
 
-.empty-state svg {
+.empty-state > svg {
   width: 48px;
   height: 48px;
   color: var(--text-muted);

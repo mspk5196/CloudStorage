@@ -16,4 +16,5 @@ export const workspacesApi = {
   getMembers:   (id)          => api.get(`/workspaces/${id}/members`),
   inviteMember: (id, payload) => api.post(`/workspaces/${id}/invitations`, payload),
   removeMember: (id, userId)  => api.delete(`/workspaces/${id}/members/${userId}`),
+  verifyInvite: (token)       => api.post('/workspaces/verify-invite', { token }),
 };

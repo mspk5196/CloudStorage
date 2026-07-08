@@ -35,6 +35,12 @@ export const WorkspaceModel = {
     return row || null;
   },
 
+  /** Check if workspace exists (bypassing member checks for ACL fallback) */
+  async checkExists(id) {
+    const { rows: [row] } = await pool.query('SELECT id FROM workspaces WHERE id = $1', [id]);
+    return row || null;
+  },
+
   /** Create a new workspace and add owner as a member with an "Owner" role */
   async create({ name, description, authUserId }) {
     const conn = await pool.connect();
@@ -65,8 +71,8 @@ export const WorkspaceModel = {
 
       // 4. Add owner as workspace member
       await conn.query(`
-        INSERT INTO workspace_members (workspace_id, auth_user_id, role_id)
-        VALUES ($1, $2, $3) RETURNING id
+        INSERT INTO workspace_members (workspace_id, auth_user_id, role_id, status)
+        VALUES ($1, $2, $3, 'ACTIVE') RETURNING id
       `, [workspaceId, authUserId, ownerRoleId]);
 
       // 5. Log activity

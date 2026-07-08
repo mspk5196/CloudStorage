@@ -111,8 +111,9 @@ export default function SettingsPage() {
 
   // Profile form state
   const [profile, setProfile] = useState({
-    name:     user?.name     || '',
-    username: user?.username || '',
+    name:           user?.name     || '',
+    username:       user?.username || '',
+    secondaryEmail: user?.extra?.secondary_email || '',
   });
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileMsg, setProfileMsg]         = useState(null); // { type: 'success'|'error', text }
@@ -128,8 +129,9 @@ export default function SettingsPage() {
         const data = res.data?.data ?? res.data;
         if (data) {
           setProfile({
-            name:     data.name     || user?.name     || '',
-            username: data.username || user?.username || '',
+            name:           data.name     || user?.name     || '',
+            username:       data.username || user?.username || '',
+            secondaryEmail: data.extra?.secondary_email || user?.extra?.secondary_email || '',
           });
         }
       })
@@ -145,6 +147,12 @@ export default function SettingsPage() {
     const updates = {};
     if (profile.name.trim()     !== (user?.name     || '')) updates.name     = profile.name.trim();
     if (profile.username.trim() !== (user?.username || '')) updates.username = profile.username.trim();
+    if (profile.secondaryEmail.trim() !== (user?.extra?.secondary_email || '')) {
+      updates.extra = {
+        ...(user?.extra || {}),
+        secondary_email: profile.secondaryEmail.trim()
+      };
+    }
 
     if (!Object.keys(updates).length) {
       setProfileMsg({ type: 'info', text: 'No changes to save.' });
@@ -294,7 +302,25 @@ export default function SettingsPage() {
                 />
               </div>
               <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 6 }}>
-                Email cannot be changed here. Contact support if needed.
+                Primary email cannot be changed here. Contact support if needed.
+              </p>
+            </FieldRow>
+
+            <FieldRow label="Secondary Email">
+              <div className="input-wrapper">
+                <span className="input-icon"><MailIcon /></span>
+                <input
+                  id="settings-secondary-email"
+                  className="form-input"
+                  type="email"
+                  placeholder="secondary@example.com"
+                  value={profile.secondaryEmail}
+                  onChange={e => setProfile(p => ({ ...p, secondaryEmail: e.target.value }))}
+                  disabled={profileLoading}
+                />
+              </div>
+              <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 6 }}>
+                Secondary email used for account notifications and security verification.
               </p>
             </FieldRow>
 

@@ -239,8 +239,9 @@ export const FileModel = {
   /** Get file by link share ID (public link — only when link_enabled=true) */
   async getByLinkShareId(linkShareId) {
     const { rows: [file] } = await pool.query(`
-      SELECT f.*, d.device_name, d.status as device_status, ds.storage_path
+      SELECT f.*, d.device_name, d.status as device_status, ds.storage_path, w.owner_auth_user_id
       FROM files f
+      JOIN workspaces w ON w.id = f.workspace_id
       JOIN devices d ON d.id = f.device_id
       LEFT JOIN device_storage ds ON ds.device_id = d.id
       WHERE f.link_share_id = $1 AND f.link_enabled = true AND f.status = 'ACTIVE'
@@ -251,8 +252,9 @@ export const FileModel = {
   /** Get file by link share ID regardless of link_enabled (for internal access checks) */
   async getByLinkShareIdAny(linkShareId) {
     const { rows: [file] } = await pool.query(`
-      SELECT f.*, d.device_name, d.status as device_status, ds.storage_path
+      SELECT f.*, d.device_name, d.status as device_status, ds.storage_path, w.owner_auth_user_id
       FROM files f
+      JOIN workspaces w ON w.id = f.workspace_id
       JOIN devices d ON d.id = f.device_id
       LEFT JOIN device_storage ds ON ds.device_id = d.id
       WHERE f.link_share_id = $1 AND f.status = 'ACTIVE'

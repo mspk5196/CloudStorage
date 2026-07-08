@@ -109,13 +109,34 @@ router.post('/file/:fileId/share', async (req, res) => {
     const { email, accessLevel = 'READ' } = req.body;
     if (!email) return res.status(400).json({ success: false, message: 'Email is required' });
 
+    const currentUserEmail = getUserEmail(req);
+    if (currentUserEmail && email.trim().toLowerCase() === currentUserEmail.toLowerCase()) {
+      return res.status(400).json({ success: false, message: 'You cannot share with yourself' });
+    }
+
     const VALID_LEVELS = ['READ', 'WRITE'];
     if (!VALID_LEVELS.includes(accessLevel)) {
       return res.status(400).json({ success: false, message: `accessLevel must be one of: ${VALID_LEVELS.join(', ')}` });
     }
 
+    const { rows: [existingAcl] } = await pool.query(`
+      SELECT id FROM file_acl WHERE file_id = $1 AND lower(email) = lower($2)
+    `, [req.params.fileId, email.trim()]);
+    if (existingAcl) {
+      return res.status(400).json({ success: false, message: 'This member has already been added to this file' });
+    }
+
     // Try to look up user by email
     const authUserId = await lookupUserByEmail(email);
+
+    // Rule A: Check if target user is already a workspace member (active or inactive)
+    const { rows: [isWorkspaceMember] } = await pool.query(
+      "SELECT id FROM workspace_members WHERE workspace_id = $1 AND (lower(email) = lower($2) OR auth_user_id = $3)",
+      [req.params.workspaceId, email.trim(), authUserId || '']
+    );
+    if (isWorkspaceMember) {
+      return res.status(400).json({ success: false, message: 'This user is a workspace member. Please manage their granular permissions via the Workspace Members tab.' });
+    }
 
     // Get or create link_share_id so user can access via link
     const { rows: [fileInfo] } = await pool.query('SELECT * FROM files WHERE id = $1', [req.params.fileId]);
@@ -176,6 +197,9 @@ router.post('/file/:fileId/link', async (req, res) => {
     const ctx = await assertOwner(req, res);
     if (!ctx) return;
     const { enabled, accessLevel } = req.body;
+    if (enabled && accessLevel && accessLevel !== 'READ') {
+      return res.status(400).json({ success: false, message: 'Public link sharing is strictly limited to Read-Only access.' });
+    }
     const linkShareId = await FileModel.setLinkSharing(req.params.fileId, req.params.workspaceId, enabled, accessLevel || 'READ');
     return res.json({ success: true, linkShareId });
   } catch (err) {
@@ -277,13 +301,34 @@ router.post('/:folderId/share', async (req, res) => {
     const { email, accessLevel = 'READ' } = req.body;
     if (!email) return res.status(400).json({ success: false, message: 'Email is required' });
 
+    const currentUserEmail = getUserEmail(req);
+    if (currentUserEmail && email.trim().toLowerCase() === currentUserEmail.toLowerCase()) {
+      return res.status(400).json({ success: false, message: 'You cannot share with yourself' });
+    }
+
     const VALID_LEVELS = ['READ', 'WRITE'];
     if (!VALID_LEVELS.includes(accessLevel)) {
       return res.status(400).json({ success: false, message: `accessLevel must be one of: ${VALID_LEVELS.join(', ')}` });
     }
 
+    const { rows: [existingAcl] } = await pool.query(`
+      SELECT id FROM folder_acl WHERE folder_id = $1 AND lower(email) = lower($2)
+    `, [req.params.folderId, email.trim()]);
+    if (existingAcl) {
+      return res.status(400).json({ success: false, message: 'This member has already been added to this folder' });
+    }
+
     // Try to look up user by email
     const authUserId = await lookupUserByEmail(email);
+
+    // Rule A: Check if target user is already a workspace member (active or inactive)
+    const { rows: [isWorkspaceMember] } = await pool.query(
+      "SELECT id FROM workspace_members WHERE workspace_id = $1 AND (lower(email) = lower($2) OR auth_user_id = $3)",
+      [req.params.workspaceId, email.trim(), authUserId || '']
+    );
+    if (isWorkspaceMember) {
+      return res.status(400).json({ success: false, message: 'This user is a workspace member. Please manage their granular permissions via the Workspace Members tab.' });
+    }
 
     // Get or create link_share_id for the folder
     const { rows: [folderInfo] } = await pool.query('SELECT * FROM folders WHERE id = $1', [req.params.folderId]);
@@ -337,6 +382,9 @@ router.post('/:folderId/link', async (req, res) => {
     const ctx = await assertOwner(req, res);
     if (!ctx) return;
     const { enabled, accessLevel } = req.body;
+    if (enabled && accessLevel && accessLevel !== 'READ') {
+      return res.status(400).json({ success: false, message: 'Public link sharing is strictly limited to Read-Only access.' });
+    }
     const linkShareId = await FolderModel.setLinkSharing(req.params.folderId, req.params.workspaceId, enabled, accessLevel || 'READ');
     return res.json({ success: true, linkShareId });
   } catch (err) {
@@ -354,6 +402,8 @@ router.put('/:folderId/:aclId', async (req, res) => {
     if (!ctx) return;
 
     const { accessLevel, storageLimitBytes } = req.body;
+    const limit = storageLimitBytes !== undefined && storageLimitBytes !== null ? parseInt(storageLimitBytes) : null;
+
     const VALID_LEVELS = ['READ', 'WRITE', 'FULL'];
     if (!VALID_LEVELS.includes(accessLevel)) {
       return res.status(400).json({ success: false, message: `accessLevel must be one of: ${VALID_LEVELS.join(', ')}` });
@@ -366,9 +416,24 @@ router.put('/:folderId/:aclId', async (req, res) => {
       return res.status(400).json({ success: false, message: 'Cannot modify ACL for yourself' });
     }
 
+    if (limit !== null && entry.auth_user_id) {
+      // Downsizing Guardrail: check currently consumed space in workspace
+      const { rows: [consumption] } = await pool.query(
+        "SELECT COALESCE(SUM(file_size), 0) as consumed FROM files WHERE workspace_id = $1 AND created_by_auth_user_id = $2 AND status = 'ACTIVE'",
+        [req.params.workspaceId, entry.auth_user_id]
+      );
+      const consumed = parseInt(consumption.consumed || 0);
+      if (limit < consumed) {
+        return res.status(400).json({
+          success: false,
+          message: `Cannot lower storage limit to ${limit} bytes. User is currently consuming ${consumed} bytes.`
+        });
+      }
+    }
+
     await pool.query(
       'UPDATE folder_acl SET access_level = $1, storage_limit_bytes = $2, updated_at = NOW() WHERE id = $3',
-      [accessLevel, storageLimitBytes ?? null, req.params.aclId]
+      [accessLevel, limit, req.params.aclId]
     );
 
     // Send notification if email known

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import axios from 'axios';
+import { filesApi } from '../api/files.js';
 
 export default function SharedLinkPage() {
   const { type, shareId } = useParams();
@@ -11,6 +12,10 @@ export default function SharedLinkPage() {
   const [error, setError] = useState('');
   const [needsAuth, setNeedsAuth] = useState(false);
   const [accessMode, setAccessMode] = useState('public');
+  const [accessLevel, setAccessLevel] = useState('READ');
+  const [selectedFiles, setSelectedFiles] = useState([]);
+  const [downloading, setDownloading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
 
   // Build axios instance — include token if user is logged in
   const token = localStorage.getItem('mspk_token');
@@ -25,6 +30,7 @@ export default function SharedLinkPage() {
       .then(res => {
         setData(res.data.data);
         setAccessMode(res.data.accessMode || 'public');
+        setAccessLevel(res.data.accessLevel || 'READ');
         if (type === 'folder') {
           return api.get(`/shared/folder/${shareId}/children`);
         }
@@ -82,15 +88,111 @@ export default function SharedLinkPage() {
   );
   if (!data) return null;
 
-  const handleDownload = (fileId = null) => {
-    // If it's a folder and we click a file inside it, we'd need a specific file shareId. 
-    // Wait, the children only have internal IDs. For this MVP, we will only support downloading the main shared file itself.
-    // If we wanted to download a file inside a shared folder, we would need an API like /api/shared/folder/:shareId/download/:fileId
-    if (type === 'file') {
-      window.open(`http://localhost:3001/api/shared/file/${shareId}/download`, '_blank');
-    } else {
-      alert("Downloading files inside a shared folder is not fully implemented in this MVP. Please share the specific file to download it.");
+  const handleDownload = async (fileId = null) => {
+    try {
+      setDownloading(true);
+      let url = type === 'file' ? `/shared/file/${shareId}/download` : `/shared/folder/${shareId}/download/${fileId}`;
+      const res = await api.get(url, { responseType: 'blob' });
+      
+      const contentDisposition = res.headers['content-disposition'];
+      let filename = 'download';
+      if (contentDisposition) {
+        const match = contentDisposition.match(/filename="?([^"]+)"?/);
+        if (match) filename = match[1];
+      }
+
+      const blobUrl = window.URL.createObjectURL(res.data);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.setAttribute('download', filename);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } catch (e) {
+      alert("Download failed: " + (e.response?.data?.message || e.message));
+    } finally {
+      setDownloading(false);
     }
+  };
+
+  const handleUploadFile = async (e) => {
+    if (!e.target.files || e.target.files.length === 0) return;
+    setDownloading(true);
+    setUploadProgress(1);
+    try {
+      await filesApi.upload(data.workspace_id, Array.from(e.target.files), data.id, data.device_id, (prog) => {
+        if (prog.total) setUploadProgress(Math.round((prog.loaded * 100) / prog.total));
+      });
+      const res = await api.get(`/shared/folder/${shareId}/children?t=${Date.now()}`);
+      setChildren(res.data.data);
+    } catch (err) {
+      alert("Upload failed: " + (err.response?.data?.message || err.message));
+    } finally {
+      setDownloading(false);
+      setUploadProgress(0);
+      e.target.value = null;
+    }
+  };
+
+  const handleRename = async (fileId, currentName) => {
+    const newName = prompt('Enter new name:', currentName);
+    if (!newName || newName === currentName) return;
+    try {
+      // Optimistic update
+      setChildren(prev => ({
+        ...prev,
+        files: prev.files.map(f => f.id === fileId ? { ...f, file_name: newName } : f)
+      }));
+      await filesApi.rename(data.workspace_id, fileId, newName);
+      const res = await api.get(`/shared/folder/${shareId}/children?t=${Date.now()}`);
+      setChildren(res.data.data);
+    } catch (err) {
+      alert("Rename failed: " + (err.response?.data?.message || err.message));
+    }
+  };
+
+  const handleDelete = async (fileId, currentName) => {
+    if (!confirm(`Are you sure you want to delete ${currentName}?`)) return;
+    try {
+      // Optimistic update
+      setChildren(prev => ({
+        ...prev,
+        files: prev.files.filter(f => f.id !== fileId)
+      }));
+      await filesApi.delete(data.workspace_id, fileId);
+      const res = await api.get(`/shared/folder/${shareId}/children?t=${Date.now()}`);
+      setChildren(res.data.data);
+    } catch (err) {
+      alert("Delete failed: " + (err.response?.data?.message || err.message));
+    }
+  };
+
+  const handleBatchDownload = async () => {
+    if (selectedFiles.length === 0) return;
+    try {
+      setDownloading(true);
+      const res = await api.post(`/shared/folder/${shareId}/download-batch`, { fileIds: selectedFiles }, { responseType: 'blob' });
+      
+      const blobUrl = window.URL.createObjectURL(res.data);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.setAttribute('download', `shared_files_${data.name}.zip`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      
+      setSelectedFiles([]); // clear selection
+    } catch (e) {
+      alert("Batch download failed");
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  const toggleSelectFile = (fileId) => {
+    setSelectedFiles(prev => 
+      prev.includes(fileId) ? prev.filter(id => id !== fileId) : [...prev, fileId]
+    );
   };
 
   const formatBytes = (bytes) => {
@@ -140,13 +242,52 @@ export default function SharedLinkPage() {
               cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8
             }}
           >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            Download File
+            {downloading ? (
+               <span className="btn-spinner" style={{ width: 18, height: 18, borderWidth: 2, marginRight: 8 }} />
+            ) : (
+               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            )}
+            {downloading ? 'Downloading...' : 'Download File'}
           </button>
         )}
 
         {type === 'folder' && children && (
           <div style={{ border: '1px solid var(--border-default)', borderRadius: 8, overflow: 'hidden' }}>
+            {/* Action Bar for Bulk Selection */}
+            {selectedFiles.length > 0 && (
+              <div style={{ padding: '12px 16px', background: 'var(--bg-secondary)', borderBottom: '1px solid var(--border-default)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: '0.875rem', fontWeight: 500 }}>{selectedFiles.length} file(s) selected</span>
+                <button
+                  onClick={handleBatchDownload}
+                  disabled={downloading}
+                  style={{
+                    padding: '8px 16px', background: 'var(--gradient-brand)', color: 'white', border: 'none', borderRadius: 6,
+                    fontSize: '0.8125rem', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6
+                  }}
+                >
+                  {downloading ? <span className="btn-spinner" style={{ width: 14, height: 14, borderWidth: 1 }} /> : null}
+                  {selectedFiles.length > 1 ? 'Download as ZIP' : 'Download File'}
+                </button>
+              </div>
+            )}
+            
+            {/* Upload File Button */}
+            {(accessLevel === 'WRITE' || accessLevel === 'FULL' || accessLevel === 'OWNER') && (
+              <div style={{ padding: '12px 16px', background: 'var(--bg-secondary)', borderBottom: '1px solid var(--border-default)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: '0.875rem', fontWeight: 500, color: 'var(--text-muted)' }}>
+                  {uploadProgress > 0 ? `Uploading: ${uploadProgress}%` : 'You have write access'}
+                </span>
+                <label style={{
+                  padding: '8px 16px', background: 'var(--bg-card)', border: '1px solid var(--border-default)', borderRadius: 6,
+                  fontSize: '0.8125rem', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6
+                }}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                  Upload File
+                  <input type="file" multiple style={{ display: 'none' }} onChange={handleUploadFile} disabled={downloading} />
+                </label>
+              </div>
+            )}
+
             {children.folders.length === 0 && children.files.length === 0 && (
               <div style={{ padding: 20, textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.875rem' }}>This folder is empty.</div>
             )}
@@ -156,6 +297,7 @@ export default function SharedLinkPage() {
                 padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 12,
                 borderBottom: '1px solid var(--border-default)', background: 'var(--bg-primary)'
               }}>
+                <div style={{ width: 18 }} /> {/* Empty space for alignment with checkboxes */}
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" style={{ color: '#60a5fa' }}><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
                 <div style={{ flex: 1, fontSize: '0.875rem', fontWeight: 500 }}>{f.name}</div>
               </div>
@@ -164,17 +306,44 @@ export default function SharedLinkPage() {
             {children.files.map(f => (
               <div key={f.id} style={{
                 padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 12,
-                borderBottom: '1px solid var(--border-default)', background: 'var(--bg-primary)'
-              }}>
+                borderBottom: '1px solid var(--border-default)', background: 'var(--bg-primary)',
+                cursor: 'pointer'
+              }} onClick={() => toggleSelectFile(f.id)}>
+                <input 
+                  type="checkbox" 
+                  checked={selectedFiles.includes(f.id)} 
+                  onChange={() => toggleSelectFile(f.id)}
+                  onClick={(e) => e.stopPropagation()}
+                  style={{ width: 16, height: 16, cursor: 'pointer', accentColor: '#3b82f6' }}
+                />
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: 'var(--text-muted)' }}><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: '0.875rem', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.file_name}</div>
                   <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{formatBytes(f.file_size)}</div>
                 </div>
-                <button onClick={() => handleDownload(f.id)} style={{
-                  background: 'transparent', border: '1px solid var(--border-default)', color: 'var(--text-primary)',
-                  padding: '4px 8px', borderRadius: 6, fontSize: '0.75rem', cursor: 'pointer'
-                }}>
+                
+                {(accessLevel === 'WRITE' || accessLevel === 'FULL' || accessLevel === 'OWNER') && (
+                  <div style={{ display: 'flex', gap: 8 }} onClick={(e) => e.stopPropagation()}>
+                    <button onClick={() => handleRename(f.id, f.file_name)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }} title="Rename">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                    </button>
+                    {(accessLevel === 'FULL' || accessLevel === 'OWNER') && (
+                      <button onClick={() => handleDelete(f.id, f.file_name)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--accent-red)' }} title="Delete">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                      </button>
+                    )}
+                  </div>
+                )}
+                
+                <button 
+                  onClick={(e) => { e.stopPropagation(); handleDownload(f.id); }} 
+                  disabled={downloading}
+                  style={{
+                    background: 'transparent', border: '1px solid var(--border-default)', color: 'var(--text-primary)',
+                    padding: '4px 8px', borderRadius: 6, fontSize: '0.75rem', cursor: 'pointer',
+                    opacity: downloading ? 0.5 : 1
+                  }}
+                >
                   Download
                 </button>
               </div>

@@ -121,7 +121,7 @@ function FolderNode({ node, depth, selected, onSelect, onDelete, onRename, isOwn
         </span>
         <span style={{ color: isSelected ? 'var(--accent-blue)' : '#94A3B8' }}><FolderIcon open={open && isSelected} /></span>
         <span style={{ flex: 1, fontSize: '0.8125rem', fontWeight: isSelected ? 600 : 400, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{node.name}</span>
-        {isOwner && isSelected && (
+        {isSelected && (
           <span style={{ display: 'flex', gap: 2 }} onClick={e => e.stopPropagation()}>
             <button onClick={() => onRename(node)} title="Rename" style={iconBtn}><EditIcon /></button>
             <button onClick={() => onDelete(node)} title="Delete" style={{ ...iconBtn, color: '#ef4444' }}><TrashIcon /></button>
@@ -1151,20 +1151,18 @@ export default function FileBrowserPage() {
                     <span style={{ fontWeight: 700 }}>{selectedFolder.name}</span>
                     <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>· {files.length} files</span>
                   </div>
-                  {isOwner && (
-                    <button
-                      id={`acl-btn-${selectedFolder.id}`}
-                      onClick={() => setAclItem({ data: selectedFolder, type: 'folder' })}
-                      style={{
-                        display: 'flex', alignItems: 'center', gap: 6,
-                        background: 'rgba(59,130,246,0.08)', border: '1px solid rgba(59,130,246,0.2)',
-                        color: 'var(--accent-blue)', borderRadius: 7, padding: '5px 10px',
-                        fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer',
-                      }}
-                    >
-                      <ShieldIcon /> Manage Access
-                    </button>
-                  )}
+                  <button
+                    id={`acl-btn-${selectedFolder.id}`}
+                    onClick={() => setAclItem({ data: selectedFolder, type: 'folder' })}
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: 6,
+                      background: 'rgba(59,130,246,0.08)', border: '1px solid rgba(59,130,246,0.2)',
+                      color: 'var(--accent-blue)', borderRadius: 7, padding: '5px 10px',
+                      fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer',
+                    }}
+                  >
+                    <ShieldIcon /> Manage Access
+                  </button>
                 </div>
               )}
 

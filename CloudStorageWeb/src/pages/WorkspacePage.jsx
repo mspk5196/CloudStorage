@@ -4,6 +4,9 @@ import { Sidebar } from './DashboardPage.jsx';
 import { workspacesApi } from '../api/workspaces.js';
 import { devicesApi } from '../api/devices.js';
 import { membersApi } from '../api/members.js';
+import { useAuth } from '../context/AuthContext.jsx';
+import { foldersApi } from '../api/folders.js';
+import { filesApi } from '../api/files.js';
 
 // ── Icons ──────────────────────────────────────────────────────────────────
 const FolderIcon = () => (
@@ -57,6 +60,11 @@ const HardDriveIcon = () => (
     <line x1="22" x2="2" y1="12" y2="12"/>
     <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>
     <line x1="6" x2="6.01" y1="16" y2="16"/><line x1="10" x2="10.01" y1="16" y2="16"/>
+  </svg>
+);
+const ActivityIcon = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
   </svg>
 );
 
@@ -123,9 +131,12 @@ function StorageBar({ used, total }) {
 }
 
 // ── Main Page ──────────────────────────────────────────────────────────────
+import { WorkspaceAuditPage } from './WorkspaceAuditPage.jsx';
+
 export default function WorkspacePage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
 
   const [workspace, setWorkspace] = useState(null);
   const [devices,   setDevices]   = useState([]);
@@ -178,15 +189,34 @@ export default function WorkspacePage() {
   // ── Member management ────────────────────────────────────────────────────
   const [showAddMember, setShowAddMember] = useState(false);
   const [addEmail,      setAddEmail]      = useState('');
+  const [addLimitGB,    setAddLimitGB]    = useState('');
   const [addingMember,  setAddingMember]  = useState(false);
   const [addError,      setAddError]      = useState('');
+
+  // Bulk Permissions Modal State
+  const [showPermissionsModal, setShowPermissionsModal] = useState(false);
+  const [selectedMember, setSelectedMember] = useState(null);
+  const [allFolders, setAllFolders] = useState([]);
+  const [allFiles, setAllFiles] = useState([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedItems, setSelectedItems] = useState(new Set()); // set of "type:id" strings
+  const [modalAccessLevel, setModalAccessLevel] = useState('READ');
+  const [modalSaving, setModalSaving] = useState(false);
+  const [modalError, setModalError] = useState('');
+
+  // Storage Limit Modal State
+  const [editingLimitMember, setEditingLimitMember] = useState(null);
+  const [limitInputGB, setLimitInputGB] = useState('');
+  const [savingLimit, setSavingLimit] = useState(false);
+  const [limitError, setLimitError] = useState('');
 
   const handleAddMember = async () => {
     if (!addEmail.trim()) return;
     setAddingMember(true); setAddError('');
     try {
-      await membersApi.add(id, addEmail.trim());
-      setAddEmail(''); setShowAddMember(false);
+      const limitBytes = addLimitGB ? parseFloat(addLimitGB) * 1073741824 : null;
+      await membersApi.add(id, addEmail.trim(), null, limitBytes);
+      setAddEmail(''); setAddLimitGB(''); setShowAddMember(false);
       const res = await workspacesApi.getMembers(id);
       setMembers(res.data?.data || []);
     } catch (e) {
@@ -201,6 +231,70 @@ export default function WorkspacePage() {
       setMembers(prev => prev.filter(m => m.auth_user_id !== authUserId));
     } catch (e) {
       alert(e.response?.data?.message || 'Failed to remove member');
+    }
+  };
+
+  const handleManagePermissions = async (member) => {
+    setSelectedMember(member);
+    setSearchQuery('');
+    setSelectedItems(new Set());
+    setModalAccessLevel('READ');
+    setModalError('');
+    setShowPermissionsModal(true);
+    
+    try {
+      const [fRes, filesRes] = await Promise.all([
+        foldersApi.getByWorkspace(id),
+        filesApi.getByWorkspace(id, { limit: 1000 })
+      ]);
+      setAllFolders(fRes.data?.data || []);
+      setAllFiles(filesRes.data?.data || []);
+    } catch (e) {
+      setModalError('Failed to load workspace files and folders.');
+    }
+  };
+
+  const handleSavePermissions = async () => {
+    if (selectedItems.size === 0) {
+      setModalError('Please select at least one file or folder.');
+      return;
+    }
+    setModalSaving(true);
+    setModalError('');
+    try {
+      const permissions = Array.from(selectedItems).map(itemKey => {
+        const [type, itemId] = itemKey.split(':');
+        return { id: parseInt(itemId), type, accessLevel: modalAccessLevel };
+      });
+      await membersApi.updatePermissionsBulk(id, selectedMember.auth_user_id, permissions);
+      setShowPermissionsModal(false);
+      alert('Permissions updated successfully.');
+    } catch (e) {
+      setModalError(e.response?.data?.message || 'Failed to save permissions.');
+    } finally {
+      setModalSaving(false);
+    }
+  };
+
+  const handleOpenStorageLimit = (member) => {
+    setEditingLimitMember(member);
+    setLimitInputGB(member.storage_limit_bytes ? (member.storage_limit_bytes / 1073741824).toFixed(2) : '');
+    setLimitError('');
+  };
+
+  const handleSaveStorageLimit = async () => {
+    setSavingLimit(true);
+    setLimitError('');
+    try {
+      const limitBytes = limitInputGB ? parseFloat(limitInputGB) * 1073741824 : null;
+      await membersApi.updateStorageLimit(id, editingLimitMember.auth_user_id, limitBytes);
+      setEditingLimitMember(null);
+      const res = await workspacesApi.getMembers(id);
+      setMembers(res.data?.data || []);
+    } catch (e) {
+      setLimitError(e.response?.data?.message || 'Failed to update storage limit.');
+    } finally {
+      setSavingLimit(false);
     }
   };
 
@@ -319,6 +413,7 @@ export default function WorkspacePage() {
               {[
                 { id: 'devices', label: 'Devices', icon: <ServerIcon /> },
                 { id: 'members', label: 'Members', icon: <UsersIcon /> },
+                { id: 'audit', label: 'Audit Logs', icon: <ActivityIcon /> },
               ].map(tab => (
                 <button
                   key={tab.id}
@@ -475,12 +570,23 @@ export default function WorkspacePage() {
                         onChange={e => setAddEmail(e.target.value)}
                         onKeyDown={e => e.key === 'Enter' && handleAddMember()}
                         autoFocus
-                        style={{ marginBottom: 10 }}
+                        style={{ marginBottom: 12 }}
+                      />
+                      <label style={{ fontSize: '0.8rem', fontWeight: 600, display: 'block', marginBottom: 4, color: 'var(--text-primary)' }}>Storage Limit (GB)</label>
+                      <input
+                        className="form-input"
+                        type="number"
+                        step="0.1"
+                        placeholder="e.g. 5 (Leave empty for unlimited)"
+                        value={addLimitGB}
+                        onChange={e => setAddLimitGB(e.target.value)}
+                        onKeyDown={e => e.key === 'Enter' && handleAddMember()}
+                        style={{ marginBottom: 16 }}
                       />
                       {addError && <div style={{ color: '#fca5a5', fontSize: '0.78rem', marginBottom: 10 }}>{addError}</div>}
                       <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
                         <button className="btn btn-outline" style={{ width: 'auto', padding: '8px 14px', fontSize: '0.8125rem' }}
-                          onClick={() => { setShowAddMember(false); setAddError(''); setAddEmail(''); }}>Cancel</button>
+                          onClick={() => { setShowAddMember(false); setAddError(''); setAddEmail(''); setAddLimitGB(''); }}>Cancel</button>
                         <button id="confirm-add-member" className="btn btn-primary" style={{ width: 'auto', padding: '8px 14px', fontSize: '0.8125rem' }}
                           onClick={handleAddMember} disabled={addingMember || !addEmail.trim()}>
                           {addingMember ? 'Adding…' : 'Add Member'}
@@ -529,16 +635,57 @@ export default function WorkspacePage() {
                         </div>
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>{m.name || m.email || `User ${m.auth_user_id?.slice(0, 8)}`}</div>
-                          <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontFamily: 'monospace' }}>{m.auth_user_id?.slice(0, 16)}…</div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
+                            <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontFamily: 'monospace' }}>{m.auth_user_id?.slice(0, 16)}…</span>
+                            <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>•</span>
+                            <span 
+                              style={{ 
+                                color: 'var(--text-muted)', 
+                                fontSize: '0.75rem',
+                                cursor: isOwner ? 'pointer' : 'default',
+                                textDecoration: isOwner ? 'underline dotted' : 'none'
+                              }}
+                              title={isOwner ? "Click to change storage limit" : ""}
+                              onClick={() => isOwner && handleOpenStorageLimit(m)}
+                            >
+                              Quota: {m.storage_limit_bytes ? `${(m.storage_limit_bytes / 1073741824).toFixed(1)} GB` : 'Unlimited'}
+                            </span>
+                          </div>
                         </div>
+                        <span style={{
+                          fontSize: '0.75rem', fontWeight: 600, padding: '3px 10px',
+                          borderRadius: 20,
+                          background: m.status === 'ACTIVE' ? 'rgba(16,185,129,0.1)' : 'rgba(100,116,139,0.1)',
+                          color: m.status === 'ACTIVE' ? 'var(--accent-green)' : 'var(--text-muted)',
+                          border: m.status === 'ACTIVE' ? '1px solid rgba(16,185,129,0.2)' : '1px solid rgba(100,116,139,0.2)',
+                          marginRight: 8
+                        }}>
+                          {m.status === 'ACTIVE' ? 'Active' : 'Inactive'}
+                        </span>
                         <span style={{
                           fontSize: '0.75rem', fontWeight: 600, padding: '3px 10px',
                           borderRadius: 20, background: 'rgba(139,92,246,0.1)',
                           color: 'var(--accent-purple)', border: '1px solid rgba(139,92,246,0.2)',
+                          marginRight: 8
                         }}>
                           {m.role_name || 'Member'}
                         </span>
                         {isOwner && (
+                          <button
+                            className="btn btn-outline"
+                            style={{ 
+                              width: 'auto', padding: '6px 12px', fontSize: '0.75rem',
+                              opacity: m.status === 'ACTIVE' ? 1 : 0.5,
+                              cursor: m.status === 'ACTIVE' ? 'pointer' : 'not-allowed',
+                              marginRight: 8
+                            }}
+                            disabled={m.status !== 'ACTIVE'}
+                            onClick={() => handleManagePermissions(m)}
+                          >
+                            Permissions
+                          </button>
+                        )}
+                        {isOwner && m.auth_user_id !== user?.userId && m.auth_user_id !== user?.id && m.auth_user_id !== user?.sub && (
                           <button
                             id={`remove-member-${m.auth_user_id}`}
                             title="Remove member"
@@ -560,9 +707,163 @@ export default function WorkspacePage() {
                 )}
               </>
             )}
+
+            {/* Audit tab */}
+            {activeTab === 'audit' && (
+              <WorkspaceAuditPage />
+            )}
           </>
         )}
       </main>
+
+      {/* Bulk Permissions Modal */}
+      {showPermissionsModal && selectedMember && (
+        <div style={{
+          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60,
+          fontFamily: 'Inter, system-ui, sans-serif'
+        }} onClick={() => setShowPermissionsModal(false)}>
+          <div onClick={e => e.stopPropagation()} style={{
+            background: 'var(--bg-card)', border: '1px solid var(--border-default)',
+            borderRadius: 14, padding: 28, width: 500, maxHeight: '85vh',
+            display: 'flex', flexDirection: 'column'
+          }}>
+            <h3 style={{ fontWeight: 700, marginBottom: 4 }}>Manage Permissions</h3>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.8rem', marginBottom: 16 }}>
+              Set file and folder permissions for <strong>{selectedMember.name || selectedMember.email}</strong>.
+            </p>
+
+            <div style={{ marginBottom: 12 }}>
+              <input
+                className="form-input"
+                type="text"
+                placeholder="Search files & folders..."
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                style={{ width: '100%' }}
+              />
+            </div>
+
+            <div style={{
+              flex: 1, overflowY: 'auto', border: '1px solid var(--border-default)',
+              borderRadius: 8, padding: 12, marginBottom: 16, background: 'var(--bg-primary)',
+              maxHeight: 250
+            }}>
+              {/* Folders Section */}
+              <div style={{ fontWeight: 600, fontSize: '0.78rem', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 8 }}>
+                Folders
+              </div>
+              {allFolders.filter(f => f.name.toLowerCase().includes(searchQuery.toLowerCase())).map(folder => {
+                const key = `folder:${folder.id}`;
+                return (
+                  <label key={key} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0', cursor: 'pointer', fontSize: '0.875rem' }}>
+                    <input
+                      type="checkbox"
+                      checked={selectedItems.has(key)}
+                      onChange={e => {
+                        const next = new Set(selectedItems);
+                        if (e.target.checked) next.add(key);
+                        else next.delete(key);
+                        setSelectedItems(next);
+                      }}
+                    />
+                    📁 {folder.name}
+                  </label>
+                );
+              })}
+
+              {/* Files Section */}
+              <div style={{ fontWeight: 600, fontSize: '0.78rem', color: 'var(--text-muted)', textTransform: 'uppercase', marginTop: 16, marginBottom: 8 }}>
+                Files
+              </div>
+              {allFiles.filter(f => f.name.toLowerCase().includes(searchQuery.toLowerCase())).map(file => {
+                const key = `file:${file.id}`;
+                return (
+                  <label key={key} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0', cursor: 'pointer', fontSize: '0.875rem' }}>
+                    <input
+                      type="checkbox"
+                      checked={selectedItems.has(key)}
+                      onChange={e => {
+                        const next = new Set(selectedItems);
+                        if (e.target.checked) next.add(key);
+                        else next.delete(key);
+                        setSelectedItems(next);
+                      }}
+                    />
+                    📄 {file.name}
+                  </label>
+                );
+              })}
+            </div>
+
+            <div style={{ marginBottom: 20 }}>
+              <label style={{ fontSize: '0.8rem', fontWeight: 600, display: 'block', marginBottom: 6 }}>Permission Level</label>
+              <select
+                className="form-input"
+                value={modalAccessLevel}
+                onChange={e => setModalAccessLevel(e.target.value)}
+                style={{ width: '100%', background: 'var(--bg-primary)', color: 'var(--text-primary)' }}
+              >
+                <option value="READ">Read</option>
+                <option value="WRITE">Write</option>
+                <option value="FULL">Full Access</option>
+              </select>
+            </div>
+
+            {modalError && <div style={{ color: '#ef4444', fontSize: '0.78rem', marginBottom: 12 }}>{modalError}</div>}
+
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button className="btn btn-outline" style={{ width: 'auto', padding: '8px 14px' }}
+                onClick={() => setShowPermissionsModal(false)}>Cancel</button>
+              <button className="btn btn-primary" style={{ width: 'auto', padding: '8px 14px' }}
+                onClick={handleSavePermissions} disabled={modalSaving}>
+                {modalSaving ? 'Saving...' : 'Apply Permissions'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Storage Limit Modal */}
+      {editingLimitMember && (
+        <div style={{
+          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60,
+          fontFamily: 'Inter, system-ui, sans-serif'
+        }} onClick={() => setEditingLimitMember(null)}>
+          <div onClick={e => e.stopPropagation()} style={{
+            background: 'var(--bg-card)', border: '1px solid var(--border-default)',
+            borderRadius: 14, padding: 28, width: 380
+          }}>
+            <h3 style={{ fontWeight: 700, marginBottom: 4 }}>Edit Storage Limit</h3>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.8rem', marginBottom: 16 }}>
+              Set storage limit for <strong>{editingLimitMember.name || editingLimitMember.email}</strong>.
+            </p>
+
+            <label style={{ fontSize: '0.8rem', fontWeight: 600, display: 'block', marginBottom: 6 }}>Storage Limit (GB)</label>
+            <input
+              className="form-input"
+              type="number"
+              step="0.1"
+              placeholder="e.g. 5 (Leave empty for unlimited)"
+              value={limitInputGB}
+              onChange={e => setLimitInputGB(e.target.value)}
+              style={{ marginBottom: 16 }}
+            />
+
+            {limitError && <div style={{ color: '#ef4444', fontSize: '0.78rem', marginBottom: 12 }}>{limitError}</div>}
+
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button className="btn btn-outline" style={{ width: 'auto', padding: '8px 14px' }}
+                onClick={() => setEditingLimitMember(null)}>Cancel</button>
+              <button className="btn btn-primary" style={{ width: 'auto', padding: '8px 14px' }}
+                onClick={handleSaveStorageLimit} disabled={savingLimit}>
+                {savingLimit ? 'Saving...' : 'Save Limit'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Inline keyframes for pulse dot */}
       <style>{`

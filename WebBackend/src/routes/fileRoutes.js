@@ -1,4 +1,5 @@
 import express from 'express';
+import pool from '../config/db.js';
 import { requireAuth } from '../middleware/requireAuth.js';
 import { requireDeviceToken } from '../middleware/requireDeviceToken.js';
 import { FileModel } from '../models/FileModel.js';
@@ -30,9 +31,17 @@ function getAuthUserId(req) {
       || u.user?.sub;
 }
 
+function getUserEmail(req) {
+  const u = req.user;
+  if (!u) return null;
+  return u.email || u.user?.email;
+}
+
 async function verifyWorkspaceAccess(workspaceId, authUserId) {
-  const ws = await WorkspaceModel.getById(workspaceId, authUserId);
-  if (!ws) throw new Error('Not authorized to access this workspace');
+  // We just verify the workspace exists here.
+  // Strict authorization is delegated to ACLModel.checkInheritedAccess below!
+  const ws = await WorkspaceModel.checkExists(workspaceId);
+  if (!ws) throw new Error('Workspace not found');
   return ws;
 }
 
@@ -83,9 +92,40 @@ router.post('/workspace/:workspaceId/upload', requireAuth, upload.array('files',
     }
 
     // Enforce ACL on target folder
+    const userEmail = getUserEmail(req);
     const targetFolderId = (folderId && folderId !== 'null' && folderId !== 'root') ? parseInt(folderId) : null;
-    const hasAccess = await ACLModel.checkInheritedAccess(targetFolderId, req.params.workspaceId, authUserId, 'WRITE');
+    const hasAccess = await ACLModel.checkInheritedAccess(targetFolderId, req.params.workspaceId, authUserId, userEmail, 'WRITE');
     if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: WRITE access required' });
+
+    // Enforce Storage Quota Checks
+    const totalUploadSize = req.files.reduce((sum, f) => sum + f.size, 0);
+    const { rows: [member] } = await pool.query(
+      "SELECT storage_limit_bytes FROM workspace_members WHERE workspace_id = $1 AND auth_user_id = $2",
+      [req.params.workspaceId, authUserId]
+    );
+    let limit = member?.storage_limit_bytes;
+
+    if (limit === undefined || limit === null) {
+      const { rows: [acl] } = await pool.query(
+        "SELECT storage_limit_bytes FROM folder_acl WHERE workspace_id = $1 AND auth_user_id = $2",
+        [req.params.workspaceId, authUserId]
+      );
+      limit = acl?.storage_limit_bytes;
+    }
+
+    if (limit !== null && limit !== undefined) {
+      const { rows: [consumption] } = await pool.query(
+        "SELECT COALESCE(SUM(file_size), 0) as consumed FROM files WHERE workspace_id = $1 AND created_by_auth_user_id = $2 AND status = 'ACTIVE'",
+        [req.params.workspaceId, authUserId]
+      );
+      const consumed = parseInt(consumption.consumed || 0);
+      if (consumed + totalUploadSize > limit) {
+        return res.status(400).json({
+          success: false,
+          message: `Upload exceeds storage quota. Limit: ${limit} bytes, Consumed: ${consumed} bytes, New Upload: ${totalUploadSize} bytes.`
+        });
+      }
+    }
 
     if (!deviceId) {
       if (folderId && folderId !== 'null') {
@@ -163,7 +203,8 @@ router.get('/workspace/:workspaceId/:fileId/download', requireAuth, async (req, 
     if (!file) return res.status(404).json({ success: false, message: 'File not found' });
 
     // Enforce ACL
-    const hasAccess = await ACLModel.checkInheritedAccess(file.folder_id || null, req.params.workspaceId, authUserId, 'READ');
+    const userEmail = getUserEmail(req);
+    const hasAccess = await ACLModel.checkInheritedAccess(file.folder_id || null, req.params.workspaceId, authUserId, userEmail, 'READ');
     if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: READ access required' });
 
     const tempPath = path.join(os.tmpdir(), `cloudstorage_dl_${Date.now()}_${file.id}`);
@@ -212,8 +253,9 @@ router.delete('/workspace/:workspaceId/:fileId', requireAuth, async (req, res) =
     if (!file) return res.status(404).json({ success: false, message: 'File not found' });
 
     // Enforce ACL
-    const hasAccess = await ACLModel.checkInheritedAccess(file.folder_id || null, req.params.workspaceId, authUserId, 'WRITE');
-    if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: WRITE access required' });
+    const userEmail = getUserEmail(req);
+    const hasAccess = await ACLModel.checkInheritedAccess(file.folder_id || null, req.params.workspaceId, authUserId, userEmail, 'FULL');
+    if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: FULL access required' });
 
     // Mark as deleted in DB
     await FileModel.deleteById(file.id, req.params.workspaceId);
@@ -246,6 +288,11 @@ router.patch('/workspace/:workspaceId/:fileId', requireAuth, async (req, res) =>
     const file = await FileModel.getById(req.params.fileId, req.params.workspaceId);
     if (!file) return res.status(404).json({ success: false, message: 'File not found' });
 
+    // Enforce ACL
+    const userEmail = getUserEmail(req);
+    const hasAccess = await ACLModel.checkInheritedAccess(file.folder_id || null, req.params.workspaceId, authUserId, userEmail, 'WRITE');
+    if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: WRITE access required' });
+
     // Queue task to physically rename
     await TaskModel.create({
       deviceId: file.device_id,
@@ -273,9 +320,48 @@ router.patch('/workspace/:workspaceId/:fileId', requireAuth, async (req, res) =>
 router.get('/shared', requireAuth, async (req, res) => {
   try {
     const authUserId = getAuthUserId(req);
-    // Find files where authUserId has access in file_acl
-    const files = await FileModel.getSharedFiles(authUserId);
-    return res.json({ success: true, data: files });
+    const email = req.user?.email || req.user?.user?.email || '';
+
+    // Inbound Files
+    const { rows: inboundFiles } = await pool.query(`
+      SELECT f.*, w.name as workspace_name, fa.access_level, 'file' as item_type
+      FROM files f
+      JOIN file_acl fa ON fa.file_id = f.id
+      JOIN workspaces w ON w.id = f.workspace_id
+      WHERE (fa.auth_user_id = $1 OR fa.email = $2) AND f.status = 'ACTIVE'
+    `, [authUserId, email]);
+
+    // Inbound Folders
+    const { rows: inboundFolders } = await pool.query(`
+      SELECT f.*, w.name as workspace_name, fa.access_level, 'folder' as item_type
+      FROM folders f
+      JOIN folder_acl fa ON fa.folder_id = f.id
+      JOIN workspaces w ON w.id = f.workspace_id
+      WHERE (fa.auth_user_id = $1 OR fa.email = $2)
+    `, [authUserId, email]);
+
+    // Outbound Files
+    const { rows: outboundFiles } = await pool.query(`
+      SELECT DISTINCT f.id, f.*, w.name as workspace_name, 'file' as item_type
+      FROM files f
+      JOIN file_acl fa ON fa.file_id = f.id
+      JOIN workspaces w ON w.id = f.workspace_id
+      WHERE w.owner_auth_user_id = $1 AND f.status = 'ACTIVE'
+    `, [authUserId]);
+
+    // Outbound Folders
+    const { rows: outboundFolders } = await pool.query(`
+      SELECT DISTINCT f.id, f.*, w.name as workspace_name, 'folder' as item_type
+      FROM folders f
+      JOIN folder_acl fa ON fa.folder_id = f.id
+      JOIN workspaces w ON w.id = f.workspace_id
+      WHERE w.owner_auth_user_id = $1
+    `, [authUserId]);
+
+    const inbound = [...inboundFiles, ...inboundFolders].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    const outbound = [...outboundFiles, ...outboundFolders].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+
+    return res.json({ success: true, data: { inbound, outbound } });
   } catch (err) {
     console.error('Get shared files error:', err);
     return res.status(500).json({ success: false, message: 'Failed to fetch shared files' });

@@ -85,8 +85,9 @@ export const FolderModel = {
   /** Get folder by link share ID (public — only when link_enabled=true) */
   async getByLinkShareId(linkShareId) {
     const { rows: [folder] } = await pool.query(`
-      SELECT f.*, d.device_name
+      SELECT f.*, d.device_name, w.owner_auth_user_id
       FROM folders f
+      JOIN workspaces w ON w.id = f.workspace_id
       LEFT JOIN devices d ON d.id = f.device_id
       WHERE f.link_share_id = $1 AND f.link_enabled = true
     `, [linkShareId]);
@@ -96,8 +97,9 @@ export const FolderModel = {
   /** Get folder by link share ID regardless of link_enabled (for restricted link access) */
   async getByLinkShareIdAny(linkShareId) {
     const { rows: [folder] } = await pool.query(`
-      SELECT f.*, d.device_name
+      SELECT f.*, d.device_name, w.owner_auth_user_id
       FROM folders f
+      JOIN workspaces w ON w.id = f.workspace_id
       LEFT JOIN devices d ON d.id = f.device_id
       WHERE f.link_share_id = $1
     `, [linkShareId]);

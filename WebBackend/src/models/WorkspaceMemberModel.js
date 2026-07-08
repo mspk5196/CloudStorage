@@ -9,7 +9,7 @@ export const WorkspaceMemberModel = {
    * @param {string} addedBy     — the admin's auth_user_id
    * @param {number|null} roleId — explicit role; if null, uses default Member role
    */
-  async addMember(workspaceId, authUserId, addedBy, roleId = null, name = null, email = null) {
+  async addMember(workspaceId, authUserId, addedBy, roleId = null, name = null, email = null, status = 'INACTIVE', inviteToken = null, inviteTokenExpiresAt = null, storageLimitBytes = null) {
     const conn = await pool.connect();
     try {
       await conn.query('BEGIN');
@@ -42,12 +42,18 @@ export const WorkspaceMemberModel = {
         }
       }
 
-      // Insert the member (ignore duplicate — idempotent)
+      // Insert the member
       await conn.query(`
-        INSERT INTO workspace_members (workspace_id, auth_user_id, role_id, name, email)
-        VALUES ($1, $2, $3, $4, $5)
-        ON CONFLICT (workspace_id, auth_user_id) DO UPDATE SET name = $4, email = $5
-      `, [workspaceId, authUserId, targetRoleId, name, email]);
+        INSERT INTO workspace_members (workspace_id, auth_user_id, role_id, name, email, status, invite_token, invite_token_expires_at, storage_limit_bytes)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        ON CONFLICT (workspace_id, auth_user_id) DO UPDATE SET 
+          name = EXCLUDED.name, 
+          email = EXCLUDED.email,
+          status = EXCLUDED.status,
+          invite_token = EXCLUDED.invite_token,
+          invite_token_expires_at = EXCLUDED.invite_token_expires_at,
+          storage_limit_bytes = EXCLUDED.storage_limit_bytes
+      `, [workspaceId, authUserId, targetRoleId, name, email, status, inviteToken, inviteTokenExpiresAt, storageLimitBytes]);
 
       await conn.query('COMMIT');
 

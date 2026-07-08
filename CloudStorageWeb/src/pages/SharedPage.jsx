@@ -38,7 +38,8 @@ const iconBtn = {
 };
 
 export default function SharedPage() {
-  const [files, setFiles] = useState([]);
+  const [data, setData] = useState({ inbound: [], outbound: [] });
+  const [activeTab, setActiveTab] = useState('inbound');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [downloading, setDownloading] = useState(null);
@@ -46,8 +47,8 @@ export default function SharedPage() {
   useEffect(() => {
     setLoading(true);
     api.get('/files/shared')
-      .then(res => setFiles(res.data?.data || []))
-      .catch(err => setError(err.response?.data?.message || 'Failed to load shared files.'))
+      .then(res => setData(res.data?.data || { inbound: [], outbound: [] }))
+      .catch(err => setError(err.response?.data?.message || 'Failed to load shared items.'))
       .finally(() => setLoading(false));
   }, []);
 
@@ -93,6 +94,8 @@ export default function SharedPage() {
     }
   }
 
+  const items = activeTab === 'inbound' ? data.inbound : data.outbound;
+
   return (
     <div style={{ display: 'flex', minHeight: '100vh', background: 'var(--bg-primary)' }}>
       <Sidebar active="/shared" />
@@ -100,11 +103,35 @@ export default function SharedPage() {
       <main style={{ flex: 1, padding: '40px 48px', overflowY: 'auto', animation: 'fadeInUp 0.4s ease both' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 28 }}>
           <div>
-            <h1 style={{ fontSize: '1.625rem', fontWeight: 800, letterSpacing: '-0.03em', marginBottom: 2 }}>Shared with me</h1>
+            <h1 style={{ fontSize: '1.625rem', fontWeight: 800, letterSpacing: '-0.03em', marginBottom: 2 }}>Shared Items</h1>
             <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem' }}>
-              Files that others have granted you access to
+              Manage files and folders shared with you, or shared by you.
             </p>
           </div>
+        </div>
+        
+        {/* Tabs */}
+        <div style={{ display: 'flex', gap: 24, borderBottom: '1px solid var(--border-default)', marginBottom: 24 }}>
+          <button 
+            onClick={() => setActiveTab('inbound')}
+            style={{ 
+              background: 'none', border: 'none', padding: '0 0 12px 0', cursor: 'pointer', fontSize: '0.9375rem', fontWeight: 600,
+              color: activeTab === 'inbound' ? 'var(--text-primary)' : 'var(--text-muted)',
+              borderBottom: activeTab === 'inbound' ? '2px solid var(--text-primary)' : '2px solid transparent'
+            }}
+          >
+            Shared with me
+          </button>
+          <button 
+            onClick={() => setActiveTab('outbound')}
+            style={{ 
+              background: 'none', border: 'none', padding: '0 0 12px 0', cursor: 'pointer', fontSize: '0.9375rem', fontWeight: 600,
+              color: activeTab === 'outbound' ? 'var(--text-primary)' : 'var(--text-muted)',
+              borderBottom: activeTab === 'outbound' ? '2px solid var(--text-primary)' : '2px solid transparent'
+            }}
+          >
+            Shared by me
+          </button>
         </div>
 
         {error && <div className="alert alert-error" style={{ marginBottom: 16 }}>{error}</div>}
@@ -114,13 +141,13 @@ export default function SharedPage() {
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)', borderRadius: 14, overflow: 'hidden' }}>
-              {files.length === 0 ? (
+              {items.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '64px 20px', color: 'var(--text-muted)' }}>
                   <div style={{ marginBottom: 16 }}>
                     <ShieldIcon />
                   </div>
-                  <div>No shared files.</div>
-                  <div style={{ fontSize: '0.8rem', marginTop: 8 }}>When someone shares a file with you, it will appear here.</div>
+                  <div>No shared items found.</div>
+                  <div style={{ fontSize: '0.8rem', marginTop: 8 }}>{activeTab === 'inbound' ? 'When someone shares an item with you, it will appear here.' : 'When you share an item, it will appear here.'}</div>
                 </div>
               ) : (
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem' }}>
@@ -129,44 +156,60 @@ export default function SharedPage() {
                       <th style={{ textAlign: 'left', padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600, width: '40%' }}>Name</th>
                       <th style={{ textAlign: 'left', padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600 }}>Workspace</th>
                       <th style={{ textAlign: 'left', padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600 }}>Access</th>
-                      <th style={{ textAlign: 'left', padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600 }}>Size</th>
+                      {activeTab === 'inbound' && <th style={{ textAlign: 'left', padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600 }}>Size</th>}
                       <th style={{ textAlign: 'right', padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600 }}>Actions</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {files.map(f => (
-                      <tr key={f.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                    {items.map(f => (
+                      <tr key={f.item_type + '_' + f.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
                         <td style={{ padding: '11px 16px' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <span style={{ color: '#60a5fa' }}><FileIcon /></span>
-                            <span style={{ fontWeight: 500, fontSize: '0.8125rem' }}>{f.file_name}</span>
+                            {f.item_type === 'folder' ? (
+                              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" style={{ color: '#60a5fa' }}><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
+                            ) : (
+                              <span style={{ color: '#60a5fa' }}><FileIcon /></span>
+                            )}
+                            <span style={{ fontWeight: 500, fontSize: '0.8125rem' }}>{f.item_type === 'folder' ? f.name : f.file_name}</span>
                           </div>
                         </td>
                         <td style={{ padding: '11px 16px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>{f.workspace_name}</td>
                         <td style={{ padding: '11px 16px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                           <span style={{ background: 'var(--bg-surface)', padding: '2px 6px', borderRadius: 4, fontSize: '0.7rem', fontWeight: 600 }}>
-                            {f.access_level}
+                            {f.access_level || 'MIXED'}
                           </span>
                         </td>
-                        <td style={{ padding: '11px 16px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>{formatBytes(f.file_size)}</td>
+                        {activeTab === 'inbound' && <td style={{ padding: '11px 16px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>{f.item_type === 'file' ? formatBytes(f.file_size) : '--'}</td>}
                         <td style={{ padding: '11px 16px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                            <button 
-                              onClick={() => handleViewFile(f)} 
-                              style={{ ...iconBtn, color: downloading === f.id ? 'var(--text-muted)' : 'var(--text-accent)' }}
-                              disabled={downloading === f.id}
-                              title="View"
-                            >
-                              {downloading === f.id ? <span className="btn-spinner" style={{ width: 14, height: 14, borderWidth: 1 }} /> : <EyeIcon />}
-                            </button>
-                            <button 
-                              onClick={() => handleDownloadFile(f)} 
-                              style={{ ...iconBtn, color: downloading === f.id ? 'var(--text-muted)' : 'var(--accent-blue)' }}
-                              disabled={downloading === f.id}
-                              title="Download"
-                            >
-                              <DownloadIcon />
-                            </button>
+                            {f.item_type === 'folder' ? (
+                              <button 
+                                onClick={() => window.open(`/shared/folder/${f.link_share_id}`, '_blank')}
+                                style={{ ...iconBtn, color: 'var(--text-accent)' }}
+                                title="Open Folder"
+                              >
+                                <EyeIcon />
+                              </button>
+                            ) : (
+                              <>
+                                <button 
+                                  onClick={() => handleViewFile(f)} 
+                                  style={{ ...iconBtn, color: downloading === f.id ? 'var(--text-muted)' : 'var(--text-accent)' }}
+                                  disabled={downloading === f.id}
+                                  title="View"
+                                >
+                                  {downloading === f.id ? <span className="btn-spinner" style={{ width: 14, height: 14, borderWidth: 1 }} /> : <EyeIcon />}
+                                </button>
+                                <button 
+                                  onClick={() => handleDownloadFile(f)} 
+                                  style={{ ...iconBtn, color: downloading === f.id ? 'var(--text-muted)' : 'var(--accent-blue)' }}
+                                  disabled={downloading === f.id}
+                                  title="Download"
+                                >
+                                  <DownloadIcon />
+                                </button>
+                              </>
+                            )}
                           </div>
                         </td>
                       </tr>

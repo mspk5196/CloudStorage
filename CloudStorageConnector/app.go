@@ -271,6 +271,12 @@ func (a *App) GetWorkspaces() map[string]interface{} {
 
 // SetStoragePath validates and saves the storage path, then returns disk info.
 func (a *App) SetStoragePath(path string) map[string]interface{} {
+	cleanPath := filepath.Clean(path)
+	vol := filepath.VolumeName(cleanPath)
+	if cleanPath != vol && cleanPath != vol+string(filepath.Separator) {
+		return map[string]interface{}{"success": false, "error": "Only whole disk partitions (e.g., C:\\, D:\\) can be selected. Selecting sub-folders inside a partition is blocked."}
+	}
+
 	if err := os.MkdirAll(path, 0755); err != nil {
 		return map[string]interface{}{"success": false, "error": fmt.Sprintf("Cannot create directory: %v", err)}
 	}

@@ -16,9 +16,16 @@ function getAuthUserId(req) {
       || u.user?.id || u.user?.userId || u.user?.sub;
 }
 
+function getUserEmail(req) {
+  const u = req.user;
+  if (!u) return null;
+  return u.email || u.user?.email;
+}
+
 async function verifyWorkspaceAccess(workspaceId, authUserId) {
-  const ws = await WorkspaceModel.getById(workspaceId, authUserId);
-  if (!ws) throw Object.assign(new Error('Workspace not found or access denied'), { status: 403 });
+  // Strict authorization is delegated to ACLModel.checkInheritedAccess
+  const ws = await WorkspaceModel.checkExists(workspaceId);
+  if (!ws) throw Object.assign(new Error('Workspace not found'), { status: 404 });
   return ws;
 }
 
@@ -29,7 +36,9 @@ async function verifyWorkspaceAccess(workspaceId, authUserId) {
 router.get('/', async (req, res) => {
   try {
     const authUserId = getAuthUserId(req);
-    await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
+    // Strict membership check for listing all folders
+    const ws = await WorkspaceModel.getById(req.params.workspaceId, authUserId);
+    if (!ws) return res.status(403).json({ success: false, message: 'Workspace not found or access denied' });
     const folders = await FolderModel.getByWorkspace(req.params.workspaceId);
     return res.json({ success: true, data: folders });
   } catch (err) {
@@ -50,12 +59,13 @@ router.post('/', async (req, res) => {
     if (!name?.trim()) return res.status(400).json({ success: false, message: 'Folder name is required' });
 
     // Enforce ACL on parent folder (or workspace root if null)
+    const userEmail = getUserEmail(req);
     if (parentFolderId) {
-      const hasAccess = await ACLModel.checkInheritedAccess(parentFolderId, req.params.workspaceId, authUserId, 'WRITE');
+      const hasAccess = await ACLModel.checkInheritedAccess(parentFolderId, req.params.workspaceId, authUserId, userEmail, 'WRITE');
       if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: WRITE access required' });
     } else {
       // At root level, fallback to workspace level check
-      const hasAccess = await ACLModel.checkInheritedAccess(null, req.params.workspaceId, authUserId, 'WRITE');
+      const hasAccess = await ACLModel.checkInheritedAccess(null, req.params.workspaceId, authUserId, userEmail, 'WRITE');
       if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: WRITE access required at root' });
     }
 
@@ -105,7 +115,8 @@ router.patch('/:folderId', async (req, res) => {
     await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
     
     // Enforce ACL
-    const hasAccess = await ACLModel.checkInheritedAccess(req.params.folderId, req.params.workspaceId, authUserId, 'WRITE');
+    const userEmail = getUserEmail(req);
+    const hasAccess = await ACLModel.checkInheritedAccess(req.params.folderId, req.params.workspaceId, authUserId, userEmail, 'WRITE');
     if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: WRITE access required' });
 
     const { name } = req.body;
@@ -128,8 +139,9 @@ router.delete('/:folderId', async (req, res) => {
     await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
 
     // Enforce ACL
-    const hasAccess = await ACLModel.checkInheritedAccess(req.params.folderId, req.params.workspaceId, authUserId, 'WRITE');
-    if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: WRITE access required' });
+    const userEmail = getUserEmail(req);
+    const hasAccess = await ACLModel.checkInheritedAccess(req.params.folderId, req.params.workspaceId, authUserId, userEmail, 'FULL');
+    if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: FULL access required' });
 
     const folder = await FolderModel.getById(req.params.folderId, req.params.workspaceId);
     if (!folder) return res.status(404).json({ success: false, message: 'Folder not found' });

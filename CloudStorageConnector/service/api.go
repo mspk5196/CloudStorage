@@ -2,6 +2,10 @@ package service
 
 import (
 	"bytes"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -481,14 +485,30 @@ func (c *APIClient) DownloadTaskFile(deviceToken string, taskID int, tempPath st
 	}
 	defer outFile.Close()
 
+	// Read the first 16 bytes as IV
+	iv := make([]byte, aes.BlockSize)
+	if _, err := io.ReadFull(resp.Body, iv); err != nil {
+		return err
+	}
+	// Create CTR stream reader
+	stream, err := getEncryptionStream(iv)
+	if err != nil {
+		return err
+	}
+	decReader := &cipher.StreamReader{S: stream, R: resp.Body}
+
 	totalBytes := resp.ContentLength
+	if totalBytes > int64(aes.BlockSize) {
+		totalBytes -= int64(aes.BlockSize)
+	}
+
 	if totalBytes <= 0 {
-		_, err = io.Copy(outFile, resp.Body)
+		_, err = io.Copy(outFile, decReader)
 		return err
 	}
 
 	reader := &ProgressReader{
-		Reader: resp.Body,
+		Reader: decReader,
 		Total:  totalBytes,
 		OnProgress: func(transferred int64) {
 			pct := int((float64(transferred) / float64(totalBytes)) * 100)
@@ -523,9 +543,23 @@ func (c *APIClient) UploadTaskFile(deviceToken string, taskID int, localPath str
 		return err
 	}
 
+	// Generate random IV
+	iv := make([]byte, aes.BlockSize)
+	if _, err := rand.Read(iv); err != nil {
+		return err
+	}
+	// Write IV to the output part first
+	if _, err := part.Write(iv); err != nil {
+		return err
+	}
+	// Create CTR stream writer
+	stream, err := getEncryptionStream(iv)
+	if err != nil {
+		return err
+	}
+	encWriter := &cipher.StreamWriter{S: stream, W: part}
+
 	// We wrap the file reader to track progress during the io.Copy into the buffer
-	// Wait, body buffer holds everything in memory! Uploads will buffer entirely in memory.
-	// We will track it anyway.
 	reader := &ProgressReader{
 		Reader: file,
 		Total:  totalBytes,
@@ -535,7 +569,7 @@ func (c *APIClient) UploadTaskFile(deviceToken string, taskID int, localPath str
 		},
 	}
 
-	if _, err := io.Copy(part, reader); err != nil {
+	if _, err := io.Copy(encWriter, reader); err != nil {
 		return err
 	}
 	writer.Close()
@@ -668,4 +702,13 @@ func (c *APIClient) post(path string, payload interface{}, withUserAuth bool) ([
 		return nil, fmt.Errorf("API error (HTTP %d): %s", resp.StatusCode, string(body))
 	}
 	return body, nil
+}
+
+func getEncryptionStream(iv []byte) (cipher.Stream, error) {
+	key := sha256.Sum256([]byte("MSPK_CLOUD_AT_REST_ENC_KEY_2026"))
+	block, err := aes.NewCipher(key[:])
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewCTR(block, iv), nil
 }

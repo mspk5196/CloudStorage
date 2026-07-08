@@ -134,6 +134,12 @@ router.get('/:id/members', async (req, res) => {
   }
 });
 
+function getUserEmail(req) {
+  const u = req.user;
+  if (!u) return null;
+  return u.email || u.user?.email;
+}
+
 /**
  * POST /api/workspaces/:id/invite
  * Generate an invitation and send an email
@@ -149,6 +155,38 @@ router.post('/:id/invite', requireAuth, async (req, res) => {
 
     const { email, roleId } = req.body;
     if (!email || !roleId) return res.status(400).json({ success: false, message: 'email and roleId required' });
+
+    const currentUserEmail = getUserEmail(req);
+    if (currentUserEmail && email.trim().toLowerCase() === currentUserEmail.toLowerCase()) {
+      return res.status(400).json({ success: false, message: 'You cannot invite yourself' });
+    }
+
+    const { rows: [existingInvite] } = await pool.query(`
+      SELECT id FROM workspace_invitations 
+      WHERE workspace_id = $1 AND lower(email) = lower($2) AND status = 'PENDING'
+    `, [req.params.id, email.trim()]);
+    if (existingInvite) {
+      return res.status(400).json({ success: false, message: 'An invitation is already pending for this email' });
+    }
+
+    // Try to see if they are already a member via auth_user_id (if we can resolve it)
+    try {
+      const MSPK_BASE_URL = 'https://cpanel-backend.mspkapps.in/api/v1';
+      const apiKey = process.env.MSPK_AUTH_API_KEY;
+      const apiSecret = process.env.MSPK_AUTH_API_SECRET;
+      const url = `${MSPK_BASE_URL}/${encodeURIComponent(apiKey)}/users/lookup?email=${encodeURIComponent(email.trim())}`;
+      const r = await fetch(url, { headers: { 'X-API-Key': apiKey, 'X-API-Secret': apiSecret } });
+      const data = await r.json();
+      const targetUserId = data?.data?.id || data?.data?.userId;
+      if (targetUserId) {
+        const { rows: [existingMember] } = await pool.query(`
+          SELECT id FROM workspace_members WHERE workspace_id = $1 AND auth_user_id = $2
+        `, [req.params.id, targetUserId]);
+        if (existingMember) {
+          return res.status(400).json({ success: false, message: 'This user is already a member of the workspace' });
+        }
+      }
+    } catch (e) {}
 
     const token = uuidv4();
     const expiresAt = new Date();
@@ -217,6 +255,39 @@ router.post('/invite/accept', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('Accept invite error:', err);
     return res.status(500).json({ success: false, message: 'Failed to accept invite' });
+  }
+});
+
+/**
+ * POST /api/workspaces/verify-invite
+ * Verifies the member's invite token and sets status to ACTIVE
+ */
+router.post('/verify-invite', requireAuth, async (req, res) => {
+  try {
+    const authUserId = getAuthUserId(req);
+    const { token } = req.body;
+    if (!token) return res.status(400).json({ success: false, message: 'Token required' });
+
+    const { rows: [member] } = await pool.query(`
+      SELECT * FROM workspace_members
+      WHERE invite_token = $1 AND status = 'INACTIVE' AND invite_token_expires_at > CURRENT_TIMESTAMP
+    `, [token]);
+
+    if (!member) {
+      return res.status(400).json({ success: false, message: 'Invalid, expired or already accepted invitation' });
+    }
+
+    // Update status to ACTIVE
+    await pool.query(`
+      UPDATE workspace_members
+      SET status = 'ACTIVE', invite_token = NULL, invite_token_expires_at = NULL, joined_at = CURRENT_TIMESTAMP
+      WHERE id = $1
+    `, [member.id]);
+
+    return res.json({ success: true, message: 'Workspace membership activated successfully', workspaceId: member.workspace_id });
+  } catch (err) {
+    console.error('Verify invite error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to verify invite' });
   }
 });
 

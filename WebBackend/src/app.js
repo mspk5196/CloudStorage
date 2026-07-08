@@ -12,6 +12,8 @@ import folderRoutes    from './routes/folderRoutes.js';
 import aclRoutes       from './routes/aclRoutes.js';
 import taskRoutes      from './routes/taskRoutes.js';
 import sharedRoutes    from './routes/sharedRoutes.js';
+import auditRoutes     from './routes/auditRoutes.js';
+import { auditMiddleware } from './middleware/auditMiddleware.js';
 
 const app = express();
 
@@ -21,6 +23,7 @@ const app = express();
 app.use(cors({
   origin: ['http://localhost:5173', 'http://localhost:5174', 'http://localhost:5175', 'http://127.0.0.1:5173'],
   credentials: true,
+  exposedHeaders: ['Content-Disposition']
 }));
 app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({ extended: true }));
@@ -34,6 +37,9 @@ app.use((req, res, next) => {
   next();
 });
 
+// Use audit middleware globally (it internally filters for POST/PUT/PATCH/DELETE)
+app.use(auditMiddleware);
+
 // ---------------------------------------------------------------------------
 // Routes
 // ---------------------------------------------------------------------------
@@ -43,6 +49,7 @@ app.use('/api/workspaces', workspaceRoutes);
 app.use('/api/workspaces/:workspaceId/members', memberRoutes);
 app.use('/api/workspaces/:workspaceId/folders',  folderRoutes);
 app.use('/api/workspaces/:workspaceId/acl',      aclRoutes);
+app.use('/api/workspaces/:workspaceId/audit-logs', auditRoutes);
 app.use('/api/devices', deviceRoutes);
 app.use('/api/devices/tasks', taskRoutes);
 app.use('/api/files', fileRoutes);
