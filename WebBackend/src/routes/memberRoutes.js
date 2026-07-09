@@ -248,6 +248,90 @@ router.patch('/:authUserId/storage-limit', async (req, res) => {
 });
 
 /**
+ * GET /api/workspaces/:workspaceId/members/:authUserId/permissions
+ * Get all file and folder permissions (ACLs) for a workspace member.
+ */
+router.get('/:authUserId/permissions', async (req, res) => {
+  try {
+    const ctx = await assertOwner(req, res);
+    if (!ctx) return;
+
+    const { rows: [member] } = await pool.query(
+      "SELECT * FROM workspace_members WHERE workspace_id = $1 AND auth_user_id = $2",
+      [req.params.workspaceId, req.params.authUserId]
+    );
+    if (!member) {
+      return res.status(404).json({ success: false, message: 'Member not found in workspace' });
+    }
+
+    const { rows: fileAcls } = await pool.query(
+      `SELECT fa.file_id, fa.access_level, f.file_name as name 
+       FROM file_acl fa
+       JOIN files f ON fa.file_id = f.id
+       WHERE fa.workspace_id = $1 AND fa.auth_user_id = $2`,
+      [req.params.workspaceId, member.auth_user_id]
+    );
+
+    const { rows: folderAcls } = await pool.query(
+      `SELECT fa.folder_id, fa.access_level, f.name 
+       FROM folder_acl fa
+       JOIN folders f ON fa.folder_id = f.id
+       WHERE fa.workspace_id = $1 AND fa.auth_user_id = $2`,
+      [req.params.workspaceId, member.auth_user_id]
+    );
+
+    const permissions = [
+      ...fileAcls.map(fa => ({ id: fa.file_id, type: 'file', accessLevel: fa.access_level, name: fa.name })),
+      ...folderAcls.map(fa => ({ id: fa.folder_id, type: 'folder', accessLevel: fa.access_level, name: fa.name }))
+    ];
+
+    return res.json({ success: true, permissions });
+  } catch (err) {
+    console.error('[Members] Get permissions error:', err);
+    return res.status(500).json({ success: false, message: err.message || 'Failed to get permissions' });
+  }
+});
+
+/**
+ * DELETE /api/workspaces/:workspaceId/members/:authUserId/permissions/:type/:itemId
+ * Revoke a specific file or folder permission for a workspace member.
+ */
+router.delete('/:authUserId/permissions/:type/:itemId', async (req, res) => {
+  try {
+    const ctx = await assertOwner(req, res);
+    if (!ctx) return;
+
+    const { type, itemId } = req.params;
+    const { rows: [member] } = await pool.query(
+      "SELECT * FROM workspace_members WHERE workspace_id = $1 AND auth_user_id = $2",
+      [req.params.workspaceId, req.params.authUserId]
+    );
+    if (!member) {
+      return res.status(404).json({ success: false, message: 'Member not found in workspace' });
+    }
+
+    if (type === 'file') {
+      await pool.query(
+        "DELETE FROM file_acl WHERE workspace_id = $1 AND auth_user_id = $2 AND file_id = $3",
+        [req.params.workspaceId, member.auth_user_id, itemId]
+      );
+    } else if (type === 'folder') {
+      await pool.query(
+        "DELETE FROM folder_acl WHERE workspace_id = $1 AND auth_user_id = $2 AND folder_id = $3",
+        [req.params.workspaceId, member.auth_user_id, itemId]
+      );
+    } else {
+      return res.status(400).json({ success: false, message: 'Invalid permission type' });
+    }
+
+    return res.json({ success: true, message: 'Permission revoked successfully' });
+  } catch (err) {
+    console.error('[Members] Revoke permission error:', err);
+    return res.status(500).json({ success: false, message: err.message || 'Failed to revoke permission' });
+  }
+});
+
+/**
  * POST /api/workspaces/:workspaceId/members/:authUserId/permissions/bulk
  * Bulk update file/folder permissions (ACLs) for a workspace member.
  */

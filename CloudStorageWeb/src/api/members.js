@@ -21,6 +21,14 @@ export const membersApi = {
   updatePermissionsBulk: (workspaceId, authUserId, permissions) =>
     api.post(`/workspaces/${workspaceId}/members/${authUserId}/permissions/bulk`, { permissions }),
 
+  /** Get all file/folder permissions for a specific member */
+  getPermissions: (workspaceId, authUserId) =>
+    api.get(`/workspaces/${workspaceId}/members/${authUserId}/permissions`),
+
+  /** Revoke a specific file/folder permission for a member */
+  revokePermission: (workspaceId, authUserId, type, itemId) =>
+    api.delete(`/workspaces/${workspaceId}/members/${authUserId}/permissions/${type}/${itemId}`),
+
   /** Get all roles in a workspace */
   getRoles: (workspaceId) =>
     api.get(`/workspaces/${workspaceId}/members/roles`),

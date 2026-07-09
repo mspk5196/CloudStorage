@@ -17,6 +17,11 @@ import (
 var assets embed.FS
 
 func main() {
+	if err := ensureSingleInstance(); err != nil {
+		println("Another instance of MSPK Connector is already running. Please close it first.")
+		os.Exit(0)
+	}
+
 	app := NewApp()
 
 	// ctx is captured after Wails initialises — used by tray callbacks.

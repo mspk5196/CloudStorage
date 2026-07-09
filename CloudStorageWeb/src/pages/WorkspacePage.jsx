@@ -203,6 +203,7 @@ export default function WorkspacePage() {
   const [modalAccessLevel, setModalAccessLevel] = useState('READ');
   const [modalSaving, setModalSaving] = useState(false);
   const [modalError, setModalError] = useState('');
+  const [existingPermissions, setExistingPermissions] = useState([]);
 
   // Storage Limit Modal State
   const [editingLimitMember, setEditingLimitMember] = useState(null);
@@ -240,15 +241,18 @@ export default function WorkspacePage() {
     setSelectedItems(new Set());
     setModalAccessLevel('READ');
     setModalError('');
+    setExistingPermissions([]);
     setShowPermissionsModal(true);
     
     try {
-      const [fRes, filesRes] = await Promise.all([
+      const [fRes, filesRes, permRes] = await Promise.all([
         foldersApi.getByWorkspace(id),
-        filesApi.getByWorkspace(id, { limit: 1000 })
+        filesApi.getByWorkspace(id, { limit: 1000 }),
+        membersApi.getPermissions(id, member.auth_user_id)
       ]);
       setAllFolders(fRes.data?.data || []);
       setAllFiles(filesRes.data?.data || []);
+      setExistingPermissions(permRes.data?.permissions || []);
     } catch (e) {
       setModalError('Failed to load workspace files and folders.');
     }
@@ -267,12 +271,25 @@ export default function WorkspacePage() {
         return { id: parseInt(itemId), type, accessLevel: modalAccessLevel };
       });
       await membersApi.updatePermissionsBulk(id, selectedMember.auth_user_id, permissions);
-      setShowPermissionsModal(false);
+      setSelectedItems(new Set());
+      // Refresh the existing permissions list
+      const permRes = await membersApi.getPermissions(id, selectedMember.auth_user_id);
+      setExistingPermissions(permRes.data?.permissions || []);
       alert('Permissions updated successfully.');
     } catch (e) {
       setModalError(e.response?.data?.message || 'Failed to save permissions.');
     } finally {
       setModalSaving(false);
+    }
+  };
+
+  const handleRevokePermission = async (type, itemId) => {
+    if (!window.confirm(`Revoke this member's access to this ${type}?`)) return;
+    try {
+      await membersApi.revokePermission(id, selectedMember.auth_user_id, type, itemId);
+      setExistingPermissions(prev => prev.filter(p => !(p.type === type && p.id === itemId)));
+    } catch (e) {
+      alert(e.response?.data?.message || 'Failed to revoke permission.');
     }
   };
 
@@ -794,6 +811,55 @@ export default function WorkspacePage() {
                   </label>
                 );
               })}
+            </div>
+
+            {/* Existing Permissions list */}
+            <div style={{ marginTop: 8, marginBottom: 16 }}>
+              <div style={{ fontWeight: 700, fontSize: '0.8rem', color: 'var(--text-primary)', marginBottom: 6 }}>
+                Currently Granted Access
+              </div>
+              <div style={{
+                maxHeight: 120, overflowY: 'auto', border: '1px solid var(--border-default)',
+                borderRadius: 8, padding: 8, background: 'var(--bg-primary)'
+              }}>
+                {existingPermissions.length === 0 ? (
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textAlign: 'center', padding: '8px 0' }}>
+                    No specific file or folder access configured.
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {existingPermissions.map(p => (
+                      <div key={`${p.type}:${p.id}`} style={{
+                        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                        fontSize: '0.75rem', padding: '4px 6px', background: 'var(--bg-secondary)',
+                        borderRadius: 6, border: '1px solid var(--border-default)'
+                      }}>
+                        <span style={{ textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', maxWidth: '65%' }}>
+                          {p.type === 'folder' ? '📁' : '📄'} {p.name || `ID ${p.id}`}
+                        </span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span style={{
+                            fontSize: '0.65rem', fontWeight: 700, padding: '1px 4px', borderRadius: 4,
+                            background: 'rgba(59,130,246,0.1)', color: 'var(--accent-blue)'
+                          }}>
+                            {p.accessLevel}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleRevokePermission(p.type, p.id)}
+                            style={{
+                              background: 'transparent', border: 'none', color: '#ef4444',
+                              cursor: 'pointer', padding: 0, fontSize: '0.7rem', fontWeight: 600
+                            }}
+                          >
+                            Revoke
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
 
             <div style={{ marginBottom: 20 }}>

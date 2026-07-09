@@ -18,13 +18,15 @@ import (
 
 // App struct — holds all runtime state for the Connector application.
 type App struct {
-	ctx  context.Context
-	cfg  *service.Config
-	api  *service.APIClient
-	hb   *service.HeartbeatService
-	tw   *service.TaskWorker
-	idx  *service.IndexerService
-	tray *service.TrayService
+	ctx           context.Context
+	cfg           *service.Config
+	api           *service.APIClient
+	hb            *service.HeartbeatService
+	tw            *service.TaskWorker
+	idx           *service.IndexerService
+	tray          *service.TrayService
+	oauthListener net.Listener
+	oauthSrv      *http.Server
 }
 
 // NewApp creates a new App application struct
@@ -158,6 +160,16 @@ func (a *App) Login(email, password string) map[string]interface{} {
 //
 // The Google client_secret never touches the connector — it lives only on the backend.
 func (a *App) StartGoogleOAuth() map[string]interface{} {
+	// Close any existing oauth server/listener if they exist
+	if a.oauthListener != nil {
+		_ = a.oauthListener.Close()
+		a.oauthListener = nil
+	}
+	if a.oauthSrv != nil {
+		_ = a.oauthSrv.Close()
+		a.oauthSrv = nil
+	}
+
 	// ── 1. Bind to the fixed callback port ───────────────────────────────────
 	// This port MUST be registered as an authorized redirect URI in Google Cloud Console:
 	//   http://127.0.0.1:<PORT>/callback
@@ -175,6 +187,7 @@ func (a *App) StartGoogleOAuth() map[string]interface{} {
 			"error":   fmt.Sprintf("Port %s is already in use. Set GOOGLE_OAUTH_CALLBACK_PORT to a free port registered in Google Cloud Console.", callbackPort),
 		}
 	}
+	a.oauthListener = listener
 	redirectURI := fmt.Sprintf("http://127.0.0.1:%s/callback", callbackPort)
 
 	// ── 2. Build Google OAuth URL ────────────────────────────────────────────
@@ -204,6 +217,7 @@ func (a *App) StartGoogleOAuth() map[string]interface{} {
 
 	mux := http.NewServeMux()
 	srv := &http.Server{Handler: mux}
+	a.oauthSrv = srv
 
 	mux.HandleFunc("/callback", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("state") != state {
@@ -239,12 +253,18 @@ func (a *App) StartGoogleOAuth() map[string]interface{} {
 	case code = <-codeCh:
 	case cbErr := <-errCh:
 		_ = srv.Close()
+		a.oauthListener = nil
+		a.oauthSrv = nil
 		return map[string]interface{}{"success": false, "error": cbErr.Error()}
 	case <-ctx2.Done():
 		_ = srv.Close()
+		a.oauthListener = nil
+		a.oauthSrv = nil
 		return map[string]interface{}{"success": false, "error": "Google login timed out (2 minutes)"}
 	}
 	_ = srv.Close()
+	a.oauthListener = nil
+	a.oauthSrv = nil
 
 	// ── 6. Exchange code via backend ─────────────────────────────────────────
 	result, err := a.api.GoogleLoginWithCode(code, redirectURI)
