@@ -115,6 +115,7 @@ export default function SettingsPage() {
     username:       user?.username || '',
     secondaryEmail: user?.extra?.secondary_mail || '',
   });
+  const [isSecondaryVerified, setIsSecondaryVerified] = useState(user?.extra?.secondary_mail_verified || false);
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileMsg, setProfileMsg]         = useState(null); // { type: 'success'|'error', text }
 
@@ -124,6 +125,13 @@ export default function SettingsPage() {
 
   // Load fresh profile on mount
   useEffect(() => {
+    // Check if redirected from verification success
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('secondary_verified') === 'true') {
+      setProfileMsg({ type: 'success', text: 'Secondary email verified successfully!' });
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
+
     userApi.getProfile()
       .then(res => {
         const data = res.data?.data ?? res.data;
@@ -133,6 +141,7 @@ export default function SettingsPage() {
             username:       data.username || user?.username || '',
             secondaryEmail: data.extra?.secondary_mail || user?.extra?.secondary_mail || '',
           });
+          setIsSecondaryVerified(data.extra?.secondary_mail_verified || false);
         }
       })
       .catch(() => {/* use context data */});
@@ -162,6 +171,7 @@ export default function SettingsPage() {
       const updated = res.data?.data?.user ?? res.data?.data ?? updates;
       // Update context user
       setUser(prev => ({ ...prev, ...updated }));
+      setIsSecondaryVerified(updated.extra?.secondary_mail_verified || false);
       // Update localStorage
       try {
         const stored = JSON.parse(localStorage.getItem('mspk_user') || '{}');
@@ -303,8 +313,8 @@ export default function SettingsPage() {
               </p>
             </FieldRow>
 
-            <FieldRow label="Secondary Email">
-              <div className="input-wrapper">
+             <FieldRow label="Secondary Email">
+              <div className="input-wrapper" style={{ position: 'relative' }}>
                 <span className="input-icon"><MailIcon /></span>
                 <input
                   id="settings-secondary-email"
@@ -314,10 +324,28 @@ export default function SettingsPage() {
                   value={profile.secondaryEmail}
                   onChange={e => setProfile(p => ({ ...p, secondaryEmail: e.target.value }))}
                   disabled={profileLoading}
+                  style={{ paddingRight: 80 }}
                 />
+                {profile.secondaryEmail && (
+                  <span style={{
+                    position: 'absolute',
+                    right: 12,
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    fontSize: '0.75rem',
+                    fontWeight: 'bold',
+                    padding: '2px 8px',
+                    borderRadius: 4,
+                    backgroundColor: isSecondaryVerified ? 'rgba(16, 185, 129, 0.1)' : 'rgba(245, 158, 11, 0.1)',
+                    color: isSecondaryVerified ? '#10b981' : '#f59e0b',
+                    pointerEvents: 'none'
+                  }}>
+                    {isSecondaryVerified ? 'Verified' : 'Pending'}
+                  </span>
+                )}
               </div>
               <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 6 }}>
-                Secondary email used for account notifications and security verification.
+                Secondary email used for account notifications and security verification. {!isSecondaryVerified && profile.secondaryEmail && '(Check inbox for verification link)'}
               </p>
             </FieldRow>
 

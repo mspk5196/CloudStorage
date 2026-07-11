@@ -22,6 +22,10 @@ async function migrate() {
         auth_user_id VARCHAR(255) PRIMARY KEY,
         secondary_email VARCHAR(255)
       );
+
+      ALTER TABLE user_profiles 
+      ADD COLUMN IF NOT EXISTS secondary_email_token VARCHAR(255),
+      ADD COLUMN IF NOT EXISTS secondary_mail_verified BOOLEAN DEFAULT FALSE;
     `);
     console.log('Migration successful');
   } catch (err) {

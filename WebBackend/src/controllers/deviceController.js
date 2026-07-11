@@ -1,0 +1,152 @@
+import { DeviceModel } from '../models/DeviceModel.js';
+import { WorkspaceModel } from '../models/WorkspaceModel.js';
+
+function getAuthUserId(req) {
+  const u = req.user;
+  if (!u) return null;
+  return u.userId
+      || u.auth_user_id
+      || u.id
+      || u.user_id
+      || u.sub
+      || u.user?.id
+      || u.user?.userId
+      || u.user?.sub;
+}
+
+async function verifyWorkspaceAccess(workspaceId, authUserId) {
+  const ws = await WorkspaceModel.getById(workspaceId, authUserId);
+  if (!ws) throw new Error('Not authorized to access this workspace');
+  return ws;
+}
+
+export const registerDevice = async (req, res) => {
+  try {
+    const authUserId = getAuthUserId(req);
+    const { workspaceId, name, totalStorageBytes, osType, storagePath } = req.body;
+
+    if (!workspaceId || !name) {
+      return res.status(400).json({ success: false, message: 'workspaceId and name are required' });
+    }
+
+    await verifyWorkspaceAccess(workspaceId, authUserId);
+
+    const device = await DeviceModel.register({
+      workspaceId,
+      authUserId,
+      name: name.trim(),
+      osType: osType || 'WINDOWS',
+      totalStorageBytes,
+      storagePath: storagePath || 'C:\\MSPK Cloud',
+    });
+
+    return res.status(201).json({ 
+      success: true, 
+      data: device, 
+      message: 'Device registered successfully' 
+    });
+  } catch (err) {
+    console.error('Device registration error:', err);
+    return res.status(err.message.includes('authorized') ? 403 : 500).json({ 
+      success: false, 
+      message: err.message || 'Failed to register device' 
+    });
+  }
+};
+
+export const getWorkspaceDevices = async (req, res) => {
+  try {
+    const authUserId = getAuthUserId(req);
+    await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
+
+    const devices = await DeviceModel.getByWorkspace(req.params.workspaceId);
+    return res.json({ success: true, data: devices });
+  } catch (err) {
+    console.error('Get devices error:', err);
+    return res.status(err.message.includes('authorized') ? 403 : 500).json({ 
+      success: false, 
+      message: err.message || 'Failed to fetch devices' 
+    });
+  }
+};
+
+export const updateDeviceStatus = async (req, res) => {
+  try {
+    const { status } = req.body;
+    if (!status) return res.status(400).json({ success: false, message: 'status is required' });
+
+    const updated = await DeviceModel.updateStatus(req.params.id, status);
+    if (!updated) return res.status(404).json({ success: false, message: 'Device not found' });
+    
+    return res.json({ success: true, message: 'Status updated' });
+  } catch (err) {
+    console.error('Update device status error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to update status' });
+  }
+};
+
+export const deleteDevice = async (req, res) => {
+  try {
+    const { workspaceId } = req.body;
+    if (!workspaceId) return res.status(400).json({ success: false, message: 'workspaceId is required' });
+
+    const authUserId = getAuthUserId(req);
+    await verifyWorkspaceAccess(workspaceId, authUserId);
+
+    const deleted = await DeviceModel.delete(req.params.id, workspaceId);
+    if (!deleted) return res.status(404).json({ success: false, message: 'Device not found' });
+
+    return res.json({ success: true, message: 'Device removed' });
+  } catch (err) {
+    console.error('Delete device error:', err);
+    return res.status(err.message.includes('authorized') ? 403 : 500).json({ 
+      success: false, 
+      message: err.message || 'Failed to delete device' 
+    });
+  }
+};
+
+export const heartbeat = async (req, res) => {
+  try {
+    await DeviceModel.heartbeat(req.device.id);
+    return res.json({ 
+      success: true, 
+      message: 'Heartbeat received',
+      deviceId: req.device.id,
+      timestamp: new Date().toISOString(),
+    });
+  } catch (err) {
+    console.error('Heartbeat error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to process heartbeat' });
+  }
+};
+
+export const disconnect = async (req, res) => {
+  try {
+    await DeviceModel.markOffline(req.device.id);
+    return res.json({ success: true, message: 'Device marked offline' });
+  } catch (err) {
+    console.error('Disconnect error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to mark device offline' });
+  }
+};
+
+export const updateStorageStats = async (req, res) => {
+  try {
+    const {
+      usedSpace, freeSpace, totalSpace,
+      totalStorageBytes, storagePath,
+    } = req.body;
+
+    await DeviceModel.updateStorageStats(req.device.id, {
+      storagePath: storagePath || null,
+      totalSpace:  totalStorageBytes || totalSpace || 0,
+      usedSpace:   usedSpace  || 0,
+      freeSpace:   freeSpace  || 0,
+    });
+    return res.json({ success: true, message: 'Storage stats updated' });
+  } catch (err) {
+    console.error('Storage stats error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to update storage stats' });
+  }
+};
