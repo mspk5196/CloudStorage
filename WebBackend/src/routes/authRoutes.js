@@ -3,6 +3,7 @@ import authclient from '../auth/authClient.js';
 import { WorkspaceMemberModel } from '../models/WorkspaceMemberModel.js';
 import { AuthError } from '@mspkapps/auth-client';
 import { requireAuth } from '../middleware/requireAuth.js';
+import pool from '../config/db.js';
 
 const router = express.Router();
 
@@ -261,13 +262,26 @@ router.get('/profile', requireAuth, async (req, res) => {
     const data = await mspkFetch('user/profile', req.token);
     if (!data.success) return res.status(400).json(data);
 
-    // Sync profile to database
+    // Fetch local user profile info (secondary email)
+    const { rows } = await pool.query(
+      'SELECT secondary_email FROM user_profiles WHERE auth_user_id = $1',
+      [req.user.userId]
+    );
+    const localSecEmail = rows[0]?.secondary_email || null;
+
     if (data.data) {
       const u = data.data;
       const id = u.id || u.user_id || u.userId || u.sub;
       const name = u.name || u.username;
       const mail = u.email;
       WorkspaceMemberModel.syncProfile(id, name, mail).catch(e => console.error(e));
+
+      // Inject local secondary email
+      if (localSecEmail) {
+        if (!u.extra) u.extra = {};
+        u.extra.secondary_email = localSecEmail;
+        u.extra.secondary_mail = localSecEmail;
+      }
     }
 
     return res.json(data);
@@ -280,16 +294,51 @@ router.get('/profile', requireAuth, async (req, res) => {
 /**
  * PATCH /api/auth/profile
  * Updates name, username, or other editable fields via MSPK Auth Service.
+ * Local custom fields like secondary email are updated in the local DB.
  */
 router.patch('/profile', requireAuth, async (req, res) => {
   try {
-    console.log('[UPDATE PROFILE] calling MSPK with body:', req.body);
-    const data = await mspkFetch('user/profile', req.token, {
-      method: 'PATCH',
-      body: JSON.stringify(req.body),
-    });
-    console.log('[UPDATE PROFILE] MSPK response:', JSON.stringify(data));
+    const body = { ...req.body };
+    const secondaryEmail = body.secondary_email || body.secondary_mail;
+
+    if (secondaryEmail !== undefined) {
+      await pool.query(`
+        INSERT INTO user_profiles (auth_user_id, secondary_email)
+        VALUES ($1, $2)
+        ON CONFLICT (auth_user_id) DO UPDATE SET secondary_email = EXCLUDED.secondary_email
+      `, [req.user.userId, secondaryEmail || null]);
+      delete body.secondary_email;
+      delete body.secondary_mail;
+    }
+
+    let data;
+    if (Object.keys(body).length > 0) {
+      console.log('[UPDATE PROFILE] calling MSPK with body:', body);
+      data = await mspkFetch('user/profile', req.token, {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      });
+      console.log('[UPDATE PROFILE] MSPK response:', JSON.stringify(data));
+    } else {
+      // Only secondary email was updated, just fetch profile to return current state
+      data = await mspkFetch('user/profile', req.token);
+    }
+
     if (!data.success) return res.status(400).json(data);
+
+    // Fetch latest local secondary email
+    const { rows } = await pool.query(
+      'SELECT secondary_email FROM user_profiles WHERE auth_user_id = $1',
+      [req.user.userId]
+    );
+    const localSecEmail = rows[0]?.secondary_email || null;
+
+    if (data.data) {
+      if (!data.data.extra) data.data.extra = {};
+      data.data.extra.secondary_email = localSecEmail;
+      data.data.extra.secondary_mail = localSecEmail;
+    }
+
     return res.json(data);
   } catch (err) {
     console.error('[UPDATE PROFILE] error:', err.message);

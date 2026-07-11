@@ -113,7 +113,7 @@ export default function SettingsPage() {
   const [profile, setProfile] = useState({
     name:           user?.name     || '',
     username:       user?.username || '',
-    secondaryEmail: user?.extra?.secondary_email || '',
+    secondaryEmail: user?.extra?.secondary_mail || '',
   });
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileMsg, setProfileMsg]         = useState(null); // { type: 'success'|'error', text }
@@ -131,7 +131,7 @@ export default function SettingsPage() {
           setProfile({
             name:           data.name     || user?.name     || '',
             username:       data.username || user?.username || '',
-            secondaryEmail: data.extra?.secondary_email || user?.extra?.secondary_email || '',
+            secondaryEmail: data.extra?.secondary_mail || user?.extra?.secondary_mail || '',
           });
         }
       })
@@ -147,11 +147,8 @@ export default function SettingsPage() {
     const updates = {};
     if (profile.name.trim()     !== (user?.name     || '')) updates.name     = profile.name.trim();
     if (profile.username.trim() !== (user?.username || '')) updates.username = profile.username.trim();
-    if (profile.secondaryEmail.trim() !== (user?.extra?.secondary_email || '')) {
-      updates.extra = {
-        ...(user?.extra || {}),
-        secondary_email: profile.secondaryEmail.trim()
-      };
+    if (profile.secondaryEmail.trim() !== (user?.extra?.secondary_mail || '')) {
+      updates.secondary_mail = profile.secondaryEmail.trim();
     }
 
     if (!Object.keys(updates).length) {

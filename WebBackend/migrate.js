@@ -17,6 +17,11 @@ async function migrate() {
         details JSONB,
         created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
       );
+
+      CREATE TABLE IF NOT EXISTS user_profiles (
+        auth_user_id VARCHAR(255) PRIMARY KEY,
+        secondary_email VARCHAR(255)
+      );
     `);
     console.log('Migration successful');
   } catch (err) {
