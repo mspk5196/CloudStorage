@@ -237,11 +237,18 @@ export const getMemberPermissions = async (req, res) => {
     if (!ctx) return;
 
     const { rows: [member] } = await pool.query(
-      "SELECT * FROM workspace_members WHERE workspace_id = $1 AND auth_user_id = $2",
+      `SELECT wm.*, (w.owner_auth_user_id = wm.auth_user_id) as is_owner 
+       FROM workspace_members wm 
+       JOIN workspaces w ON w.id = wm.workspace_id 
+       WHERE wm.workspace_id = $1 AND wm.auth_user_id = $2`,
       [req.params.workspaceId, req.params.authUserId]
     );
     if (!member) {
       return res.status(404).json({ success: false, message: 'Member not found in workspace' });
+    }
+
+    if (member.is_owner) {
+      return res.status(400).json({ success: false, message: 'Workspace owner has full access, permissions are not applicable' });
     }
 
     const { rows: fileAcls } = await pool.query(
@@ -279,11 +286,18 @@ export const revokeMemberPermission = async (req, res) => {
 
     const { type, itemId } = req.params;
     const { rows: [member] } = await pool.query(
-      "SELECT * FROM workspace_members WHERE workspace_id = $1 AND auth_user_id = $2",
+      `SELECT wm.*, (w.owner_auth_user_id = wm.auth_user_id) as is_owner 
+       FROM workspace_members wm 
+       JOIN workspaces w ON w.id = wm.workspace_id 
+       WHERE wm.workspace_id = $1 AND wm.auth_user_id = $2`,
       [req.params.workspaceId, req.params.authUserId]
     );
     if (!member) {
       return res.status(404).json({ success: false, message: 'Member not found in workspace' });
+    }
+
+    if (member.is_owner) {
+      return res.status(400).json({ success: false, message: 'Workspace owner has full access, permissions are not applicable' });
     }
 
     if (type === 'file') {
@@ -319,11 +333,18 @@ export const bulkUpdatePermissions = async (req, res) => {
 
     // Retrieve target member
     const { rows: [member] } = await pool.query(
-      "SELECT * FROM workspace_members WHERE workspace_id = $1 AND auth_user_id = $2",
+      `SELECT wm.*, (w.owner_auth_user_id = wm.auth_user_id) as is_owner 
+       FROM workspace_members wm 
+       JOIN workspaces w ON w.id = wm.workspace_id 
+       WHERE wm.workspace_id = $1 AND wm.auth_user_id = $2`,
       [req.params.workspaceId, req.params.authUserId]
     );
     if (!member) {
       return res.status(404).json({ success: false, message: 'Member not found in workspace' });
+    }
+
+    if (member.is_owner) {
+      return res.status(400).json({ success: false, message: 'Workspace owner has full access, permissions are not applicable' });
     }
 
     if (member.status !== 'ACTIVE') {

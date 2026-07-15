@@ -114,9 +114,11 @@ export const WorkspaceModel = {
   /** Get members of a workspace */
   async getMembers(workspaceId) {
     const { rows: rows } = await pool.query(`
-      SELECT wm.*, r.name AS role_name, r.description AS role_description
+      SELECT wm.*, r.name AS role_name, r.description AS role_description,
+             (w.owner_auth_user_id = wm.auth_user_id) AS is_owner
       FROM workspace_members wm
       JOIN roles r ON r.id = wm.role_id
+      JOIN workspaces w ON w.id = wm.workspace_id
       WHERE wm.workspace_id = $1
       ORDER BY wm.joined_at ASC
     `, [workspaceId]);

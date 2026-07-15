@@ -659,13 +659,13 @@ export default function WorkspacePage() {
                               style={{ 
                                 color: 'var(--text-muted)', 
                                 fontSize: '0.75rem',
-                                cursor: isOwner ? 'pointer' : 'default',
-                                textDecoration: isOwner ? 'underline dotted' : 'none'
+                                cursor: isOwner && !m.is_owner ? 'pointer' : 'default',
+                                textDecoration: isOwner && !m.is_owner ? 'underline dotted' : 'none'
                               }}
-                              title={isOwner ? "Click to change storage limit" : ""}
-                              onClick={() => isOwner && handleOpenStorageLimit(m)}
+                              title={isOwner && !m.is_owner ? "Click to change storage limit" : ""}
+                              onClick={() => isOwner && !m.is_owner && handleOpenStorageLimit(m)}
                             >
-                              Quota: {m.storage_limit_bytes ? `${(m.storage_limit_bytes / 1073741824).toFixed(1)} GB` : 'Unlimited'}
+                              Quota: {m.is_owner ? 'Unlimited' : (m.storage_limit_bytes ? `${(m.storage_limit_bytes / 1073741824).toFixed(1)} GB` : 'Unlimited')}
                             </span>
                           </div>
                         </div>
@@ -687,7 +687,7 @@ export default function WorkspacePage() {
                         }}>
                           {m.role_name || 'Member'}
                         </span>
-                        {isOwner && (
+                        {isOwner && !m.is_owner && (
                           <button
                             className="btn btn-outline"
                             style={{ 

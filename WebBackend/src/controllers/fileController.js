@@ -359,7 +359,8 @@ export const getFileAcl = async (req, res) => {
     await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
     
     // Check if user has FULL access or is owner to view ACLs
-    const hasAccess = await ACLModel.checkFileInheritedAccess(req.params.fileId, null, req.params.workspaceId, authUserId, 'FULL');
+    const userEmail = getUserEmail(req);
+    const hasAccess = await ACLModel.checkFileInheritedAccess(req.params.fileId, null, req.params.workspaceId, authUserId, userEmail, 'FULL');
     if (!hasAccess) return res.status(403).json({ success: false, message: 'Requires FULL access' });
 
     const acl = await ACLModel.getForFile(req.params.fileId);
@@ -375,7 +376,8 @@ export const setFileAcl = async (req, res) => {
     const ws = await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
     
     // Require FULL access to grant access
-    const hasAccess = await ACLModel.checkFileInheritedAccess(req.params.fileId, null, req.params.workspaceId, authUserId, 'FULL');
+    const userEmail = getUserEmail(req);
+    const hasAccess = await ACLModel.checkFileInheritedAccess(req.params.fileId, null, req.params.workspaceId, authUserId, userEmail, 'FULL');
     if (!hasAccess) return res.status(403).json({ success: false, message: 'Requires FULL access' });
 
     const { targetAuthUserId, accessLevel } = req.body;
