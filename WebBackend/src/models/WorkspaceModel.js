@@ -14,7 +14,7 @@ export const WorkspaceModel = {
       LEFT JOIN workspace_members wm
         ON wm.workspace_id = w.id AND wm.auth_user_id = $2
       LEFT JOIN roles r ON r.id = wm.role_id
-      WHERE w.owner_auth_user_id = $3 OR wm.auth_user_id = $4
+      WHERE (w.status IS DISTINCT FROM 'DELETED') AND (w.owner_auth_user_id = $3 OR wm.auth_user_id = $4)
       ORDER BY w.created_at DESC
     `, [authUserId, authUserId, authUserId, authUserId]);
     return rows;
@@ -26,7 +26,7 @@ export const WorkspaceModel = {
       SELECT w.*,
         (w.owner_auth_user_id = $1) AS is_owner
       FROM workspaces w
-      WHERE w.id = $2
+      WHERE w.id = $2 AND w.status IS DISTINCT FROM 'DELETED'
         AND (w.owner_auth_user_id = $3 OR EXISTS (
           SELECT 1 FROM workspace_members wm
           WHERE wm.workspace_id = w.id AND wm.auth_user_id = $4
@@ -104,11 +104,61 @@ export const WorkspaceModel = {
 
   /** Soft-delete workspace (owner only) */
   async delete(id, authUserId) {
-    const result = await pool.query(`
-      UPDATE workspaces SET status = 'DELETED'
+    const conn = await pool.connect();
+    try {
+      await conn.query('BEGIN');
+      
+      const result = await conn.query(`
+        UPDATE workspaces SET status = 'DELETED'
+        WHERE id = $1 AND owner_auth_user_id = $2
+      `, [id, authUserId]);
+      
+      if (result.rowCount > 0) {
+        // Mark files as DELETED in database
+        await conn.query(`
+          UPDATE files SET status = 'DELETED', deleted_at = CURRENT_TIMESTAMP
+          WHERE workspace_id = $1
+        `, [id]);
+
+        // Hard delete folders of this workspace
+        await conn.query(`
+          DELETE FROM folders WHERE workspace_id = $1
+        `, [id]);
+      }
+      
+      await conn.query('COMMIT');
+      return result.rowCount > 0;
+    } catch (e) {
+      await conn.query('ROLLBACK');
+      throw e;
+    } finally {
+      conn.release();
+    }
+  },
+
+  async setDeleteSecurityCode(id, authUserId, code, expiresAt) {
+    await pool.query(`
+      UPDATE workspaces 
+      SET delete_security_code = $1, delete_security_code_expires_at = $2
+      WHERE id = $3 AND owner_auth_user_id = $4
+    `, [code, expiresAt, id, authUserId]);
+  },
+
+  async getDeleteSecurityCode(id, authUserId) {
+    const { rows: [row] } = await pool.query(`
+      SELECT delete_security_code, delete_security_code_expires_at
+      FROM workspaces
       WHERE id = $1 AND owner_auth_user_id = $2
     `, [id, authUserId]);
-    return result.rowCount > 0;
+    return row || null;
+  },
+
+  async clearDeleteSecurityCode(id, authUserId) {
+    await pool.query(`
+      UPDATE workspaces 
+      SET delete_security_code = NULL, delete_security_code_expires_at = NULL
+      WHERE id = $1 AND owner_auth_user_id = $2
+    `, [id, authUserId]);
   },
 
   /** Get members of a workspace */

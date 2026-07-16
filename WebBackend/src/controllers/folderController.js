@@ -31,7 +31,22 @@ export const getFolders = async (req, res) => {
     const ws = await WorkspaceModel.getById(req.params.workspaceId, authUserId);
     if (!ws) return res.status(403).json({ success: false, message: 'Workspace not found or access denied' });
     const folders = await FolderModel.getByWorkspace(req.params.workspaceId);
-    return res.json({ success: true, data: folders });
+
+    // Enrich folders with effective access levels
+    const userEmail = getUserEmail(req);
+    const enrichedFolders = [];
+    for (const f of folders) {
+      const hasFull = await ACLModel.checkInheritedAccess(f.id, req.params.workspaceId, authUserId, userEmail, 'FULL');
+      const hasWrite = hasFull ? true : await ACLModel.checkInheritedAccess(f.id, req.params.workspaceId, authUserId, userEmail, 'WRITE');
+      const hasRead = hasWrite ? true : await ACLModel.checkInheritedAccess(f.id, req.params.workspaceId, authUserId, userEmail, 'READ');
+      
+      enrichedFolders.push({
+        ...f,
+        accessLevel: hasFull ? 'FULL' : (hasWrite ? 'WRITE' : (hasRead ? 'READ' : 'NONE'))
+      });
+    }
+
+    return res.json({ success: true, data: enrichedFolders });
   } catch (err) {
     return res.status(err.status || 500).json({ success: false, message: err.message });
   }

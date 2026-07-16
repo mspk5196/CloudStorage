@@ -123,8 +123,12 @@ function FolderNode({ node, depth, selected, onSelect, onDelete, onRename, isOwn
         <span style={{ flex: 1, fontSize: '0.8125rem', fontWeight: isSelected ? 600 : 400, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{node.name}</span>
         {isSelected && (
           <span style={{ display: 'flex', gap: 2 }} onClick={e => e.stopPropagation()}>
-            <button onClick={() => onRename(node)} title="Rename" style={iconBtn}><EditIcon /></button>
-            <button onClick={() => onDelete(node)} title="Delete" style={{ ...iconBtn, color: '#ef4444' }}><TrashIcon /></button>
+            {(isOwner || node.accessLevel === 'WRITE' || node.accessLevel === 'FULL') && (
+              <button onClick={() => onRename(node)} title="Rename" style={iconBtn}><EditIcon /></button>
+            )}
+            {(isOwner || node.accessLevel === 'FULL') && (
+              <button onClick={() => onDelete(node)} title="Delete" style={{ ...iconBtn, color: '#ef4444' }}><TrashIcon /></button>
+            )}
           </span>
         )}
       </div>
@@ -925,10 +929,11 @@ export default function FileBrowserPage() {
   }
 
   function toggleAllSelection() {
-    if (selectedFiles.size === files.length) {
+    const deletableFiles = files.filter(f => isOwner || f.accessLevel === 'FULL');
+    if (selectedFiles.size === deletableFiles.length) {
       setSelectedFiles(new Set());
     } else {
-      setSelectedFiles(new Set(files.map(f => f.id)));
+      setSelectedFiles(new Set(deletableFiles.map(f => f.id)));
     }
   }
 
@@ -1180,7 +1185,14 @@ export default function FileBrowserPage() {
                   <thead>
                     <tr style={{ borderBottom: '1px solid var(--border-default)' }}>
                       <th style={{ width: 40, padding: '12px 16px' }}>
-                        <input type="checkbox" checked={files.length > 0 && selectedFiles.size === files.length} onChange={toggleAllSelection} />
+                        <input
+                          type="checkbox"
+                          checked={
+                            files.filter(f => isOwner || f.accessLevel === 'FULL').length > 0 &&
+                            selectedFiles.size === files.filter(f => isOwner || f.accessLevel === 'FULL').length
+                          }
+                          onChange={toggleAllSelection}
+                        />
                       </th>
                       <th style={{ textAlign: 'left', padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600, width: '45%' }}>Name</th>
                       <th style={{ textAlign: 'left', padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600 }}>Size</th>
@@ -1209,12 +1221,16 @@ export default function FileBrowserPage() {
                         <td style={{ padding: '12px 16px', color: 'var(--text-muted)' }}>—</td>
                         <td style={{ padding: '12px 16px', textAlign: 'right' }}>
                           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 4 }}>
-                            <button onClick={(e) => { e.stopPropagation(); setRenameTarget(f); setRenameName(f.name); }} style={{ ...iconBtn, color: 'var(--text-muted)' }} title="Rename Folder">
-                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
-                            </button>
-                            <button onClick={(e) => { e.stopPropagation(); handleDeleteFolder(f); }} style={{ ...iconBtn, color: '#ef4444' }} title="Delete Folder">
-                              <TrashIcon />
-                            </button>
+                            {(isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && (
+                              <button onClick={(e) => { e.stopPropagation(); setRenameTarget(f); setRenameName(f.name); }} style={{ ...iconBtn, color: 'var(--text-muted)' }} title="Rename Folder">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+                              </button>
+                            )}
+                            {(isOwner || f.accessLevel === 'FULL') && (
+                              <button onClick={(e) => { e.stopPropagation(); handleDeleteFolder(f); }} style={{ ...iconBtn, color: '#ef4444' }} title="Delete Folder">
+                                <TrashIcon />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -1224,7 +1240,9 @@ export default function FileBrowserPage() {
                     {files.map(f => (
                       <tr key={f.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
                         <td style={{ padding: '11px 16px' }}>
-                          <input type="checkbox" checked={selectedFiles.has(f.id)} onChange={() => toggleFileSelection(f.id)} />
+                          {(isOwner || f.accessLevel === 'FULL') && (
+                            <input type="checkbox" checked={selectedFiles.has(f.id)} onChange={() => toggleFileSelection(f.id)} />
+                          )}
                         </td>
                         <td style={{ padding: '11px 16px' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1263,20 +1281,24 @@ export default function FileBrowserPage() {
                             >
                               <DownloadIcon />
                             </button>
-                            <button 
-                              onClick={() => { setRenameFileTarget(f); setRenameFileName(f.file_name); }} 
-                              style={{ ...iconBtn, color: 'var(--text-muted)' }}
-                              title="Rename"
-                            >
-                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
-                            </button>
-                            <button 
-                              onClick={() => handleDeleteFile(f)} 
-                              style={{ ...iconBtn, color: '#ef4444' }}
-                              title="Delete"
-                            >
-                              <TrashIcon />
-                            </button>
+                            {(isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && (
+                              <button 
+                                onClick={() => { setRenameFileTarget(f); setRenameFileName(f.file_name); }} 
+                                style={{ ...iconBtn, color: 'var(--text-muted)' }}
+                                title="Rename"
+                              >
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+                              </button>
+                            )}
+                            {(isOwner || f.accessLevel === 'FULL') && (
+                              <button 
+                                onClick={() => handleDeleteFile(f)} 
+                                style={{ ...iconBtn, color: '#ef4444' }}
+                                title="Delete"
+                              >
+                                <TrashIcon />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>

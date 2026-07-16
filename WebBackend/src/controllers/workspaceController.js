@@ -89,13 +89,131 @@ export const updateWorkspace = async (req, res) => {
 };
 
 export const deleteWorkspace = async (req, res) => {
+  return res.status(400).json({ 
+    success: false, 
+    message: 'Workspace deletion requires security code verification. Use delete-request and delete-confirm endpoints.' 
+  });
+};
+
+export const requestWorkspaceDeletion = async (req, res) => {
   try {
     const authUserId = getAuthUserId(req);
-    const deleted    = await WorkspaceModel.delete(req.params.id, authUserId);
-    if (!deleted) return res.status(403).json({ success: false, message: 'Not authorized or workspace not found' });
-    return res.json({ success: true, message: 'Workspace deleted' });
+    const ws = await WorkspaceModel.getById(req.params.id, authUserId);
+    if (!ws) return res.status(404).json({ success: false, message: 'Workspace not found' });
+    if (!ws.is_owner) {
+      return res.status(403).json({ success: false, message: 'Only workspace owner can delete workspace' });
+    }
+
+    const email = getUserEmail(req);
+    if (!email) {
+      return res.status(400).json({ success: false, message: 'Owner email not found in request context' });
+    }
+
+    // Generate a 6-digit security code
+    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes expiry
+
+    await WorkspaceModel.setDeleteSecurityCode(req.params.id, authUserId, code, expiresAt);
+
+    // Send email with security code
+    await authclient.sendMail({
+      to: email,
+      subject: 'Workspace Deletion Security Code',
+      html: `<p>You requested to delete the workspace: <strong>${ws.name}</strong>.</p>
+             <p>Your 6-digit security verification code is:</p>
+             <h2 style="letter-spacing: 4px; color: #ef4444;">${code}</h2>
+             <p>This code is valid for 15 minutes. If you did not make this request, please secure your account immediately.</p>`,
+      fromName: 'Cloud Storage'
+    });
+
+    return res.json({ success: true, message: 'Security code sent to email' });
   } catch (err) {
-    console.error('Delete workspace error:', err);
+    console.error('Request workspace deletion error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to request workspace deletion' });
+  }
+};
+
+export const confirmWorkspaceDeletion = async (req, res) => {
+  try {
+    const authUserId = getAuthUserId(req);
+    const { code } = req.body;
+    if (!code) {
+      return res.status(400).json({ success: false, message: 'Security code is required' });
+    }
+
+    const ws = await WorkspaceModel.getById(req.params.id, authUserId);
+    if (!ws) return res.status(404).json({ success: false, message: 'Workspace not found' });
+    if (!ws.is_owner) {
+      return res.status(403).json({ success: false, message: 'Only workspace owner can delete workspace' });
+    }
+
+    const record = await WorkspaceModel.getDeleteSecurityCode(req.params.id, authUserId);
+    if (!record || !record.delete_security_code) {
+      return res.status(400).json({ success: false, message: 'No deletion request found. Please request a code first.' });
+    }
+
+    if (record.delete_security_code !== code.trim()) {
+      return res.status(400).json({ success: false, message: 'Invalid security code' });
+    }
+
+    const expiresAt = new Date(record.delete_security_code_expires_at);
+    if (expiresAt < new Date()) {
+      return res.status(400).json({ success: false, message: 'Security code has expired. Please request a new code.' });
+    }
+
+    // Before deletion, find root files & folders to queue deletion tasks for online devices
+    const { rows: rootFolders } = await pool.query(`
+      SELECT f.id, f.name, f.device_id
+      FROM folders f
+      JOIN devices d ON d.id = f.device_id
+      WHERE f.workspace_id = $1 AND f.parent_folder_id IS NULL AND d.status = 'ONLINE'
+    `, [req.params.id]);
+
+    const { rows: rootFiles } = await pool.query(`
+      SELECT f.id, f.relative_path, f.device_id
+      FROM files f
+      JOIN devices d ON d.id = f.device_id
+      WHERE f.workspace_id = $1 AND f.folder_id IS NULL AND f.status = 'ACTIVE' AND d.status = 'ONLINE'
+    `, [req.params.id]);
+
+    // Queue DELETE_FOLDER tasks for online folders
+    for (const folder of rootFolders) {
+      try {
+        await TaskModel.create({
+          deviceId: folder.device_id,
+          action: 'DELETE_FOLDER',
+          payload: { path: folder.name }
+        });
+      } catch (e) {
+        console.error(`Failed to queue DELETE_FOLDER for folder ${folder.name}:`, e);
+      }
+    }
+
+    // Queue DELETE_FILE tasks for online files
+    for (const file of rootFiles) {
+      try {
+        await TaskModel.create({
+          deviceId: file.device_id,
+          action: 'DELETE_FILE',
+          payload: { path: file.relative_path }
+        });
+      } catch (e) {
+        console.error(`Failed to queue DELETE_FILE for file ${file.relative_path}:`, e);
+      }
+    }
+
+    // Code is valid, perform deletion in DB
+    const deleted = await WorkspaceModel.delete(req.params.id, authUserId);
+    if (!deleted) {
+      return res.status(500).json({ success: false, message: 'Failed to delete workspace' });
+    }
+
+    // Clear deletion code info
+    await WorkspaceModel.clearDeleteSecurityCode(req.params.id, authUserId);
+
+    return res.json({ success: true, message: 'Workspace deleted successfully' });
+  } catch (err) {
+    console.error('Confirm workspace deletion error:', err);
     return res.status(500).json({ success: false, message: 'Failed to delete workspace' });
   }
 };

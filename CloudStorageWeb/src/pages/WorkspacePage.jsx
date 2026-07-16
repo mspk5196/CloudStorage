@@ -211,6 +211,41 @@ export default function WorkspacePage() {
   const [savingLimit, setSavingLimit] = useState(false);
   const [limitError, setLimitError] = useState('');
 
+  // Delete Workspace Modal State
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deleteStep, setDeleteStep] = useState('request'); // 'request' | 'confirm'
+  const [deleteCode, setDeleteCode] = useState('');
+  const [deleteLoading, setDeleteLoading] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+
+  const handleRequestDeleteCode = async () => {
+    setDeleteLoading(true);
+    setDeleteError('');
+    try {
+      await workspacesApi.requestDelete(id);
+      setDeleteStep('confirm');
+    } catch (e) {
+      setDeleteError(e.response?.data?.message || 'Failed to send security code');
+    } finally {
+      setDeleteLoading(false);
+    }
+  };
+
+  const handleConfirmDeleteWorkspace = async () => {
+    if (!deleteCode.trim()) return;
+    setDeleteLoading(true);
+    setDeleteError('');
+    try {
+      await workspacesApi.confirmDelete(id, deleteCode.trim());
+      setShowDeleteModal(false);
+      navigate('/dashboard');
+    } catch (e) {
+      setDeleteError(e.response?.data?.message || 'Failed to delete workspace');
+    } finally {
+      setDeleteLoading(false);
+    }
+  };
+
   const handleAddMember = async () => {
     if (!addEmail.trim()) return;
     setAddingMember(true); setAddError('');
@@ -395,6 +430,22 @@ export default function WorkspacePage() {
                 >
                   <RefreshIcon /> Refresh
                 </button>
+                {isOwner && (
+                  <button
+                    id="delete-workspace-btn"
+                    type="button"
+                    className="btn btn-outline"
+                    style={{ width: 'auto', padding: '8px 14px', gap: 6, fontSize: '0.8125rem', borderColor: '#ef4444', color: '#ef4444' }}
+                    onClick={() => {
+                      setDeleteStep('request');
+                      setDeleteCode('');
+                      setDeleteError('');
+                      setShowDeleteModal(true);
+                    }}
+                  >
+                    <TrashIcon /> Delete Workspace
+                  </button>
+                )}
               </div>
             </div>
 
@@ -927,6 +978,89 @@ export default function WorkspacePage() {
                 {savingLimit ? 'Saving...' : 'Save Limit'}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Workspace Modal */}
+      {showDeleteModal && (
+        <div style={{
+          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60,
+          fontFamily: 'Inter, system-ui, sans-serif'
+        }} onClick={() => !deleteLoading && setShowDeleteModal(false)}>
+          <div onClick={e => e.stopPropagation()} style={{
+            background: 'var(--bg-card)', border: '1px solid var(--border-default)',
+            borderRadius: 14, padding: 28, width: 400
+          }}>
+            <h3 style={{ fontWeight: 700, marginBottom: 8, color: '#ef4444' }}>Delete Workspace</h3>
+            
+            {deleteStep === 'request' ? (
+              <>
+                <p style={{ color: 'var(--text-primary)', fontSize: '0.875rem', lineHeight: 1.5, marginBottom: 16 }}>
+                  Are you absolutely sure you want to delete the workspace <strong>{workspace.name}</strong>?
+                </p>
+                <div style={{
+                  background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.2)',
+                  borderRadius: 10, padding: 12, marginBottom: 20, fontSize: '0.8rem', color: '#fca5a5', lineHeight: 1.4
+                }}>
+                  ⚠️ <strong>Warning:</strong> This action is permanent. All devices, files, and members associated with this workspace will be deleted or disconnected immediately.
+                </div>
+                <p style={{ color: 'var(--text-muted)', fontSize: '0.8rem', marginBottom: 20 }}>
+                  To proceed, click "Send Code" below. A 6-digit security code will be sent to your email to confirm the deletion.
+                </p>
+
+                {deleteError && <div style={{ color: '#ef4444', fontSize: '0.78rem', marginBottom: 12 }}>{deleteError}</div>}
+
+                <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                  <button className="btn btn-outline" style={{ width: 'auto', padding: '8px 14px' }}
+                    onClick={() => setShowDeleteModal(false)} disabled={deleteLoading}>Cancel</button>
+                  <button className="btn btn-primary" style={{ width: 'auto', padding: '8px 14px', background: '#ef4444', borderColor: '#ef4444' }}
+                    onClick={handleRequestDeleteCode} disabled={deleteLoading}>
+                    {deleteLoading ? 'Sending...' : 'Send Code'}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p style={{ color: 'var(--text-primary)', fontSize: '0.875rem', lineHeight: 1.5, marginBottom: 16 }}>
+                  A verification code has been sent to your email. Enter the 6-digit code below to confirm deletion.
+                </p>
+                
+                <input
+                  className="form-input"
+                  type="text"
+                  maxLength={6}
+                  placeholder="Enter 6-digit code"
+                  value={deleteCode}
+                  onChange={e => setDeleteCode(e.target.value)}
+                  onKeyDown={e => e.key === 'Enter' && handleConfirmDeleteWorkspace()}
+                  style={{ marginBottom: 16, textAlign: 'center', letterSpacing: 4, fontSize: '1.2rem', fontWeight: 'bold' }}
+                />
+
+                {deleteError && <div style={{ color: '#ef4444', fontSize: '0.78rem', marginBottom: 12 }}>{deleteError}</div>}
+
+                <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', alignItems: 'center' }}>
+                  <button 
+                    type="button"
+                    onClick={handleRequestDeleteCode}
+                    disabled={deleteLoading}
+                    style={{
+                      background: 'transparent', border: 'none', color: 'var(--text-muted)',
+                      cursor: 'pointer', fontSize: '0.75rem', textDecoration: 'underline', marginRight: 'auto', padding: 0
+                    }}
+                  >
+                    Resend Code
+                  </button>
+                  <button className="btn btn-outline" style={{ width: 'auto', padding: '8px 14px' }}
+                    onClick={() => setDeleteStep('request')} disabled={deleteLoading}>Back</button>
+                  <button className="btn btn-primary" style={{ width: 'auto', padding: '8px 14px', background: '#ef4444', borderColor: '#ef4444' }}
+                    onClick={handleConfirmDeleteWorkspace} disabled={deleteLoading || deleteCode.length !== 6}>
+                    {deleteLoading ? 'Confirm Delete' : 'Confirm Delete'}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

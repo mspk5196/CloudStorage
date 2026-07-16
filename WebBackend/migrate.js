@@ -26,6 +26,10 @@ async function migrate() {
       ALTER TABLE user_profiles 
       ADD COLUMN IF NOT EXISTS secondary_email_token VARCHAR(255),
       ADD COLUMN IF NOT EXISTS secondary_mail_verified BOOLEAN DEFAULT FALSE;
+
+      ALTER TABLE workspaces 
+      ADD COLUMN IF NOT EXISTS delete_security_code VARCHAR(6),
+      ADD COLUMN IF NOT EXISTS delete_security_code_expires_at TIMESTAMP WITH TIME ZONE;
     `);
     console.log('Migration successful');
   } catch (err) {

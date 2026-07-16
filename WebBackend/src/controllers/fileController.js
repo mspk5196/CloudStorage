@@ -48,7 +48,21 @@ export const getFiles = async (req, res) => {
       offset:   parseInt(offset),
     });
 
-    return res.json({ success: true, data: files, count: files.length });
+    // Enrich files with effective access levels
+    const userEmail = getUserEmail(req);
+    const enrichedFiles = [];
+    for (const f of files) {
+      const hasFull = await ACLModel.checkFileInheritedAccess(f.id, f.folder_id, req.params.workspaceId, authUserId, userEmail, 'FULL');
+      const hasWrite = hasFull ? true : await ACLModel.checkFileInheritedAccess(f.id, f.folder_id, req.params.workspaceId, authUserId, userEmail, 'WRITE');
+      const hasRead = hasWrite ? true : await ACLModel.checkFileInheritedAccess(f.id, f.folder_id, req.params.workspaceId, authUserId, userEmail, 'READ');
+      
+      enrichedFiles.push({
+        ...f,
+        accessLevel: hasFull ? 'FULL' : (hasWrite ? 'WRITE' : (hasRead ? 'READ' : 'NONE'))
+      });
+    }
+
+    return res.json({ success: true, data: enrichedFiles, count: enrichedFiles.length });
   } catch (err) {
     console.error('Get files error:', err);
     return res.status(err.message.includes('authorized') ? 403 : 500).json({

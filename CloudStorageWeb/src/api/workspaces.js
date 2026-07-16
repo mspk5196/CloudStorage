@@ -11,6 +11,8 @@ export const workspacesApi = {
   getOne:  (id)     => api.get(`/workspaces/${id}`),
   update:  (id, d)  => api.patch(`/workspaces/${id}`, d),
   delete:  (id)     => api.delete(`/workspaces/${id}`),
+  requestDelete: (id) => api.post(`/workspaces/${id}/delete-request`),
+  confirmDelete: (id, code) => api.post(`/workspaces/${id}/delete-confirm`, { code }),
 
   // Members
   getMembers:   (id)          => api.get(`/workspaces/${id}/members`),
