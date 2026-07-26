@@ -89,7 +89,9 @@ func (w *TaskWorker) processTask(task DeviceTask) error {
 		if !ok {
 			return fmt.Errorf("invalid path payload")
 		}
-		return os.RemoveAll(filepath.Join(w.storageRoot, relPath))
+		_ = os.Remove(GetDiskPath(w.storageRoot, relPath))
+		_ = os.RemoveAll(filepath.Join(w.storageRoot, relPath))
+		return nil
 
 	case "RENAME_FILE":
 		oldPath, _ := task.Payload["oldPath"].(string)
@@ -99,7 +101,9 @@ func (w *TaskWorker) processTask(task DeviceTask) error {
 		}
 		dir := filepath.Dir(oldPath)
 		newPath := filepath.Join(dir, newName)
-		return os.Rename(filepath.Join(w.storageRoot, oldPath), filepath.Join(w.storageRoot, newPath))
+		oldDisk := GetDiskPath(w.storageRoot, oldPath)
+		newDisk := GetEncryptedDiskPath(w.storageRoot, newPath)
+		return os.Rename(oldDisk, newDisk)
 
 	case "DOWNLOAD_FILE":
 		tempPath, _ := task.Payload["tempPath"].(string)
@@ -107,7 +111,7 @@ func (w *TaskWorker) processTask(task DeviceTask) error {
 		if tempPath == "" || targetPath == "" {
 			return fmt.Errorf("missing tempPath or targetPath")
 		}
-		localPath := filepath.Join(w.storageRoot, targetPath)
+		localPath := GetEncryptedDiskPath(w.storageRoot, targetPath)
 		return w.api.DownloadTaskFile(w.deviceToken, task.ID, tempPath, localPath)
 
 	case "UPLOAD_FILE":
@@ -116,10 +120,34 @@ func (w *TaskWorker) processTask(task DeviceTask) error {
 		if sourcePath == "" || tempPath == "" {
 			return fmt.Errorf("missing sourcePath or tempPath")
 		}
-		localPath := filepath.Join(w.storageRoot, sourcePath)
+		localPath := GetDiskPath(w.storageRoot, sourcePath)
 		return w.api.UploadTaskFile(w.deviceToken, task.ID, localPath, tempPath)
+
+	case "WIPE_DEVICE":
+		return w.wipeLocalStorage()
 
 	default:
 		return fmt.Errorf("unknown action: %s", task.Action)
 	}
+}
+
+func (w *TaskWorker) wipeLocalStorage() error {
+	if w.storageRoot == "" {
+		return fmt.Errorf("storageRoot is empty")
+	}
+	entries, err := os.ReadDir(w.storageRoot)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	for _, entry := range entries {
+		p := filepath.Join(w.storageRoot, entry.Name())
+		if err := os.RemoveAll(p); err != nil {
+			fmt.Printf("[TaskWorker] Warning removing %s during wipe: %v\n", p, err)
+		}
+	}
+	fmt.Println("[TaskWorker] Wiped all local storage files & folders at:", w.storageRoot)
+	return nil
 }

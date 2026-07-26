@@ -39,6 +39,11 @@ const SpinnerIcon = () => (
     <path d="M21 12a9 9 0 1 1-6.219-8.56"/>
   </svg>
 );
+const RefreshIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M21.5 2v6h-6M2.13 15.57a10 10 0 1 0 3.93-11.05l5.44 5.44"/>
+  </svg>
+);
 
 // ─── Step indicator ───────────────────────────────────────────
 const STEP_LABELS = ['Login', 'Workspace', 'Storage', 'Register'];
@@ -183,6 +188,20 @@ export default function App() {
   }
 
   // ── Step 2: Workspace selection ───────────────────────────
+  async function handleRefreshWorkspaces() {
+    setError('');
+    setLoading(true);
+    try {
+      const wsRes = await GetWorkspaces();
+      if (!wsRes.success) return err(wsRes.error || 'Failed to refresh workspaces.');
+      setWorkspaces(wsRes.data || []);
+    } catch (e) {
+      err(e.message || 'Failed to refresh workspaces');
+    } finally {
+      setLoading(false);
+    }
+  }
+
   function handleSelectWorkspace(ws) {
     setSelectedWorkspace(ws);
     setError('');
@@ -372,7 +391,25 @@ export default function App() {
         {/* ── Workspace selection ── */}
         {step === STEPS.WORKSPACE && (
           <div className="screen">
-            <h2 className="screen-title">Select Workspace</h2>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+              <h2 className="screen-title" style={{ margin: 0 }}>Select Workspace</h2>
+              <button
+                type="button"
+                className="btn btn-outline"
+                style={{
+                  width: 'auto', padding: '6px 12px', fontSize: '0.75rem', gap: 6,
+                  display: 'flex', alignItems: 'center', background: 'rgba(255,255,255,0.06)',
+                  border: '1px solid rgba(255,255,255,0.12)', color: 'var(--text-primary)',
+                  borderRadius: 6, cursor: 'pointer', opacity: loading ? 0.6 : 1
+                }}
+                onClick={handleRefreshWorkspaces}
+                disabled={loading}
+                title="Refresh workspace list"
+              >
+                {loading ? <SpinnerIcon /> : <RefreshIcon />}
+                <span>Refresh</span>
+              </button>
+            </div>
             <p className="screen-sub">Choose the workspace this device will serve storage for.</p>
             <div className="workspace-list">
               {workspaces.length === 0 && (

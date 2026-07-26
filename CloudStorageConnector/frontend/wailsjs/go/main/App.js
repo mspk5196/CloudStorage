@@ -49,3 +49,7 @@ export function SetTray(arg1) {
 export function StartGoogleOAuth() {
   return window['go']['main']['App']['StartGoogleOAuth']();
 }
+
+export function UploadLocalFile(arg1, arg2) {
+  return window['go']['main']['App']['UploadLocalFile'](arg1, arg2);
+}

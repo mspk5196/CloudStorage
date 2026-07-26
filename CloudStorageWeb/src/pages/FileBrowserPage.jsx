@@ -829,7 +829,7 @@ export default function FileBrowserPage() {
   async function handleDownloadFile(file) {
     setDownloading(file.id);
     try {
-      await filesApi.download(workspaceId, file.id, file.file_name);
+      await filesApi.download(workspaceId, file.id, file.file_name, file.file_extension);
     } catch (e) {
       alert(e.response?.data?.message || 'Download failed');
     } finally {

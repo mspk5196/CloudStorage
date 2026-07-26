@@ -43,15 +43,23 @@ export const filesApi = {
   },
 
   /** Download a file */
-  async download(workspaceId, fileId, fileName) {
+  async download(workspaceId, fileId, fileName, fileExtension) {
+    let downloadName = fileName || 'download';
+    if (fileExtension) {
+      const extStr = fileExtension.replace(/^\./, '');
+      if (!downloadName.toLowerCase().endsWith('.' + extStr.toLowerCase())) {
+        downloadName = `${downloadName}.${extStr}`;
+      }
+    }
     const blob = await this.getFileBlob(workspaceId, fileId);
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', fileName);
+    link.setAttribute('download', downloadName);
     document.body.appendChild(link);
     link.click();
     link.remove();
+    setTimeout(() => window.URL.revokeObjectURL(url), 1000);
   },
 
   /** Delete a file */

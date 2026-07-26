@@ -162,13 +162,38 @@ export const DeviceModel = {
     ]);
   },
 
-  /** Soft delete device */
+  /** Soft delete device & cascade delete DB records for files and folders */
   async delete(id, workspaceId) {
-    const result = await pool.query(`
-      UPDATE devices SET status = 'DELETED'
-      WHERE id = $1 AND workspace_id = $2
-    `, [id, workspaceId]);
-    return result.rowCount > 0;
+    const conn = await pool.connect();
+    try {
+      await conn.query('BEGIN');
+
+      const result = await conn.query(`
+        UPDATE devices SET status = 'DELETED'
+        WHERE id = $1 AND workspace_id = $2
+      `, [id, workspaceId]);
+
+      if (result.rowCount > 0) {
+        // Soft-delete files belonging to this device
+        await conn.query(`
+          UPDATE files SET status = 'DELETED', deleted_at = CURRENT_TIMESTAMP
+          WHERE device_id = $1
+        `, [id]);
+
+        // Delete folders belonging to this device
+        await conn.query(`
+          DELETE FROM folders WHERE device_id = $1
+        `, [id]);
+      }
+
+      await conn.query('COMMIT');
+      return result.rowCount > 0;
+    } catch (err) {
+      await conn.query('ROLLBACK');
+      throw err;
+    } finally {
+      conn.release();
+    }
   }
 };
 

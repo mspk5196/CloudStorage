@@ -113,7 +113,16 @@ export const downloadSharedFile = async (req, res) => {
     const interval = setInterval(() => {
       if (fs.existsSync(tempPath)) {
         clearInterval(interval);
-        res.download(tempPath, file.file_name, (err) => {
+        let downloadName = file.file_name || 'download';
+        if (file.file_extension) {
+          const extStr = file.file_extension.replace(/^\./, '');
+          if (!downloadName.toLowerCase().endsWith('.' + extStr.toLowerCase())) {
+            downloadName = `${downloadName}.${extStr}`;
+          }
+        }
+        res.setHeader('Content-Type', file.mime_type || 'application/octet-stream');
+        res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+        res.download(tempPath, downloadName, (err) => {
           if (!err) fs.unlink(tempPath, () => {});
         });
       } else {
@@ -252,7 +261,16 @@ export const downloadSharedFolderFile = async (req, res) => {
     const interval = setInterval(() => {
       if (fs.existsSync(tempPath)) {
         clearInterval(interval);
-        res.download(tempPath, file.file_name, (err) => {
+        let downloadName = file.file_name || 'download';
+        if (file.file_extension) {
+          const extStr = file.file_extension.replace(/^\./, '');
+          if (!downloadName.toLowerCase().endsWith('.' + extStr.toLowerCase())) {
+            downloadName = `${downloadName}.${extStr}`;
+          }
+        }
+        res.setHeader('Content-Type', file.mime_type || 'application/octet-stream');
+        res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+        res.download(tempPath, downloadName, (err) => {
           if (!err) fs.unlink(tempPath, () => {});
         });
       } else {

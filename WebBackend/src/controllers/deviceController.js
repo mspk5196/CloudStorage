@@ -1,5 +1,6 @@
 import { DeviceModel } from '../models/DeviceModel.js';
 import { WorkspaceModel } from '../models/WorkspaceModel.js';
+import { TaskModel } from '../models/TaskModel.js';
 
 function getAuthUserId(req) {
   const u = req.user;
@@ -93,10 +94,23 @@ export const deleteDevice = async (req, res) => {
     const authUserId = getAuthUserId(req);
     await verifyWorkspaceAccess(workspaceId, authUserId);
 
-    const deleted = await DeviceModel.delete(req.params.id, workspaceId);
+    const deviceId = parseInt(req.params.id);
+
+    // Queue WIPE_DEVICE task for connector to wipe physical storage on disk
+    try {
+      await TaskModel.create({
+        deviceId: deviceId,
+        action: 'WIPE_DEVICE',
+        payload: {}
+      });
+    } catch (taskErr) {
+      console.error('Failed to queue WIPE_DEVICE task:', taskErr);
+    }
+
+    const deleted = await DeviceModel.delete(deviceId, workspaceId);
     if (!deleted) return res.status(404).json({ success: false, message: 'Device not found' });
 
-    return res.json({ success: true, message: 'Device removed' });
+    return res.json({ success: true, message: 'Device removed and wipe task queued' });
   } catch (err) {
     console.error('Delete device error:', err);
     return res.status(err.message.includes('authorized') ? 403 : 500).json({ 

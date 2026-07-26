@@ -25,3 +25,5 @@ export function SetStoragePath(arg1:string):Promise<Record<string, any>>;
 export function SetTray(arg1:service.TrayService):Promise<void>;
 
 export function StartGoogleOAuth():Promise<Record<string, any>>;
+
+export function UploadLocalFile(arg1:string,arg2:string):Promise<Record<string, any>>;

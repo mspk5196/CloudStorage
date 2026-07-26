@@ -84,6 +84,19 @@ func (s *IndexerService) scanAndPush() {
 			return nil
 		}
 
+		// Skip temporary encryption files
+		if strings.HasSuffix(info.Name(), ".enc_tmp") {
+			return nil
+		}
+
+		// Ensure file is encrypted at rest on local storage
+		_ = EncryptFileInPlace(path)
+
+		realSize := info.Size()
+		if IsFileEncrypted(path) && realSize >= 20 {
+			realSize -= 20
+		}
+
 		relPath, err := filepath.Rel(s.storageRoot, path)
 		if err != nil {
 			return nil
@@ -97,13 +110,13 @@ func (s *IndexerService) scanAndPush() {
 		}
 
 		// Just a simple hash of the file path and size for now to avoid reading entire disk
-		hashStr := fmt.Sprintf("%x", sha256.Sum256([]byte(relPath+fmt.Sprint(info.Size()))))
+		hashStr := fmt.Sprintf("%x", sha256.Sum256([]byte(relPath+fmt.Sprint(realSize))))
 
 		files = append(files, FileIndexInfo{
 			FileName:       info.Name(),
 			FileExtension:  ext,
 			MimeType:       "application/octet-stream", // Placeholder
-			FileSize:       info.Size(),
+			FileSize:       realSize,
 			FileHash:       hashStr,
 			RelativePath:   relPath,
 			LastModifiedAt: info.ModTime().Format(time.RFC3339),

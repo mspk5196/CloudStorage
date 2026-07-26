@@ -6,6 +6,7 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -455,7 +457,114 @@ func (c *APIClient) CompleteTask(deviceToken string, taskID int, status string) 
 	return nil
 }
 
-// DownloadTaskFile downloads a file from the backend temp storage to a local path.
+// GetEncryptedDiskPath returns the obfuscated/encrypted disk path for a given logical relative path.
+func GetEncryptedDiskPath(storageRoot string, relPath string) string {
+	cleanRel := strings.ReplaceAll(relPath, "\\", "/")
+	cleanRel = strings.TrimPrefix(cleanRel, "/")
+
+	h := sha256.Sum256([]byte(cleanRel))
+	hashHex := hex.EncodeToString(h[:])
+
+	obfuscatedName := fmt.Sprintf("enc_%s.dat", hashHex[:32])
+	return filepath.Join(storageRoot, obfuscatedName)
+}
+
+// GetDiskPath returns the physical file path for a logical relative path.
+// It checks for obfuscated path first; if not found, checks raw path (and migrates it).
+func GetDiskPath(storageRoot string, relPath string) string {
+	encPath := GetEncryptedDiskPath(storageRoot, relPath)
+	if _, err := os.Stat(encPath); err == nil {
+		return encPath
+	}
+
+	rawPath := filepath.Join(storageRoot, filepath.FromSlash(relPath))
+	if _, err := os.Stat(rawPath); err == nil {
+		_ = EncryptFileInPlace(rawPath)
+		_ = os.MkdirAll(filepath.Dir(encPath), 0755)
+		if err := os.Rename(rawPath, encPath); err == nil {
+			return encPath
+		}
+		return rawPath
+	}
+
+	return encPath
+}
+
+var mspkMagicHeader = []byte{'M', 'S', 'P', 'K'}
+
+// IsFileEncrypted checks if a file on disk has the MSPK encryption header.
+func IsFileEncrypted(filePath string) bool {
+	f, err := os.Open(filePath)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+
+	header := make([]byte, 4)
+	n, err := f.Read(header)
+	if err != nil || n < 4 {
+		return false
+	}
+	return bytes.Equal(header, mspkMagicHeader)
+}
+
+// EncryptFileInPlace encrypts a plain-text file in-place if it is not already encrypted.
+func EncryptFileInPlace(filePath string) error {
+	if IsFileEncrypted(filePath) {
+		return nil
+	}
+
+	srcFile, err := os.Open(filePath)
+	if err != nil {
+		return err
+	}
+	defer srcFile.Close()
+
+	tmpPath := filePath + ".enc_tmp"
+	dstFile, err := os.Create(tmpPath)
+	if err != nil {
+		return err
+	}
+
+	if _, err := dstFile.Write(mspkMagicHeader); err != nil {
+		dstFile.Close()
+		os.Remove(tmpPath)
+		return err
+	}
+
+	iv := make([]byte, aes.BlockSize)
+	if _, err := rand.Read(iv); err != nil {
+		dstFile.Close()
+		os.Remove(tmpPath)
+		return err
+	}
+	if _, err := dstFile.Write(iv); err != nil {
+		dstFile.Close()
+		os.Remove(tmpPath)
+		return err
+	}
+
+	stream, err := getEncryptionStream(iv)
+	if err != nil {
+		dstFile.Close()
+		os.Remove(tmpPath)
+		return err
+	}
+	encWriter := &cipher.StreamWriter{S: stream, W: dstFile}
+
+	if _, err := io.Copy(encWriter, srcFile); err != nil {
+		dstFile.Close()
+		os.Remove(tmpPath)
+		return err
+	}
+
+	srcFile.Close()
+	dstFile.Close()
+
+	return os.Rename(tmpPath, filePath)
+}
+
+// DownloadTaskFile downloads a file from the backend temp storage and ENCRYPTS it onto the local physical drive.
 func (c *APIClient) DownloadTaskFile(deviceToken string, taskID int, tempPath string, localPath string) error {
 	reqURL := fmt.Sprintf("%s/api/devices/tasks/%d/download?tempPath=%s", c.baseURL, taskID, tempPath)
 	req, err := http.NewRequest("GET", reqURL, nil)
@@ -485,30 +594,38 @@ func (c *APIClient) DownloadTaskFile(deviceToken string, taskID int, tempPath st
 	}
 	defer outFile.Close()
 
-	// Read the first 16 bytes as IV
-	iv := make([]byte, aes.BlockSize)
-	if _, err := io.ReadFull(resp.Body, iv); err != nil {
+	// Write magic header (4 bytes)
+	if _, err := outFile.Write(mspkMagicHeader); err != nil {
 		return err
 	}
-	// Create CTR stream reader
+
+	// Generate random 16-byte IV for at-rest encryption
+	iv := make([]byte, aes.BlockSize)
+	if _, err := rand.Read(iv); err != nil {
+		return err
+	}
+
+	// Write 16-byte IV header to local file
+	if _, err := outFile.Write(iv); err != nil {
+		return err
+	}
+
+	// Create CTR stream writer to encrypt stream onto disk
 	stream, err := getEncryptionStream(iv)
 	if err != nil {
 		return err
 	}
-	decReader := &cipher.StreamReader{S: stream, R: resp.Body}
+	encWriter := &cipher.StreamWriter{S: stream, W: outFile}
 
 	totalBytes := resp.ContentLength
-	if totalBytes > int64(aes.BlockSize) {
-		totalBytes -= int64(aes.BlockSize)
-	}
 
 	if totalBytes <= 0 {
-		_, err = io.Copy(outFile, decReader)
+		_, err = io.Copy(encWriter, resp.Body)
 		return err
 	}
 
 	reader := &ProgressReader{
-		Reader: decReader,
+		Reader: resp.Body,
 		Total:  totalBytes,
 		OnProgress: func(transferred int64) {
 			pct := int((float64(transferred) / float64(totalBytes)) * 100)
@@ -516,12 +633,15 @@ func (c *APIClient) DownloadTaskFile(deviceToken string, taskID int, tempPath st
 		},
 	}
 
-	_, err = io.Copy(outFile, reader)
+	_, err = io.Copy(encWriter, reader)
 	return err
 }
 
-// UploadTaskFile uploads a local file to the backend temp storage.
+// UploadTaskFile reads an ENCRYPTED local file from physical disk, DECRYPTS it on the fly, and uploads plain-text to backend.
 func (c *APIClient) UploadTaskFile(deviceToken string, taskID int, localPath string, tempPath string) error {
+	// First ensure file is encrypted if it was added unencrypted by user
+	_ = EncryptFileInPlace(localPath)
+
 	file, err := os.Open(localPath)
 	if err != nil {
 		return err
@@ -534,6 +654,24 @@ func (c *APIClient) UploadTaskFile(deviceToken string, taskID int, localPath str
 	}
 	totalBytes := fileInfo.Size()
 
+	// Read 20-byte header from local encrypted file
+	var decReader io.Reader = file
+	if totalBytes >= 20 {
+		hdr := make([]byte, 20)
+		if _, err := io.ReadFull(file, hdr); err == nil && bytes.Equal(hdr[:4], mspkMagicHeader) {
+			iv := hdr[4:20]
+			stream, err := getEncryptionStream(iv)
+			if err == nil {
+				decReader = &cipher.StreamReader{S: stream, R: file}
+				totalBytes -= 20
+			} else {
+				file.Seek(0, io.SeekStart)
+			}
+		} else {
+			file.Seek(0, io.SeekStart)
+		}
+	}
+
 	body := &bytes.Buffer{}
 	writer := multipart.NewWriter(body)
 	_ = writer.WriteField("tempPath", tempPath)
@@ -543,25 +681,9 @@ func (c *APIClient) UploadTaskFile(deviceToken string, taskID int, localPath str
 		return err
 	}
 
-	// Generate random IV
-	iv := make([]byte, aes.BlockSize)
-	if _, err := rand.Read(iv); err != nil {
-		return err
-	}
-	// Write IV to the output part first
-	if _, err := part.Write(iv); err != nil {
-		return err
-	}
-	// Create CTR stream writer
-	stream, err := getEncryptionStream(iv)
-	if err != nil {
-		return err
-	}
-	encWriter := &cipher.StreamWriter{S: stream, W: part}
-
-	// We wrap the file reader to track progress during the io.Copy into the buffer
+	// We wrap decReader to track progress during streaming
 	reader := &ProgressReader{
-		Reader: file,
+		Reader: decReader,
 		Total:  totalBytes,
 		OnProgress: func(transferred int64) {
 			pct := int((float64(transferred) / float64(totalBytes)) * 100)
@@ -569,7 +691,7 @@ func (c *APIClient) UploadTaskFile(deviceToken string, taskID int, localPath str
 		},
 	}
 
-	if _, err := io.Copy(encWriter, reader); err != nil {
+	if _, err := io.Copy(part, reader); err != nil {
 		return err
 	}
 	writer.Close()
@@ -592,6 +714,48 @@ func (c *APIClient) UploadTaskFile(deviceToken string, taskID int, localPath str
 		return fmt.Errorf("upload failed with status %d", resp.StatusCode)
 	}
 	return nil
+}
+
+// EncryptFileToLocal encrypts a plain-text source file directly into targetPath on physical storage root using AES-256-CTR + IV.
+func EncryptFileToLocal(sourcePath string, targetPath string) error {
+	srcFile, err := os.Open(sourcePath)
+	if err != nil {
+		return err
+	}
+	defer srcFile.Close()
+
+	if err := os.MkdirAll(filepath.Dir(targetPath), 0755); err != nil {
+		return err
+	}
+
+	dstFile, err := os.Create(targetPath)
+	if err != nil {
+		return err
+	}
+	defer dstFile.Close()
+
+	// Write magic header (4 bytes)
+	if _, err := dstFile.Write(mspkMagicHeader); err != nil {
+		return err
+	}
+
+	// Write random IV (16 bytes)
+	iv := make([]byte, aes.BlockSize)
+	if _, err := rand.Read(iv); err != nil {
+		return err
+	}
+	if _, err := dstFile.Write(iv); err != nil {
+		return err
+	}
+
+	stream, err := getEncryptionStream(iv)
+	if err != nil {
+		return err
+	}
+	encWriter := &cipher.StreamWriter{S: stream, W: dstFile}
+
+	_, err = io.Copy(encWriter, srcFile)
+	return err
 }
 
 // UpdateTaskProgress reports task progress to the backend.

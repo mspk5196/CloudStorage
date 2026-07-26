@@ -534,17 +534,23 @@ export default function SharedPage() {
   async function handleDownloadFile(file) {
     setDownloading(file.id);
     try {
-      // Need to use filesApi, but we have to pass workspaceId.
-      // Shared files should return workspaceId as part of their data from the query.
+      let downloadName = file.file_name || 'download';
+      if (file.file_extension) {
+        const extStr = file.file_extension.replace(/^\./, '');
+        if (!downloadName.toLowerCase().endsWith('.' + extStr.toLowerCase())) {
+          downloadName = `${downloadName}.${extStr}`;
+        }
+      }
       const res = await api.get(`/files/workspace/${file.workspace_id}/${file.id}/download`, { responseType: 'blob' });
       const blob = res.data;
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.setAttribute('download', file.file_name);
+      link.setAttribute('download', downloadName);
       document.body.appendChild(link);
       link.click();
       link.remove();
+      setTimeout(() => window.URL.revokeObjectURL(url), 1000);
     } catch (e) {
       alert(e.response?.data?.message || 'Download failed');
     } finally {

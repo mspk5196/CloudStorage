@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"net"
@@ -409,6 +410,71 @@ func (a *App) Disconnect() map[string]interface{} {
 	}
 
 	return map[string]interface{}{"success": true}
+}
+
+// UploadLocalFile encrypts a local file directly into the physical storage root and pushes metadata to WebBackend (fast local upload).
+func (a *App) UploadLocalFile(sourcePath string, relativeDir string) map[string]interface{} {
+	if a.cfg == nil || a.cfg.DeviceToken == "" || a.cfg.StoragePath == "" {
+		return map[string]interface{}{"success": false, "error": "Device is not registered or storage path is not configured"}
+	}
+
+	info, err := os.Stat(sourcePath)
+	if err != nil {
+		return map[string]interface{}{"success": false, "error": fmt.Sprintf("File error: %v", err)}
+	}
+
+	fileName := filepath.Base(sourcePath)
+	var relPath string
+	if relativeDir != "" {
+		relPath = filepath.Join(relativeDir, fileName)
+	} else {
+		relPath = fileName
+	}
+	relPath = filepath.ToSlash(relPath)
+
+	targetPath := service.GetEncryptedDiskPath(a.cfg.StoragePath, relPath)
+
+	// Encrypt source file directly into target physical storage path
+	if err := service.EncryptFileToLocal(sourcePath, targetPath); err != nil {
+		return map[string]interface{}{"success": false, "error": fmt.Sprintf("Encryption failed: %v", err)}
+	}
+
+	ext := filepath.Ext(fileName)
+	if ext != "" {
+		ext = ext[1:]
+	}
+
+	hashStr := fmt.Sprintf("%x", sha256.Sum256([]byte(relPath+fmt.Sprint(info.Size()))))
+
+	// Push file metadata to WebBackend DB
+	req := service.IndexFilesRequest{
+		WorkspaceID: a.cfg.WorkspaceID,
+		Files: []service.FileIndexInfo{
+			{
+				FileName:       fileName,
+				FileExtension:  ext,
+				MimeType:       "application/octet-stream",
+				FileSize:       info.Size(),
+				FileHash:       hashStr,
+				RelativePath:   relPath,
+				LastModifiedAt: info.ModTime().Format(time.RFC3339),
+			},
+		},
+	}
+
+	if err := a.api.IndexFiles(a.cfg.DeviceToken, req); err != nil {
+		return map[string]interface{}{"success": false, "error": fmt.Sprintf("Failed to index file in database: %v", err)}
+	}
+
+	if a.idx != nil {
+		a.idx.ForceScan()
+	}
+
+	return map[string]interface{}{
+		"success":      true,
+		"fileName":     fileName,
+		"relativePath": relPath,
+	}
 }
 
 // GetDefaultStoragePath returns the suggested storage path for this OS user.
