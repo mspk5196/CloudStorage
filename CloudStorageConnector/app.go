@@ -482,6 +482,27 @@ func (a *App) GetDefaultStoragePath() string {
 	return filepath.Join(os.Getenv("USERPROFILE"), "MSPK Cloud")
 }
 
+const AppVersion = "1.0.0"
+
+// CheckForUpdates checks if a newer version of the connector application is available on the backend.
+func (a *App) CheckForUpdates() map[string]interface{} {
+	res, err := a.api.CheckForUpdates(AppVersion)
+	if err != nil {
+		return map[string]interface{}{
+			"success": false,
+			"error":   err.Error(),
+		}
+	}
+	return map[string]interface{}{
+		"success":         true,
+		"updateAvailable": res.UpdateAvailable,
+		"currentVersion":  AppVersion,
+		"latestVersion":   res.LatestVersion,
+		"releaseNotes":    res.ReleaseNotes,
+		"downloadUrl":     res.DownloadURL,
+	}
+}
+
 // ─────────────────────────────────────────────────────────────
 // Helpers
 // ─────────────────────────────────────────────────────────────

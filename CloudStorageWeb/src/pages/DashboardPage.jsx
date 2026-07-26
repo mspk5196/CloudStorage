@@ -352,9 +352,14 @@ export default function DashboardPage() {
               Your files stay on your machine — MSPK only handles connectivity.
             </p>
           </div>
-          <button type="button" className="btn btn-primary" style={{ width: 'auto', padding: '10px 20px', gap: 8, flexShrink: 0 }}>
+          <a
+            href="http://localhost:5000/api/connector/download/latest"
+            download
+            className="btn btn-primary"
+            style={{ width: 'auto', padding: '10px 20px', gap: 8, flexShrink: 0, textDecoration: 'none' }}
+          >
             <DownloadIcon /> Download Connector
-          </button>
+          </a>
         </div>
       </main>
 

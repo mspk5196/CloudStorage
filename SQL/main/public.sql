@@ -17,6 +17,19 @@
 
 
 -- ----------------------------
+-- Table structure for connector_releases
+-- ----------------------------
+CREATE TABLE IF NOT EXISTS "public"."connector_releases" (
+  "id" SERIAL PRIMARY KEY,
+  "version" VARCHAR(50) NOT NULL UNIQUE,
+  "release_notes" TEXT,
+  "file_path" TEXT NOT NULL,
+  "file_size" BIGINT DEFAULT 0,
+  "is_latest" BOOLEAN DEFAULT true,
+  "created_at" TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ----------------------------
 -- Sequence structure for activity_logs_id_seq
 -- ----------------------------
 DROP SEQUENCE IF EXISTS "public"."activity_logs_id_seq";

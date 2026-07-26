@@ -14,6 +14,7 @@ import TransferWidget         from './components/TransferWidget.jsx'
 import SharedPage             from './pages/SharedPage.jsx'
 import SharedLinkPage         from './pages/SharedLinkPage.jsx'
 import VerifyInvitePage       from './pages/VerifyInvitePage.jsx'
+import ReleasePage            from './pages/ReleasePage.jsx'
 import { GoogleOAuthProvider } from '@react-oauth/google';
 
 function Protected({ children }) {
@@ -26,7 +27,10 @@ export default function App() {
   return (
     <GoogleOAuthProvider clientId={googleClientId}>
       <Routes>
-        {/* Public routes */}
+        {/* Public landing & static release page as initial home route */}
+        <Route path="/"                element={<ReleasePage />} />
+        <Route path="/releases"        element={<ReleasePage />} />
+        <Route path="/download"        element={<ReleasePage />} />
         <Route path="/login"           element={<LoginPage />} />
         <Route path="/register"        element={<RegisterPage />} />
         <Route path="/verify-email"    element={<VerifyEmailPage />} />
@@ -49,9 +53,8 @@ export default function App() {
         {/* Shared items */}
         <Route path="/shared"         element={<Protected><SharedPage /></Protected>} />
 
-        {/* Default redirect */}
-        <Route path="/" element={<Navigate to="/dashboard" replace />} />
-        <Route path="*" element={<Navigate to="/dashboard" replace />} />
+        {/* Default fallback */}
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       <TransferWidget />
     </GoogleOAuthProvider>

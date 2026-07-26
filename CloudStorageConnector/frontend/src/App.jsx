@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Login, StartGoogleOAuth, GetWorkspaces, RegisterDevice, GetConnectionState, GetHostname, GetDefaultStoragePath, SetStoragePath, Disconnect, GetDiskInfo } from '../wailsjs/go/main/App';
+import { Login, StartGoogleOAuth, GetWorkspaces, RegisterDevice, GetConnectionState, GetHostname, GetDefaultStoragePath, SetStoragePath, Disconnect, GetDiskInfo, CheckForUpdates } from '../wailsjs/go/main/App';
 import './App.css';
 
 // ─── Step constants ───────────────────────────────────────────
@@ -133,7 +133,30 @@ export default function App() {
   // Disk info (fetched after storage path is confirmed)
   const [diskInfo, setDiskInfo] = useState(null);
 
-  // ── On mount: check if already registered ─────────────────
+  // Software update state
+  const [updateInfo, setUpdateInfo] = useState(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+
+  async function handleCheckForUpdates(quiet = false) {
+    if (!quiet) setCheckingUpdate(true);
+    try {
+      const res = await CheckForUpdates();
+      if (res.success) {
+        setUpdateInfo(res);
+        if (!quiet && !res.updateAvailable) {
+          alert(`You are running the latest version (v${res.currentVersion}).`);
+        }
+      } else if (!quiet) {
+        alert(res.error || 'Failed to check for updates.');
+      }
+    } catch (e) {
+      if (!quiet) alert(e.message || 'Error checking for updates');
+    } finally {
+      if (!quiet) setCheckingUpdate(false);
+    }
+  }
+
+  // ── On mount: check if already registered & check updates ────
   useEffect(() => {
     GetConnectionState().then(state => {
       if (state.connected) {
@@ -143,6 +166,8 @@ export default function App() {
         setStep(STEPS.LOGIN);
       }
     }).catch(() => setStep(STEPS.LOGIN));
+
+    handleCheckForUpdates(true);
   }, []);
 
   const err = (msg) => { setError(msg); setLoading(false); };
@@ -284,9 +309,20 @@ export default function App() {
           <div className="brand-icon"><CloudIcon /></div>
           <div>
             <div className="brand-name">MSPK Connector</div>
-            <div className="brand-sub">Storage Agent</div>
+            <div className="brand-sub">Developed by MSPK Apps™ (mspkapps.in)</div>
           </div>
         </div>
+        <button
+          type="button"
+          className="btn btn-outline"
+          style={{ width: 'auto', padding: '6px 12px', fontSize: '0.72rem', gap: 6, display: 'flex', alignItems: 'center' }}
+          onClick={() => handleCheckForUpdates(false)}
+          disabled={checkingUpdate}
+          title="Check for updates"
+        >
+          {checkingUpdate ? <SpinnerIcon /> : <RefreshIcon />}
+          <span>{checkingUpdate ? 'Checking…' : 'Check for Updates'}</span>
+        </button>
       </div>
 
       {/* Step Indicator (only during setup steps) */}
@@ -301,6 +337,25 @@ export default function App() {
             <div className="status-dot online pulse" />
             <h2 className="screen-title">Connected</h2>
             <p className="screen-sub">Your device is online and sending heartbeats.</p>
+
+            {updateInfo?.updateAvailable && (
+              <div style={{ margin: '12px 0 16px', padding: '12px 14px', background: 'rgba(59,130,246,0.12)', border: '1px solid rgba(59,130,246,0.3)', borderRadius: 10, textAlign: 'left', width: '100%' }}>
+                <div style={{ fontWeight: 700, fontSize: '0.85rem', color: '#60a5fa', marginBottom: 4 }}>
+                  🚀 New Update Available (v{updateInfo.latestVersion})
+                </div>
+                <div style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.7)', marginBottom: 8, whiteSpace: 'pre-wrap' }}>
+                  {updateInfo.releaseNotes || 'A new version of MSPK Storage Connector is available.'}
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ padding: '6px 14px', fontSize: '0.75rem', width: 'auto' }}
+                  onClick={() => window.open('http://localhost:5000/releases', '_blank')}
+                >
+                  Download Update v{updateInfo.latestVersion}
+                </button>
+              </div>
+            )}
 
             <div className="info-card">
               <div className="info-row">

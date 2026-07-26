@@ -12,6 +12,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -875,4 +876,31 @@ func getEncryptionStream(iv []byte) (cipher.Stream, error) {
 		return nil, err
 	}
 	return cipher.NewCTR(block, iv), nil
+}
+
+type UpdateCheckResult struct {
+	UpdateAvailable bool   `json:"updateAvailable"`
+	LatestVersion   string `json:"latestVersion"`
+	ReleaseNotes   string `json:"releaseNotes"`
+	DownloadURL    string `json:"downloadUrl"`
+}
+
+// CheckForUpdates checks if a newer version of the connector exists on the backend.
+func (c *APIClient) CheckForUpdates(currentVersion string) (*UpdateCheckResult, error) {
+	reqURL := fmt.Sprintf("%s/api/connector/check-update?version=%s", c.baseURL, url.QueryEscape(currentVersion))
+	resp, err := c.client.Get(reqURL)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("check updates failed with status %d", resp.StatusCode)
+	}
+
+	var res UpdateCheckResult
+	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
+		return nil, err
+	}
+	return &res, nil
 }

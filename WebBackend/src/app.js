@@ -13,6 +13,7 @@ import aclRoutes       from './routes/aclRoutes.js';
 import taskRoutes      from './routes/taskRoutes.js';
 import sharedRoutes    from './routes/sharedRoutes.js';
 import auditRoutes     from './routes/auditRoutes.js';
+import releaseRoutes   from './routes/releaseRoutes.js';
 import { auditMiddleware } from './middleware/auditMiddleware.js';
 
 const app = express();
@@ -44,6 +45,7 @@ app.use(auditMiddleware);
 // Routes
 // ---------------------------------------------------------------------------
 app.use('/api/shared', sharedRoutes);
+app.use('/api/connector', releaseRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/workspaces', workspaceRoutes);
 app.use('/api/workspaces/:workspaceId/members', memberRoutes);

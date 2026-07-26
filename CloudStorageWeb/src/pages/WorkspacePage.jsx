@@ -529,9 +529,14 @@ export default function WorkspacePage() {
                       Install the MSPK Connector on a Windows PC, sign in, and select this workspace
                       to register it as a storage device.
                     </p>
-                    <Link to="/dashboard" className="btn btn-primary" style={{ width: 'auto', padding: '10px 20px' }}>
+                    <a
+                      href="http://localhost:5000/api/connector/download/latest"
+                      download
+                      className="btn btn-primary"
+                      style={{ width: 'auto', padding: '10px 20px', textDecoration: 'none' }}
+                    >
                       Download Connector
-                    </Link>
+                    </a>
                   </div>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
