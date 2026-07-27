@@ -1,10 +1,14 @@
 package service
 
 import (
+	_ "embed"
 	"fmt"
 
 	"github.com/getlantern/systray"
 )
+
+//go:embed icon.ico
+var trayIconBytes []byte
 
 // TrayService manages the Windows system-tray icon and menu.
 // It exposes callbacks so main.go can wire up window show/hide/quit actions.
@@ -56,7 +60,7 @@ func (t *TrayService) onReady() {
 	// Set the icon — use embedded bytes or load from file.
 	// For now we use a small hard-coded 1×1 ICO placeholder; replace with
 	// your real icon bytes via go:embed in the final build.
-	systray.SetIcon(defaultIcon())
+	systray.SetIcon(trayIconBytes)
 	systray.SetTitle("MSPK Connector")
 	systray.SetTooltip("MSPK Cloud Storage Connector")
 

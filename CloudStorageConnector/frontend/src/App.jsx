@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Login, StartGoogleOAuth, GetWorkspaces, RegisterDevice, GetConnectionState, GetHostname, GetDefaultStoragePath, SetStoragePath, Disconnect, GetDiskInfo, CheckForUpdates } from '../wailsjs/go/main/App';
+import mspkLogo from './assets/images/MSPK_APPS_LOGO.png';
 import './App.css';
 
 // ─── Step constants ───────────────────────────────────────────
@@ -306,7 +307,7 @@ export default function App() {
       {/* Header */}
       <div className="header">
         <div className="brand">
-          <div className="brand-icon"><CloudIcon /></div>
+          <div className="brand-icon"><img src={mspkLogo} alt="MSPK Apps Logo" className="brand-logo-img" /></div>
           <div>
             <div className="brand-name">MSPK Connector</div>
             <div className="brand-sub">Developed by MSPK Apps™ (mspkapps.in)</div>

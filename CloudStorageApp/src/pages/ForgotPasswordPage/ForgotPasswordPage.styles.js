@@ -1,0 +1,70 @@
+import { StyleSheet } from 'react-native';
+
+export const styles = StyleSheet.create({
+    container: {
+        flex: 1,
+        backgroundColor: '#0a0f1c',
+        padding: 24,
+        justifyContent: 'center',
+    },
+    headerContainer: {
+        alignItems: 'center',
+        marginBottom: 28,
+    },
+    title: {
+        fontSize: 24,
+        fontWeight: 'bold',
+        color: '#f8fafc',
+        marginBottom: 8,
+    },
+    subtitle: {
+        fontSize: 14,
+        color: '#94a3b8',
+        textAlign: 'center',
+    },
+    formCard: {
+        backgroundColor: '#111827',
+        borderRadius: 16,
+        padding: 20,
+        borderWidth: 1,
+        borderColor: '#1e293b',
+    },
+    label: {
+        fontSize: 14,
+        fontWeight: '600',
+        color: '#cbd5e1',
+        marginBottom: 8,
+    },
+    input: {
+        backgroundColor: '#1a2236',
+        borderRadius: 10,
+        padding: 14,
+        color: '#f1f5f9',
+        fontSize: 15,
+        borderWidth: 1,
+        borderColor: '#334155',
+    },
+    button: {
+        backgroundColor: '#3b82f6',
+        borderRadius: 10,
+        paddingVertical: 14,
+        alignItems: 'center',
+        marginTop: 20,
+    },
+    buttonDisabled: {
+        opacity: 0.6,
+    },
+    buttonText: {
+        color: '#ffffff',
+        fontSize: 16,
+        fontWeight: 'bold',
+    },
+    backBtn: {
+        marginTop: 16,
+        alignItems: 'center',
+    },
+    backText: {
+        color: '#94a3b8',
+        fontSize: 14,
+    },
+});
