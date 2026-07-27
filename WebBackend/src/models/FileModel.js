@@ -27,6 +27,18 @@ export const FileModel = {
     try {
       await conn.query('BEGIN');
 
+      await conn.query(`ALTER TABLE folders ALTER COLUMN created_by_auth_user_id DROP NOT NULL`).catch(() => {});
+
+      // Resolve default created_by auth user ID (workspace owner) for folder auto-creations
+      let defaultCreatedBy = null;
+      const { rows: wsRows } = await conn.query(
+        `SELECT owner_auth_user_id FROM workspaces WHERE id = $1`,
+        [workspaceId]
+      );
+      if (wsRows.length > 0 && wsRows[0].owner_auth_user_id) {
+        defaultCreatedBy = wsRows[0].owner_auth_user_id;
+      }
+
       let inserted = 0;
       let updated  = 0;
 
@@ -53,11 +65,12 @@ export const FileModel = {
               currentParent = rows[0].id;
             } else {
               // Folder doesn't exist, create it
+              const createdBy = f.createdByAuthUserId || defaultCreatedBy;
               const insertQuery = `
-                INSERT INTO folders (workspace_id, device_id, parent_folder_id, name)
-                VALUES ($1, $2, $3, $4) RETURNING id
+                INSERT INTO folders (workspace_id, device_id, parent_folder_id, name, created_by_auth_user_id)
+                VALUES ($1, $2, $3, $4, $5) RETURNING id
               `;
-              const insertParams = [workspaceId, deviceId, currentParent || null, folderName];
+              const insertParams = [workspaceId, deviceId, currentParent || null, folderName, createdBy];
               const { rows: newFolder } = await conn.query(insertQuery, insertParams);
               currentParent = newFolder[0].id;
             }

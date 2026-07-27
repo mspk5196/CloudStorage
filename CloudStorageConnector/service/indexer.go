@@ -80,12 +80,17 @@ func (s *IndexerService) scanAndPush() {
 		if err != nil {
 			return nil // Skip files we can't access
 		}
+		nameUpper := strings.ToUpper(info.Name())
 		if info.IsDir() {
+			// Skip entering system/recycle bin/hidden directories
+			if strings.HasPrefix(nameUpper, "$") || nameUpper == "SYSTEM VOLUME INFORMATION" || info.Name() == ".git" {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 
-		// Skip temporary encryption files
-		if strings.HasSuffix(info.Name(), ".enc_tmp") {
+		// Skip temporary encryption files and system files
+		if strings.HasPrefix(nameUpper, "$") || nameUpper == "DESKTOP.INI" || nameUpper == "THUMBS.DB" || strings.HasSuffix(info.Name(), ".enc_tmp") {
 			return nil
 		}
 
