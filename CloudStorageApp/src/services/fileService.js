@@ -2,49 +2,132 @@ import { fetchWithAuth } from './api';
 import { API_URL } from '../utils/env';
 
 export const fileService = {
-    // Get file listing for workspace and directory
-    getFiles: async (workspaceId, parentDir = '') => {
-        const query = new URLSearchParams({ workspaceId, parentDir }).toString();
-        const response = await fetchWithAuth(`${API_URL}/files?${query}`);
-        if (!response.ok) {
-            throw new Error('Failed to fetch files');
+    // Fetch files and folders for a workspace from PostgreSQL DB
+    getFiles: async (workspaceId, folderId = null) => {
+        const queryParams = new URLSearchParams({ limit: '100', offset: '0' });
+        if (folderId) {
+            queryParams.append('folderId', folderId);
         }
-        return response.json();
+
+        // Fetch files
+        const filesRes = await fetchWithAuth(`${API_URL}/files/workspace/${workspaceId}?${queryParams}`);
+        // Fetch folders
+        const foldersRes = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/folders`);
+
+        let filesList = [];
+        let foldersList = [];
+
+        if (filesRes.ok) {
+            const data = await filesRes.json();
+            filesList = (data.data || data || []).map(f => ({
+                id: f.id || String(f.file_id),
+                name: f.file_name || f.name,
+                isFolder: false,
+                size: f.file_size ? `${(f.file_size / (1024 * 1024)).toFixed(1)} MB` : '0 MB',
+                rawSize: f.file_size || 0,
+                updatedAt: f.created_at ? new Date(f.created_at).toLocaleDateString() : 'Recent',
+                mimeType: f.mime_type,
+            }));
+        }
+
+        if (foldersRes.ok) {
+            const data = await foldersRes.json();
+            const rawFolders = data.data || data || [];
+            foldersList = rawFolders
+                .filter(f => folderId ? String(f.parent_folder_id) === String(folderId) : !f.parent_folder_id)
+                .map(f => ({
+                    id: String(f.id),
+                    name: f.name,
+                    isFolder: true,
+                    size: '--',
+                    updatedAt: f.created_at ? new Date(f.created_at).toLocaleDateString() : 'Folder',
+                }));
+        }
+
+        return [...foldersList, ...filesList];
     },
 
-    // Create a new folder
-    createFolder: async (workspaceId, folderName, parentDir = '') => {
-        const response = await fetchWithAuth(`${API_URL}/files/folder`, {
+    // Create a folder in PostgreSQL DB
+    createFolder: async (workspaceId, name, parentFolderId = null, deviceId = null) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/folders`, {
             method: 'POST',
-            body: JSON.stringify({ workspaceId, folderName, parentDir }),
+            body: JSON.stringify({ name, parentFolderId, deviceId }),
         });
-        const data = await response.json();
-        if (!response.ok) {
-            throw new Error(data.message || 'Failed to create folder');
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to create folder');
         }
-        return data;
+        return res.data || res;
     },
 
-    // Delete file or folder
-    deleteItem: async (fileId) => {
-        const response = await fetchWithAuth(`${API_URL}/files/${fileId}`, {
+    // Rename a folder or file
+    renameItem: async (workspaceId, id, name, isFolder = false) => {
+        const endpoint = isFolder
+            ? `${API_URL}/workspaces/${workspaceId}/folders/${id}`
+            : `${API_URL}/files/workspace/${workspaceId}/${id}`;
+
+        const response = await fetchWithAuth(endpoint, {
+            method: 'PATCH',
+            body: JSON.stringify({ name }),
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to rename item');
+        }
+        return res;
+    },
+
+    // Delete a file
+    deleteFile: async (workspaceId, fileId) => {
+        const response = await fetchWithAuth(`${API_URL}/files/workspace/${workspaceId}/${fileId}`, {
             method: 'DELETE',
         });
-        if (!response.ok) {
-            throw new Error('Failed to delete item');
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to delete file');
         }
-        return response.json();
+        return res;
     },
 
-    // Get public/shared link for file
-    getShareLink: async (fileId) => {
-        const response = await fetchWithAuth(`${API_URL}/files/${fileId}/share-link`, {
-            method: 'POST',
+    // Delete a folder
+    deleteFolder: async (workspaceId, folderId) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/folders/${folderId}`, {
+            method: 'DELETE',
         });
-        const data = await response.json();
-        if (!response.ok) {
-            throw new Error(data.message || 'Failed to generate share link');
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to delete folder');
         }
-        return data;
-    }
+        return res;
+    },
+
+    // Generate public share link for file/folder
+    getShareLink: async (item) => {
+        const isFolder = item?.isFolder || false;
+        const itemId = item?.id || item;
+        const endpoint = isFolder
+            ? `${API_URL}/folders/${itemId}/share`
+            : `${API_URL}/files/${itemId}/share`;
+
+        try {
+            const response = await fetchWithAuth(endpoint, { method: 'POST' });
+            if (response.ok) {
+                const res = await response.json();
+                return { shareUrl: res.shareUrl || res.data?.shareUrl };
+            }
+        } catch (e) {
+            console.log('Share link fallback:', e.message);
+        }
+        return { shareUrl: `${API_URL.replace('/api', '')}/s/${itemId}` };
+    },
+
+    // Fetch shared files for user
+    getSharedFiles: async () => {
+        const response = await fetchWithAuth(`${API_URL}/files/shared`);
+        if (!response.ok) {
+            return [];
+        }
+        const data = await response.json();
+        return data.data || data || [];
+    },
 };

@@ -1,33 +1,33 @@
 import { StyleSheet } from 'react-native';
 
-export const styles = StyleSheet.create({
+export const getStyles = (colors) => StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#0a0f1c',
+        backgroundColor: colors.bg,
     },
     header: {
         paddingHorizontal: 20,
         paddingTop: 56,
         paddingBottom: 16,
-        backgroundColor: '#111827',
+        backgroundColor: colors.card,
         borderBottomWidth: 1,
-        borderBottomColor: '#1e293b',
+        borderBottomColor: colors.border,
     },
     headerTitle: {
         fontSize: 20,
         fontWeight: 'bold',
-        color: '#f8fafc',
+        color: colors.text,
     },
     listContent: {
         padding: 16,
     },
     card: {
-        backgroundColor: '#111827',
+        backgroundColor: colors.card,
         borderRadius: 16,
         padding: 16,
         marginBottom: 12,
         borderWidth: 1,
-        borderColor: '#1e293b',
+        borderColor: colors.border,
     },
     cardHeader: {
         flexDirection: 'row',
@@ -38,7 +38,7 @@ export const styles = StyleSheet.create({
         width: 40,
         height: 40,
         borderRadius: 10,
-        backgroundColor: '#1a2236',
+        backgroundColor: colors.accent,
         alignItems: 'center',
         justifyContent: 'center',
         marginRight: 10,
@@ -52,11 +52,11 @@ export const styles = StyleSheet.create({
     deviceName: {
         fontSize: 16,
         fontWeight: 'bold',
-        color: '#f1f5f9',
+        color: colors.text,
     },
     pathText: {
         fontSize: 12,
-        color: '#64748b',
+        color: colors.textMuted,
     },
     statusBadge: {
         paddingHorizontal: 8,
@@ -81,7 +81,7 @@ export const styles = StyleSheet.create({
     },
     cardBody: {
         borderTopWidth: 1,
-        borderTopColor: '#1e293b',
+        borderTopColor: colors.border,
         paddingTop: 10,
     },
     metaRow: {
@@ -90,11 +90,11 @@ export const styles = StyleSheet.create({
         marginBottom: 4,
     },
     metaLabel: {
-        color: '#64748b',
+        color: colors.textMuted,
         fontSize: 13,
     },
     metaValue: {
-        color: '#cbd5e1',
+        color: colors.textSecondary,
         fontSize: 13,
         fontWeight: '500',
     },

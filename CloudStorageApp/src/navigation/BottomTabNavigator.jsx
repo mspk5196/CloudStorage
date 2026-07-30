@@ -1,6 +1,8 @@
 import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Text } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTheme } from '../context/ThemeContext';
 
 import FileBrowserPage from '../pages/FileBrowserPage/FileBrowserPage';
 import WorkspacePage from '../pages/WorkspacePage/WorkspacePage';
@@ -11,21 +13,32 @@ import SettingsPage from '../pages/SettingsPage/SettingsPage';
 const Tab = createBottomTabNavigator();
 
 export default function BottomTabNavigator() {
+    const insets = useSafeAreaInsets();
+    const { themeColors } = useTheme();
+
+    const bottomPadding = Math.max(insets.bottom, 8);
+    const tabHeight = 56 + bottomPadding;
+
     return (
         <Tab.Navigator
             screenOptions={{
                 headerShown: false,
                 tabBarStyle: {
-                    backgroundColor: '#111827',
-                    borderTopColor: '#1e293b',
-                    height: 64,
-                    paddingBottom: 8,
-                    paddingTop: 8,
+                    backgroundColor: themeColors.tabBg,
+                    borderTopColor: themeColors.tabBorder,
+                    height: tabHeight,
+                    paddingBottom: bottomPadding,
+                    paddingTop: 6,
+                    elevation: 8,
+                    shadowColor: '#000',
+                    shadowOffset: { width: 0, height: -2 },
+                    shadowOpacity: 0.1,
+                    shadowRadius: 4,
                 },
-                tabBarActiveTintColor: '#3b82f6',
-                tabBarInactiveTintColor: '#64748b',
+                tabBarActiveTintColor: themeColors.primary,
+                tabBarInactiveTintColor: themeColors.textMuted,
                 tabBarLabelStyle: {
-                    fontSize: 12,
+                    fontSize: 11,
                     fontWeight: '600',
                 },
             }}
@@ -35,7 +48,7 @@ export default function BottomTabNavigator() {
                 component={FileBrowserPage}
                 options={{
                     title: 'Files',
-                    tabBarIcon: ({ color }) => <Text style={{ fontSize: 20 }}>📁</Text>,
+                    tabBarIcon: ({ color }) => <Text style={{ fontSize: 19 }}>📁</Text>,
                 }}
             />
             <Tab.Screen
@@ -43,7 +56,7 @@ export default function BottomTabNavigator() {
                 component={WorkspacePage}
                 options={{
                     title: 'Workspaces',
-                    tabBarIcon: ({ color }) => <Text style={{ fontSize: 20 }}>🏢</Text>,
+                    tabBarIcon: ({ color }) => <Text style={{ fontSize: 19 }}>🏢</Text>,
                 }}
             />
             <Tab.Screen
@@ -51,7 +64,7 @@ export default function BottomTabNavigator() {
                 component={DevicesPage}
                 options={{
                     title: 'Devices',
-                    tabBarIcon: ({ color }) => <Text style={{ fontSize: 20 }}>💻</Text>,
+                    tabBarIcon: ({ color }) => <Text style={{ fontSize: 19 }}>💻</Text>,
                 }}
             />
             <Tab.Screen
@@ -59,7 +72,7 @@ export default function BottomTabNavigator() {
                 component={SharedPage}
                 options={{
                     title: 'Shared',
-                    tabBarIcon: ({ color }) => <Text style={{ fontSize: 20 }}>🔗</Text>,
+                    tabBarIcon: ({ color }) => <Text style={{ fontSize: 19 }}>🔗</Text>,
                 }}
             />
             <Tab.Screen
@@ -67,7 +80,7 @@ export default function BottomTabNavigator() {
                 component={SettingsPage}
                 options={{
                     title: 'Settings',
-                    tabBarIcon: ({ color }) => <Text style={{ fontSize: 20 }}>⚙️</Text>,
+                    tabBarIcon: ({ color }) => <Text style={{ fontSize: 19 }}>⚙️</Text>,
                 }}
             />
         </Tab.Navigator>

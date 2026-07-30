@@ -9,12 +9,16 @@ import {
     RefreshControl,
 } from 'react-native';
 import { workspaceService } from '../../services/workspaceService';
-import { styles } from './WorkspacePage.styles';
+import { useTheme } from '../../context/ThemeContext';
+import { getStyles } from './WorkspacePage.styles';
 
 export default function WorkspacePage({ navigation }) {
     const [workspaces, setWorkspaces] = useState([]);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
+
+    const { themeColors } = useTheme();
+    const styles = getStyles(themeColors);
 
     useEffect(() => {
         loadWorkspaces();
@@ -88,7 +92,7 @@ export default function WorkspacePage({ navigation }) {
 
             {loading && !refreshing ? (
                 <View style={styles.centerContainer}>
-                    <ActivityIndicator size="large" color="#3b82f6" />
+                    <ActivityIndicator size="large" color={themeColors.primary} />
                 </View>
             ) : (
                 <FlatList
@@ -97,7 +101,7 @@ export default function WorkspacePage({ navigation }) {
                     renderItem={renderItem}
                     contentContainerStyle={styles.listContent}
                     refreshControl={
-                        <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); loadWorkspaces(); }} tintColor="#3b82f6" />
+                        <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); loadWorkspaces(); }} tintColor={themeColors.primary} />
                     }
                 />
             )}

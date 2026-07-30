@@ -32,6 +32,64 @@ export const authService = {
         return { token: userToken, user: userData, raw: data };
     },
 
+    // Authenticate with Google ID token via WebBackend (/api/auth/google)
+    googleLogin: async (idToken) => {
+        const response = await fetch(`${API_URL}/auth/google`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id_token: idToken }),
+        });
+
+        const data = await response.json();
+        if (!response.ok || data.success === false) {
+            throw new Error(data.message || 'Google authentication failed');
+        }
+
+        const userToken = data?.data?.access_token
+                       || data?.data?.accessToken
+                       || data?.data?.user_token
+                       || data?.access_token
+                       || data?.user_token;
+
+        const userData = data?.data?.user || data?.user || {};
+
+        if (!userToken) {
+            throw new Error(data.message || 'No token returned from Google authentication');
+        }
+
+        await setAuthToken(userToken);
+        return { token: userToken, user: userData, raw: data };
+    },
+
+    // Authenticate with Google OAuth Code via WebBackend (/api/auth/google-code)
+    googleCode: async (code, redirectUri) => {
+        const response = await fetch(`${API_URL}/auth/google-code`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code, redirect_uri: redirectUri }),
+        });
+
+        const data = await response.json();
+        if (!response.ok || data.success === false) {
+            throw new Error(data.message || 'Google code exchange failed');
+        }
+
+        const userToken = data?.data?.access_token
+                       || data?.data?.accessToken
+                       || data?.data?.user_token
+                       || data?.access_token
+                       || data?.user_token;
+
+        const userData = data?.data?.user || data?.user || {};
+
+        if (!userToken) {
+            throw new Error(data.message || 'No token returned from Google code exchange');
+        }
+
+        await setAuthToken(userToken);
+        return { token: userToken, user: userData, raw: data };
+    },
+
     // Register a new user account via WebBackend
     register: async (name, email, password) => {
         const response = await fetch(`${API_URL}/auth/register`, {

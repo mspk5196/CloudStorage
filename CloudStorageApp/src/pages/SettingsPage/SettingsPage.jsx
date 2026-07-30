@@ -7,10 +7,13 @@ import {
     ScrollView,
 } from 'react-native';
 import { useAuth } from '../../context/AuthContext';
-import { styles } from './SettingsPage.styles';
+import { useTheme } from '../../context/ThemeContext';
+import { getStyles } from './SettingsPage.styles';
 
 export default function SettingsPage() {
     const { user, logout } = useAuth();
+    const { themeColors, themePreference, setThemePreference, isDark } = useTheme();
+    const styles = getStyles(themeColors);
 
     const handleLogout = () => {
         Alert.alert('Sign Out', 'Are you sure you want to sign out of MSPK Cloud?', [
@@ -38,6 +41,42 @@ export default function SettingsPage() {
                 </View>
             </View>
 
+            {/* Theme Selector */}
+            <View style={styles.section}>
+                <Text style={styles.sectionTitle}>App Appearance</Text>
+                <View style={styles.card}>
+                    <Text style={[styles.menuText, { marginBottom: 8 }]}>Theme Mode</Text>
+                    <View style={styles.themeSelectorRow}>
+                        <TouchableOpacity
+                            style={[styles.themeChip, themePreference === 'system' && styles.activeThemeChip]}
+                            onPress={() => setThemePreference('system')}
+                        >
+                            <Text style={[styles.themeChipText, themePreference === 'system' && styles.activeThemeChipText]}>
+                                📱 System
+                            </Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            style={[styles.themeChip, themePreference === 'light' && styles.activeThemeChip]}
+                            onPress={() => setThemePreference('light')}
+                        >
+                            <Text style={[styles.themeChipText, themePreference === 'light' && styles.activeThemeChipText]}>
+                                ☀️ Light
+                            </Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            style={[styles.themeChip, themePreference === 'dark' && styles.activeThemeChip]}
+                            onPress={() => setThemePreference('dark')}
+                        >
+                            <Text style={[styles.themeChipText, themePreference === 'dark' && styles.activeThemeChipText]}>
+                                🌙 Dark
+                            </Text>
+                        </TouchableOpacity>
+                    </View>
+                </View>
+            </View>
+
             <View style={styles.section}>
                 <Text style={styles.sectionTitle}>Storage Quota</Text>
                 <View style={styles.card}>
@@ -52,13 +91,8 @@ export default function SettingsPage() {
             </View>
 
             <View style={styles.section}>
-                <Text style={styles.sectionTitle}>Preferences</Text>
+                <Text style={styles.sectionTitle}>Preferences & Security</Text>
                 <View style={styles.card}>
-                    <TouchableOpacity style={styles.menuItem}>
-                        <Text style={styles.menuText}>🌙 Dark Mode</Text>
-                        <Text style={styles.menuValue}>Enabled</Text>
-                    </TouchableOpacity>
-                    <View style={styles.divider} />
                     <TouchableOpacity style={styles.menuItem}>
                         <Text style={styles.menuText}>🔐 Security & Tokens</Text>
                         <Text style={styles.menuArrow}>›</Text>

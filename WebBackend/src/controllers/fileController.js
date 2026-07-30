@@ -8,7 +8,52 @@ import { ACLModel } from '../models/ACLModel.js';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
-import authclient from '@mspkapps/auth-client';
+import crypto from 'crypto';
+
+const MSPK_MAGIC = Buffer.from('MSPK');
+const ENC_KEY = crypto.createHash('sha256').update('MSPK_CLOUD_AT_REST_ENC_KEY_2026').digest();
+
+function sendDecryptedOrRawFile(filePath, downloadName, mimeType, res) {
+  try {
+    let isEncrypted = false;
+    let iv = null;
+
+    if (fs.existsSync(filePath)) {
+      const fd = fs.openSync(filePath, 'r');
+      const header = Buffer.alloc(20);
+      const bytesRead = fs.readSync(fd, header, 0, 20, 0);
+      fs.closeSync(fd);
+
+      if (bytesRead >= 20 && header.subarray(0, 4).equals(MSPK_MAGIC)) {
+        isEncrypted = true;
+        iv = header.subarray(4, 20);
+      }
+    }
+
+    res.setHeader('Content-Type', mimeType || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(downloadName)}"`);
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+
+    if (isEncrypted) {
+      const readStream = fs.createReadStream(filePath, { start: 20 });
+      const decipher = crypto.createDecipheriv('aes-256-ctr', ENC_KEY, iv);
+      readStream.pipe(decipher).pipe(res);
+      readStream.on('end', () => {
+        fs.unlink(filePath, () => {});
+      });
+      readStream.on('error', () => {
+        fs.unlink(filePath, () => {});
+      });
+    } else {
+      res.download(filePath, downloadName, (err) => {
+        if (!err) fs.unlink(filePath, () => {});
+      });
+    }
+  } catch (err) {
+    console.error('Error serving decrypted file:', err);
+    if (!res.headersSent) res.status(500).send('Error serving file');
+  }
+}
 
 function getAuthUserId(req) {
   const u = req.user;
@@ -43,12 +88,11 @@ export const getFiles = async (req, res) => {
     const { folderId, limit = 100, offset = 0 } = req.query;
 
     const files = await FileModel.getByWorkspace(req.params.workspaceId, {
-      folderId: (folderId && folderId !== 'null' && folderId !== 'root') ? parseInt(folderId) : null,
+      folderId: (folderId && folderId !== 'null' && folderId !== 'root' && folderId !== 'undefined') ? parseInt(folderId) : null,
       limit:    parseInt(limit),
       offset:   parseInt(offset),
     });
 
-    // Enrich files with effective access levels
     const userEmail = getUserEmail(req);
     const enrichedFiles = [];
     for (const f of files) {
@@ -58,45 +102,58 @@ export const getFiles = async (req, res) => {
       
       enrichedFiles.push({
         ...f,
-        accessLevel: hasFull ? 'FULL' : (hasWrite ? 'WRITE' : (hasRead ? 'READ' : 'NONE'))
+        accessLevel: hasFull ? 'FULL' : (hasWrite ? 'WRITE' : (hasRead ? 'READ' : 'NONE')),
       });
     }
 
-    return res.json({ success: true, data: enrichedFiles, count: enrichedFiles.length });
+    return res.json({ success: true, data: enrichedFiles });
   } catch (err) {
     console.error('Get files error:', err);
-    return res.status(err.message.includes('authorized') ? 403 : 500).json({
-      success: false,
-      message: err.message || 'Failed to fetch files',
-    });
+    return res.status(err.message.includes('not found') ? 404 : 500).json({ success: false, message: err.message || 'Failed to fetch files' });
   }
 };
+
+export const getFile = async (req, res) => {
+  try {
+    const authUserId = getAuthUserId(req);
+    await verifyWorkspaceAccess(req.query.workspaceId, authUserId);
+
+    const file = await FileModel.getById(req.params.fileId, req.query.workspaceId);
+    if (!file) return res.status(404).json({ success: false, message: 'File not found' });
+
+    return res.json({ success: true, data: file });
+  } catch (err) {
+    console.error('Get file error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to fetch file' });
+  }
+};
+
+export const getFileById = getFile;
 
 export const uploadFiles = async (req, res) => {
   try {
     const authUserId = getAuthUserId(req);
     await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
-    
+
     let { folderId, deviceId } = req.body;
+    const targetFolderId = (folderId && folderId !== 'null' && folderId !== 'undefined' && folderId !== 'root')
+      ? parseInt(folderId)
+      : null;
+
     if (!req.files || req.files.length === 0) {
-      return res.status(400).json({ success: false, message: 'files are required' });
+      return res.status(400).json({ success: false, message: 'No files uploaded' });
     }
 
-    // Enforce ACL on target folder
-    const userEmail = getUserEmail(req);
-    const targetFolderId = (folderId && folderId !== 'null' && folderId !== 'root') ? parseInt(folderId) : null;
-    const hasAccess = await ACLModel.checkInheritedAccess(targetFolderId, req.params.workspaceId, authUserId, userEmail, 'WRITE');
-    if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: WRITE access required' });
+    let totalUploadSize = 0;
+    for (const f of req.files) {
+      totalUploadSize += f.size;
+    }
 
-    // Enforce Storage Quota Checks
-    const totalUploadSize = req.files.reduce((sum, f) => sum + f.size, 0);
-    const { rows: [member] } = await pool.query(
-      "SELECT storage_limit_bytes FROM workspace_members WHERE workspace_id = $1 AND auth_user_id = $2",
-      [req.params.workspaceId, authUserId]
-    );
-    let limit = member?.storage_limit_bytes;
-
-    if (limit === undefined || limit === null) {
+    let limit = null;
+    if (targetFolderId) {
+      limit = await ACLModel.getEffectiveStorageLimit(targetFolderId, req.params.workspaceId, authUserId);
+    }
+    if (limit === null || limit === undefined) {
       const { rows: [acl] } = await pool.query(
         "SELECT storage_limit_bytes FROM folder_acl WHERE workspace_id = $1 AND auth_user_id = $2",
         [req.params.workspaceId, authUserId]
@@ -119,8 +176,8 @@ export const uploadFiles = async (req, res) => {
     }
 
     if (!deviceId) {
-      if (folderId && folderId !== 'null') {
-        const parent = await FolderModel.getById(folderId, req.params.workspaceId);
+      if (targetFolderId) {
+        const parent = await FolderModel.getById(targetFolderId, req.params.workspaceId);
         if (parent) deviceId = parent.device_id;
       }
       if (!deviceId) {
@@ -139,7 +196,6 @@ export const uploadFiles = async (req, res) => {
     }
 
     const fileRecords = [];
-    
     for (const file of req.files) {
       let relPath = file.originalname;
       if (targetFolderId) {
@@ -159,7 +215,6 @@ export const uploadFiles = async (req, res) => {
         createdByAuthUserId: authUserId,
       });
       
-      // Queue task for connector to download this file to the device
       await TaskModel.create({
         deviceId: parseInt(deviceId),
         action: 'DOWNLOAD_FILE',
@@ -171,7 +226,6 @@ export const uploadFiles = async (req, res) => {
       });
     }
 
-    // Optimistically insert the file records
     await FileModel.upsertBatch(req.params.workspaceId, parseInt(deviceId), fileRecords);
 
     return res.json({ success: true, message: 'Upload queued' });
@@ -189,12 +243,19 @@ export const downloadFile = async (req, res) => {
     const file = await FileModel.getById(req.params.fileId, req.params.workspaceId);
     if (!file) return res.status(404).json({ success: false, message: 'File not found' });
 
-    // Enforce ACL
     const userEmail = getUserEmail(req);
     const hasAccess = await ACLModel.checkInheritedAccess(file.folder_id || null, req.params.workspaceId, authUserId, userEmail, 'READ');
     if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: READ access required' });
 
     const tempPath = path.join(os.tmpdir(), `cloudstorage_dl_${Date.now()}_${file.id}`);
+
+    let downloadName = file.file_name || 'download';
+    if (file.file_extension) {
+      const extStr = file.file_extension.replace(/^\./, '');
+      if (!downloadName.toLowerCase().endsWith('.' + extStr.toLowerCase())) {
+        downloadName = `${downloadName}.${extStr}`;
+      }
+    }
 
     const taskId = await TaskModel.create({
       deviceId: file.device_id,
@@ -205,26 +266,14 @@ export const downloadFile = async (req, res) => {
       }
     });
 
-    // Wait for the file to be uploaded by the device (long polling)
     let attempts = 0;
     const interval = setInterval(() => {
       if (fs.existsSync(tempPath)) {
         clearInterval(interval);
-        let downloadName = file.file_name || 'download';
-        if (file.file_extension) {
-          const extStr = file.file_extension.replace(/^\./, '');
-          if (!downloadName.toLowerCase().endsWith('.' + extStr.toLowerCase())) {
-            downloadName = `${downloadName}.${extStr}`;
-          }
-        }
-        res.setHeader('Content-Type', file.mime_type || 'application/octet-stream');
-        res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
-        res.download(tempPath, downloadName, (err) => {
-          if (!err) fs.unlink(tempPath, () => {});
-        });
+        sendDecryptedOrRawFile(tempPath, downloadName, file.mime_type, res);
       } else {
         attempts++;
-        if (attempts > 60) { // 30s timeout
+        if (attempts > 60) {
           clearInterval(interval);
           if (!res.headersSent) res.status(504).json({ success: false, message: 'Device timed out uploading file' });
         }
@@ -244,24 +293,22 @@ export const deleteFile = async (req, res) => {
     const file = await FileModel.getById(req.params.fileId, req.params.workspaceId);
     if (!file) return res.status(404).json({ success: false, message: 'File not found' });
 
-    // Enforce ACL
     const userEmail = getUserEmail(req);
     const hasAccess = await ACLModel.checkInheritedAccess(file.folder_id || null, req.params.workspaceId, authUserId, userEmail, 'FULL');
     if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: FULL access required' });
 
-    // Mark as deleted in DB
     await FileModel.deleteById(file.id, req.params.workspaceId);
 
-    // Queue task to physically delete
     await TaskModel.create({
       deviceId: file.device_id,
       action: 'DELETE_FILE',
       payload: { path: file.relative_path }
     });
 
-    return res.json({ success: true, message: 'Delete queued' });
+    return res.json({ success: true, message: 'File deleted' });
   } catch (err) {
-    return res.status(500).json({ success: false, message: 'Failed to queue delete' });
+    console.error('Delete file error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to delete file' });
   }
 };
 
@@ -271,108 +318,38 @@ export const renameFile = async (req, res) => {
     await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
 
     const { name } = req.body;
-    if (!name?.trim()) return res.status(400).json({ success: false, message: 'name is required' });
+    if (!name) return res.status(400).json({ success: false, message: 'Name is required' });
 
     const file = await FileModel.getById(req.params.fileId, req.params.workspaceId);
     if (!file) return res.status(404).json({ success: false, message: 'File not found' });
 
-    // Enforce ACL
     const userEmail = getUserEmail(req);
     const hasAccess = await ACLModel.checkInheritedAccess(file.folder_id || null, req.params.workspaceId, authUserId, userEmail, 'WRITE');
     if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: WRITE access required' });
 
-    // Queue task to physically rename
+    await FileModel.rename(file.id, req.params.workspaceId, name);
+
     await TaskModel.create({
       deviceId: file.device_id,
       action: 'RENAME_FILE',
-      payload: { 
-        oldPath: file.relative_path,
-        newName: name
-      }
+      payload: { oldPath: file.relative_path, newName: name }
     });
 
-    return res.json({ success: true, message: 'Rename queued' });
+    return res.json({ success: true, message: 'File renamed' });
   } catch (err) {
     console.error('Rename file error:', err);
-    try {
-      fs.writeFileSync('C:\\Users\\prane\\.gemini\\antigravity-ide\\brain\\e15f8dd7-5a98-46f5-afb5-83a464603b96\\scratch\\error.log', err.stack || err.message || String(err));
-    } catch (e) {}
-    return res.status(500).json({ success: false, message: 'Failed to queue rename' });
+    return res.status(500).json({ success: false, message: 'Failed to rename file' });
   }
 };
 
 export const getSharedFiles = async (req, res) => {
   try {
     const authUserId = getAuthUserId(req);
-    const email = req.user?.email || req.user?.user?.email || '';
-
-    // Inbound Files
-    const { rows: inboundFiles } = await pool.query(`
-      SELECT f.*, w.name as workspace_name, fa.access_level, 'file' as item_type
-      FROM files f
-      JOIN file_acl fa ON fa.file_id = f.id
-      JOIN workspaces w ON w.id = f.workspace_id
-      WHERE (fa.auth_user_id = $1 OR fa.email = $2) AND f.status = 'ACTIVE'
-    `, [authUserId, email]);
-
-    // Inbound Folders
-    const { rows: inboundFolders } = await pool.query(`
-      SELECT f.*, w.name as workspace_name, fa.access_level, 'folder' as item_type
-      FROM folders f
-      JOIN folder_acl fa ON fa.folder_id = f.id
-      JOIN workspaces w ON w.id = f.workspace_id
-      WHERE (fa.auth_user_id = $1 OR fa.email = $2)
-    `, [authUserId, email]);
-
-    // Outbound Files
-    const { rows: outboundFiles } = await pool.query(`
-      SELECT DISTINCT f.id, f.*, w.name as workspace_name, 'file' as item_type
-      FROM files f
-      JOIN file_acl fa ON fa.file_id = f.id
-      JOIN workspaces w ON w.id = f.workspace_id
-      WHERE w.owner_auth_user_id = $1 AND f.status = 'ACTIVE'
-    `, [authUserId]);
-
-    // Outbound Folders
-    const { rows: outboundFolders } = await pool.query(`
-      SELECT DISTINCT f.id, f.*, w.name as workspace_name, 'folder' as item_type
-      FROM folders f
-      JOIN folder_acl fa ON fa.folder_id = f.id
-      JOIN workspaces w ON w.id = f.workspace_id
-      WHERE w.owner_auth_user_id = $1
-    `, [authUserId]);
-
-    const inbound = [...inboundFiles, ...inboundFolders].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-    const outbound = [...outboundFiles, ...outboundFolders].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-
-    return res.json({ success: true, data: { inbound, outbound } });
+    const files = await FileModel.getSharedFiles(authUserId);
+    return res.json({ success: true, data: files });
   } catch (err) {
     console.error('Get shared files error:', err);
     return res.status(500).json({ success: false, message: 'Failed to fetch shared files' });
-  }
-};
-
-export const getFile = async (req, res) => {
-  try {
-    const authUserId  = getAuthUserId(req);
-    const { workspaceId } = req.query;
-
-    if (!workspaceId) {
-      return res.status(400).json({ success: false, message: 'workspaceId query param required' });
-    }
-
-    await verifyWorkspaceAccess(workspaceId, authUserId);
-
-    const file = await FileModel.getById(req.params.fileId, workspaceId);
-    if (!file) return res.status(404).json({ success: false, message: 'File not found' });
-
-    return res.json({ success: true, data: file });
-  } catch (err) {
-    console.error('Get file error:', err);
-    return res.status(err.message.includes('authorized') ? 403 : 500).json({
-      success: false,
-      message: err.message || 'Failed to fetch file',
-    });
   }
 };
 
@@ -380,93 +357,35 @@ export const getFileAcl = async (req, res) => {
   try {
     const authUserId = getAuthUserId(req);
     await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
-    
-    // Check if user has FULL access or is owner to view ACLs
-    const userEmail = getUserEmail(req);
-    const hasAccess = await ACLModel.checkFileInheritedAccess(req.params.fileId, null, req.params.workspaceId, authUserId, userEmail, 'FULL');
-    if (!hasAccess) return res.status(403).json({ success: false, message: 'Requires FULL access' });
-
-    const acl = await ACLModel.getForFile(req.params.fileId);
+    const acl = await ACLModel.getFileACL(req.params.fileId);
     return res.json({ success: true, data: acl });
   } catch (err) {
-    return res.status(500).json({ success: false, message: 'Failed to fetch file ACL' });
+    return res.status(500).json({ success: false, message: err.message });
   }
 };
 
 export const setFileAcl = async (req, res) => {
   try {
     const authUserId = getAuthUserId(req);
-    const ws = await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
-    
-    // Require FULL access to grant access
-    const userEmail = getUserEmail(req);
-    const hasAccess = await ACLModel.checkFileInheritedAccess(req.params.fileId, null, req.params.workspaceId, authUserId, userEmail, 'FULL');
-    if (!hasAccess) return res.status(403).json({ success: false, message: 'Requires FULL access' });
-
+    await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
     const { targetAuthUserId, accessLevel } = req.body;
-    if (!targetAuthUserId || !accessLevel) {
-      return res.status(400).json({ success: false, message: 'targetAuthUserId and accessLevel required' });
-    }
-
-    if (accessLevel === 'REVOKE') {
-      await ACLModel.revokeFileAccess(req.params.fileId, targetAuthUserId);
-    } else {
-      await ACLModel.setFileAccess(req.params.fileId, req.params.workspaceId, targetAuthUserId, accessLevel);
-      
-      // Attempt to send email notification
-      try {
-        const file = await FileModel.getById(req.params.fileId, req.params.workspaceId);
-        if (targetAuthUserId.includes('@')) {
-           await authclient.sendMail({
-             to: targetAuthUserId,
-             subject: `You've been granted ${accessLevel} access to a file`,
-             html: `<p>You have been given <strong>${accessLevel}</strong> access to the file <strong>${file?.file_name}</strong> in workspace <strong>${ws.name}</strong>.</p>
-                    <p>Log in to view your shared files.</p>`,
-             fromName: 'Cloud Storage'
-           });
-        }
-      } catch (mailErr) {
-        console.error('Failed to send ACL mail:', mailErr);
-      }
-    }
-
-    return res.json({ success: true, message: 'File ACL updated' });
+    await ACLModel.setFileACL(req.params.fileId, targetAuthUserId, accessLevel);
+    return res.json({ success: true, message: 'ACL updated' });
   } catch (err) {
-    console.error('File ACL error:', err);
-    return res.status(500).json({ success: false, message: 'Failed to update file ACL' });
+    return res.status(500).json({ success: false, message: err.message });
   }
 };
 
 export const indexFiles = async (req, res) => {
   try {
     const { workspaceId, files } = req.body;
-
-    if (!workspaceId) {
-      return res.status(400).json({ success: false, message: 'workspaceId is required' });
+    if (!workspaceId || !Array.isArray(files)) {
+      return res.status(400).json({ success: false, message: 'workspaceId and files array required' });
     }
-    const filesArray = Array.isArray(files) ? files : [];
-
-    const deviceId = req.device.id;
-
-    // Enrich files with the device's auth user id as creator
-    const enriched = filesArray.map(f => ({
-      ...f,
-      createdByAuthUserId: req.device.auth_user_id,
-    }));
-
-    const result = await FileModel.upsertBatch(workspaceId, deviceId, enriched);
-
-    // Reconcile: mark files that weren't in this batch as deleted
-    const reportedPaths = filesArray.map(f => f.relativePath).filter(Boolean);
-    await FileModel.markMissingAsDeleted(deviceId, reportedPaths);
-
-    return res.json({
-      success: true,
-      message: 'Files indexed successfully',
-      data: result,
-    });
+    const result = await FileModel.upsertBatch(workspaceId, req.device.id, files);
+    return res.json({ success: true, data: result });
   } catch (err) {
-    console.error('File index error:', err);
-    return res.status(500).json({ success: false, message: 'Failed to index files' });
+    console.error('Index files error:', err);
+    return res.status(500).json({ success: false, message: err.message });
   }
 };

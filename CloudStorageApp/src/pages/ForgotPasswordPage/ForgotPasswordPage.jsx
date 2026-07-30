@@ -8,11 +8,15 @@ import {
     Alert,
 } from 'react-native';
 import { authService } from '../../services/authService';
-import { styles } from './ForgotPasswordPage.styles';
+import { useTheme } from '../../context/ThemeContext';
+import { getStyles } from './ForgotPasswordPage.styles';
 
 export default function ForgotPasswordPage({ navigation }) {
     const [email, setEmail] = useState('');
     const [submitting, setSubmitting] = useState(false);
+
+    const { themeColors } = useTheme();
+    const styles = getStyles(themeColors);
 
     const handleReset = async () => {
         if (!email) {
@@ -47,7 +51,7 @@ export default function ForgotPasswordPage({ navigation }) {
                 <TextInput
                     style={styles.input}
                     placeholder="you@example.com"
-                    placeholderTextColor="#64748b"
+                    placeholderTextColor={themeColors.textMuted}
                     value={email}
                     onChangeText={setEmail}
                     keyboardType="email-address"

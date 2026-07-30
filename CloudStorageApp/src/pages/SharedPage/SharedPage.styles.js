@@ -1,33 +1,33 @@
 import { StyleSheet } from 'react-native';
 
-export const styles = StyleSheet.create({
+export const getStyles = (colors) => StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#0a0f1c',
+        backgroundColor: colors.bg,
     },
     header: {
         paddingHorizontal: 20,
         paddingTop: 56,
         paddingBottom: 16,
-        backgroundColor: '#111827',
+        backgroundColor: colors.card,
         borderBottomWidth: 1,
-        borderBottomColor: '#1e293b',
+        borderBottomColor: colors.border,
     },
     headerTitle: {
         fontSize: 20,
         fontWeight: 'bold',
-        color: '#f8fafc',
+        color: colors.text,
     },
     listContent: {
         padding: 16,
     },
     card: {
-        backgroundColor: '#111827',
+        backgroundColor: colors.card,
         borderRadius: 16,
         padding: 16,
         marginBottom: 12,
         borderWidth: 1,
-        borderColor: '#1e293b',
+        borderColor: colors.border,
     },
     cardHeader: {
         flexDirection: 'row',
@@ -44,11 +44,11 @@ export const styles = StyleSheet.create({
     fileName: {
         fontSize: 15,
         fontWeight: 'bold',
-        color: '#f1f5f9',
+        color: colors.text,
     },
     linkText: {
         fontSize: 12,
-        color: '#60a5fa',
+        color: colors.primaryLight,
         marginTop: 2,
     },
     cardFooter: {
@@ -56,21 +56,21 @@ export const styles = StyleSheet.create({
         justifyContent: 'space-between',
         alignItems: 'center',
         borderTopWidth: 1,
-        borderTopColor: '#1e293b',
+        borderTopColor: colors.border,
         paddingTop: 10,
     },
     metaText: {
-        color: '#64748b',
+        color: colors.textMuted,
         fontSize: 12,
     },
     copyBtn: {
-        backgroundColor: '#1e293b',
+        backgroundColor: colors.accent,
         paddingHorizontal: 10,
         paddingVertical: 4,
         borderRadius: 6,
     },
     copyBtnText: {
-        color: '#60a5fa',
+        color: colors.primaryLight,
         fontSize: 12,
         fontWeight: '600',
     },
@@ -79,6 +79,6 @@ export const styles = StyleSheet.create({
         alignItems: 'center',
     },
     emptyText: {
-        color: '#64748b',
+        color: colors.textMuted,
     },
 });

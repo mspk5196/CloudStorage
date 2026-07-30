@@ -1,18 +1,42 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
     Text,
     View,
     FlatList,
     TouchableOpacity,
     Alert,
+    ActivityIndicator,
+    RefreshControl,
 } from 'react-native';
-import { styles } from './SharedPage.styles';
+import { fileService } from '../../services/fileService';
+import { useTheme } from '../../context/ThemeContext';
+import { getStyles } from './SharedPage.styles';
 
 export default function SharedPage() {
-    const [sharedLinks, setSharedLinks] = useState([
-        { id: 'sh-1', fileName: 'Q3_Financial_Summary.xlsx', link: 'http://localhost:3001/s/8f921a', downloads: 14, createdAt: '2026-07-24' },
-        { id: 'sh-2', fileName: 'Brand_Assets.zip', link: 'http://localhost:3001/s/3b772c', downloads: 42, createdAt: '2026-07-26' },
-    ]);
+    const { themeColors } = useTheme();
+    const styles = getStyles(themeColors);
+
+    const [sharedLinks, setSharedLinks] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
+
+    useEffect(() => {
+        loadSharedLinks();
+    }, []);
+
+    const loadSharedLinks = async () => {
+        try {
+            setLoading(true);
+            const data = await fileService.getSharedFiles();
+            setSharedLinks(Array.isArray(data) ? data : []);
+        } catch (e) {
+            console.log('Error loading shared links:', e.message);
+            setSharedLinks([]);
+        } finally {
+            setLoading(false);
+            setRefreshing(false);
+        }
+    };
 
     const handleCopy = (link) => {
         Alert.alert('Share Link', link);
@@ -23,13 +47,13 @@ export default function SharedPage() {
             <View style={styles.cardHeader}>
                 <Text style={styles.icon}>🔗</Text>
                 <View style={styles.headerDetails}>
-                    <Text style={styles.fileName}>{item.fileName}</Text>
-                    <Text style={styles.linkText}>{item.link}</Text>
+                    <Text style={styles.fileName}>{item.fileName || item.file_name || item.name}</Text>
+                    <Text style={styles.linkText}>{item.link || item.shareUrl}</Text>
                 </View>
             </View>
             <View style={styles.cardFooter}>
-                <Text style={styles.metaText}>📥 {item.downloads} downloads • {item.createdAt}</Text>
-                <TouchableOpacity style={styles.copyBtn} onPress={() => handleCopy(item.link)}>
+                <Text style={styles.metaText}>📥 {item.downloads || 0} downloads • {item.createdAt || 'Shared'}</Text>
+                <TouchableOpacity style={styles.copyBtn} onPress={() => handleCopy(item.link || item.shareUrl)}>
                     <Text style={styles.copyBtnText}>Copy Link</Text>
                 </TouchableOpacity>
             </View>
@@ -42,17 +66,26 @@ export default function SharedPage() {
                 <Text style={styles.headerTitle}>Shared Links & Files</Text>
             </View>
 
-            <FlatList
-                data={sharedLinks}
-                keyExtractor={(item) => item.id}
-                renderItem={renderItem}
-                contentContainerStyle={styles.listContent}
-                ListEmptyComponent={
-                    <View style={styles.centerContainer}>
-                        <Text style={styles.emptyText}>No public share links created yet</Text>
-                    </View>
-                }
-            />
+            {loading && !refreshing ? (
+                <View style={styles.centerContainer}>
+                    <ActivityIndicator size="large" color={themeColors.primary} />
+                </View>
+            ) : (
+                <FlatList
+                    data={sharedLinks}
+                    keyExtractor={(item, index) => item.id || String(index)}
+                    renderItem={renderItem}
+                    contentContainerStyle={styles.listContent}
+                    refreshControl={
+                        <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); loadSharedLinks(); }} tintColor={themeColors.primary} />
+                    }
+                    ListEmptyComponent={
+                        <View style={styles.centerContainer}>
+                            <Text style={styles.emptyText}>No public share links created yet</Text>
+                        </View>
+                    }
+                />
+            )}
         </View>
     );
 }

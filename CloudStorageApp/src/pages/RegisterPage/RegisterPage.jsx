@@ -11,7 +11,8 @@ import {
     ScrollView,
 } from 'react-native';
 import { useAuth } from '../../context/AuthContext';
-import { styles } from './RegisterPage.styles';
+import { useTheme } from '../../context/ThemeContext';
+import { getStyles } from './RegisterPage.styles';
 
 export default function RegisterPage({ navigation }) {
     const [name, setName] = useState('');
@@ -20,6 +21,8 @@ export default function RegisterPage({ navigation }) {
     const [submitting, setSubmitting] = useState(false);
 
     const { register } = useAuth();
+    const { themeColors } = useTheme();
+    const styles = getStyles(themeColors);
 
     const handleRegister = async () => {
         if (!name || !email || !password) {
@@ -56,7 +59,7 @@ export default function RegisterPage({ navigation }) {
                     <TextInput
                         style={styles.input}
                         placeholder="John Doe"
-                        placeholderTextColor="#64748b"
+                        placeholderTextColor={themeColors.textMuted}
                         value={name}
                         onChangeText={setName}
                     />
@@ -65,7 +68,7 @@ export default function RegisterPage({ navigation }) {
                     <TextInput
                         style={styles.input}
                         placeholder="you@example.com"
-                        placeholderTextColor="#64748b"
+                        placeholderTextColor={themeColors.textMuted}
                         value={email}
                         onChangeText={setEmail}
                         keyboardType="email-address"
@@ -76,7 +79,7 @@ export default function RegisterPage({ navigation }) {
                     <TextInput
                         style={styles.input}
                         placeholder="••••••••"
-                        placeholderTextColor="#64748b"
+                        placeholderTextColor={themeColors.textMuted}
                         value={password}
                         onChangeText={setPassword}
                         secureTextEntry

@@ -1,9 +1,9 @@
 import { StyleSheet } from 'react-native';
 
-export const styles = StyleSheet.create({
+export const getStyles = (colors) => StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#0a0f1c',
+        backgroundColor: colors.bg,
     },
     scrollContent: {
         padding: 24,
@@ -17,39 +17,39 @@ export const styles = StyleSheet.create({
     title: {
         fontSize: 24,
         fontWeight: 'bold',
-        color: '#f8fafc',
+        color: colors.text,
         marginBottom: 8,
     },
     subtitle: {
         fontSize: 14,
-        color: '#94a3b8',
+        color: colors.textSecondary,
         textAlign: 'center',
     },
     formCard: {
-        backgroundColor: '#111827',
+        backgroundColor: colors.card,
         borderRadius: 16,
         padding: 20,
         borderWidth: 1,
-        borderColor: '#1e293b',
+        borderColor: colors.border,
     },
     label: {
         fontSize: 14,
         fontWeight: '600',
-        color: '#cbd5e1',
+        color: colors.textSecondary,
         marginBottom: 8,
         marginTop: 12,
     },
     input: {
-        backgroundColor: '#1a2236',
+        backgroundColor: colors.inputBg,
         borderRadius: 10,
         padding: 14,
-        color: '#f1f5f9',
+        color: colors.text,
         fontSize: 15,
         borderWidth: 1,
-        borderColor: '#334155',
+        borderColor: colors.inputBorder,
     },
     button: {
-        backgroundColor: '#3b82f6',
+        backgroundColor: colors.primary,
         borderRadius: 10,
         paddingVertical: 14,
         alignItems: 'center',
@@ -69,11 +69,11 @@ export const styles = StyleSheet.create({
         marginTop: 28,
     },
     footerText: {
-        color: '#94a3b8',
+        color: colors.textSecondary,
         fontSize: 14,
     },
     linkText: {
-        color: '#60a5fa',
+        color: colors.primary,
         fontSize: 14,
         fontWeight: 'bold',
     },

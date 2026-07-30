@@ -47,6 +47,20 @@ export const AuthProvider = ({ children }) => {
         return result;
     };
 
+    const googleLogin = async (idToken) => {
+        const result = await authService.googleLogin(idToken);
+        setTokenState(result.token);
+        setUser(result.user);
+        return result;
+    };
+
+    const googleCode = async (code, redirectUri) => {
+        const result = await authService.googleCode(code, redirectUri);
+        setTokenState(result.token);
+        setUser(result.user);
+        return result;
+    };
+
     const register = async (name, email, password) => {
         return await authService.register(name, email, password);
     };
@@ -65,6 +79,8 @@ export const AuthProvider = ({ children }) => {
                 loading,
                 isAuthenticated: !!token,
                 login,
+                googleLogin,
+                googleCode,
                 register,
                 logout,
                 checkSession,

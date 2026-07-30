@@ -4,6 +4,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { View, ActivityIndicator } from 'react-native';
 
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 import LoginPage from '../pages/LoginPage/LoginPage';
 import RegisterPage from '../pages/RegisterPage/RegisterPage';
 import ForgotPasswordPage from '../pages/ForgotPasswordPage/ForgotPasswordPage';
@@ -13,11 +14,12 @@ const Stack = createNativeStackNavigator();
 
 export default function AppNavigator() {
     const { isAuthenticated, loading } = useAuth();
+    const { themeColors } = useTheme();
 
     if (loading) {
         return (
-            <View style={{ flex: 1, backgroundColor: '#0a0f1c', justifyContent: 'center', alignItems: 'center' }}>
-                <ActivityIndicator size="large" color="#3b82f6" />
+            <View style={{ flex: 1, backgroundColor: themeColors.bg, justifyContent: 'center', alignItems: 'center' }}>
+                <ActivityIndicator size="large" color={themeColors.primary} />
             </View>
         );
     }

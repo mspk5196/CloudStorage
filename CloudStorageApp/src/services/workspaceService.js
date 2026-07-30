@@ -2,34 +2,48 @@ import { fetchWithAuth } from './api';
 import { API_URL } from '../utils/env';
 
 export const workspaceService = {
-    // Get all user workspaces
+    // Fetch user workspaces from PostgreSQL DB via WebBackend
     getWorkspaces: async () => {
         const response = await fetchWithAuth(`${API_URL}/workspaces`);
         if (!response.ok) {
-            throw new Error('Failed to fetch workspaces');
+            throw new Error('Failed to fetch workspaces from server');
         }
-        return response.json();
+        const res = await response.json();
+        return res.data || res;
     },
 
-    // Create a new workspace
-    createWorkspace: async (name, description) => {
+    // Create a new workspace in PostgreSQL DB
+    createWorkspace: async (name, description = '') => {
         const response = await fetchWithAuth(`${API_URL}/workspaces`, {
             method: 'POST',
             body: JSON.stringify({ name, description }),
         });
-        const data = await response.json();
-        if (!response.ok) {
-            throw new Error(data.message || 'Failed to create workspace');
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to create workspace');
         }
-        return data;
+        return res.data || res;
     },
 
-    // Get workspace details and members
-    getWorkspaceDetails: async (workspaceId) => {
-        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}`);
+    // Get workspace details by ID
+    getWorkspaceById: async (id) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${id}`);
         if (!response.ok) {
             throw new Error('Failed to fetch workspace details');
         }
-        return response.json();
-    }
+        const res = await response.json();
+        return res.data || res;
+    },
+
+    // Delete workspace
+    deleteWorkspace: async (id) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${id}`, {
+            method: 'DELETE',
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to delete workspace');
+        }
+        return res;
+    },
 };
