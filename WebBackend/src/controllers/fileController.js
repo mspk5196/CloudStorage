@@ -389,3 +389,53 @@ export const indexFiles = async (req, res) => {
     return res.status(500).json({ success: false, message: err.message });
   }
 };
+
+export const moveFile = async (req, res) => {
+  try {
+    const authUserId = getAuthUserId(req);
+    await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
+    const { targetFolderId } = req.body;
+
+    const userEmail = getUserEmail(req);
+    const file = await FileModel.getById(req.params.fileId, req.params.workspaceId);
+    if (!file) return res.status(404).json({ success: false, message: 'File not found' });
+
+    const hasAccess = await ACLModel.checkFileInheritedAccess(file.id, file.folder_id, req.params.workspaceId, authUserId, userEmail, 'WRITE');
+    if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: WRITE access required' });
+
+    if (targetFolderId) {
+      const targetHasAccess = await ACLModel.checkInheritedAccess(targetFolderId, req.params.workspaceId, authUserId, userEmail, 'WRITE');
+      if (!targetHasAccess) return res.status(403).json({ success: false, message: 'Permission denied on destination folder' });
+    }
+
+    await FileModel.move(req.params.fileId, req.params.workspaceId, targetFolderId || null);
+    return res.json({ success: true, message: 'File moved successfully' });
+  } catch (err) {
+    return res.status(err.status || 500).json({ success: false, message: err.message });
+  }
+};
+
+export const copyFile = async (req, res) => {
+  try {
+    const authUserId = getAuthUserId(req);
+    await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
+    const { targetFolderId } = req.body;
+
+    const userEmail = getUserEmail(req);
+    const file = await FileModel.getById(req.params.fileId, req.params.workspaceId);
+    if (!file) return res.status(404).json({ success: false, message: 'File not found' });
+
+    const hasAccess = await ACLModel.checkFileInheritedAccess(file.id, file.folder_id, req.params.workspaceId, authUserId, userEmail, 'READ');
+    if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: READ access required' });
+
+    if (targetFolderId) {
+      const targetHasAccess = await ACLModel.checkInheritedAccess(targetFolderId, req.params.workspaceId, authUserId, userEmail, 'WRITE');
+      if (!targetHasAccess) return res.status(403).json({ success: false, message: 'Permission denied on destination folder' });
+    }
+
+    const newFileId = await FileModel.copy(req.params.fileId, req.params.workspaceId, targetFolderId || null, authUserId);
+    return res.json({ success: true, message: 'File copied successfully', newFileId });
+  } catch (err) {
+    return res.status(err.status || 500).json({ success: false, message: err.message });
+  }
+};

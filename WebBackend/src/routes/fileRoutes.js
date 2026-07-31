@@ -16,7 +16,8 @@ router.get('/workspace/:workspaceId/:fileId/download', requireAuth, fileControll
 router.delete('/workspace/:workspaceId/:fileId', requireAuth, fileController.deleteFile);
 router.patch('/workspace/:workspaceId/:fileId', requireAuth, fileController.renameFile);
 router.get('/shared', requireAuth, fileController.getSharedFiles);
-router.get('/:fileId', requireAuth, fileController.getFile);
+router.post('/workspace/:workspaceId/:fileId/move', requireAuth, fileController.moveFile);
+router.post('/workspace/:workspaceId/:fileId/copy', requireAuth, fileController.copyFile);
 router.get('/workspace/:workspaceId/:fileId/acl', requireAuth, fileController.getFileAcl);
 router.post('/workspace/:workspaceId/:fileId/acl', requireAuth, fileController.setFileAcl);
 

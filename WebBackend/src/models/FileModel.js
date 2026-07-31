@@ -1,5 +1,6 @@
 import pool from '../config/db.js';
 import { v4 as uuidv4 } from 'uuid';
+import { FolderModel } from './FolderModel.js';
 
 export const FileModel = {
   /**
@@ -25,9 +26,13 @@ export const FileModel = {
 
     const conn = await pool.connect();
     try {
-      await conn.query('BEGIN');
-
       await conn.query(`ALTER TABLE folders ALTER COLUMN created_by_auth_user_id DROP NOT NULL`).catch(() => {});
+
+      // Clean up any previously erroneously indexed obfuscated .dat file entries from DB
+      await conn.query(
+        `UPDATE files SET status = 'DELETED' WHERE workspace_id = $1 AND (file_name LIKE 'enc_%.dat' OR relative_path LIKE 'enc_%.dat')`,
+        [workspaceId]
+      ).catch(() => {});
 
       // Resolve default created_by auth user ID (workspace owner) for folder auto-creations
       let defaultCreatedBy = null;
@@ -274,4 +279,61 @@ export const FileModel = {
     `, [linkShareId]);
     return file || null;
   },
+
+  /** Move a file to targetFolderId */
+  async move(fileId, workspaceId, targetFolderId) {
+    const { rows: [file] } = await pool.query(
+      "SELECT * FROM files WHERE id = $1 AND workspace_id = $2 AND status != 'DELETED'",
+      [fileId, workspaceId]
+    );
+    if (!file) throw new Error('File not found.');
+
+    let newRelPath = file.file_name;
+    if (targetFolderId) {
+      const folderRelPath = await FolderModel.getRelativePath(targetFolderId);
+      if (folderRelPath) {
+        newRelPath = `${folderRelPath}/${file.file_name}`;
+      }
+    }
+
+    const result = await pool.query(`
+      UPDATE files SET folder_id = $1, relative_path = $2 WHERE id = $3 AND workspace_id = $4
+    `, [targetFolderId || null, newRelPath, fileId, workspaceId]);
+    return result.rowCount > 0;
+  },
+
+  /** Copy a file into targetFolderId */
+  async copy(fileId, workspaceId, targetFolderId, createdBy) {
+    const { rows: [file] } = await pool.query(
+      "SELECT * FROM files WHERE id = $1 AND workspace_id = $2 AND status != 'DELETED'",
+      [fileId, workspaceId]
+    );
+    if (!file) throw new Error('File not found.');
+
+    let targetFileName = file.file_name;
+    const { rows: existing } = await pool.query(
+      `SELECT id FROM files WHERE workspace_id = $1 AND (folder_id = $2 OR ($2::int IS NULL AND folder_id IS NULL)) AND file_name = $3 AND status != 'DELETED'`,
+      [workspaceId, targetFolderId || null, targetFileName]
+    );
+    if (existing.length > 0) {
+      const extDot = file.file_extension ? `.${file.file_extension}` : '';
+      const baseName = (extDot && file.file_name.endsWith(extDot)) ? file.file_name.slice(0, -extDot.length) : file.file_name;
+      targetFileName = `${baseName} (Copy)${extDot}`;
+    }
+
+    let newRelPath = targetFileName;
+    if (targetFolderId) {
+      const folderRelPath = await FolderModel.getRelativePath(targetFolderId);
+      if (folderRelPath) {
+        newRelPath = `${folderRelPath}/${targetFileName}`;
+      }
+    }
+
+    const result = await pool.query(`
+      INSERT INTO files (workspace_id, device_id, folder_id, file_name, file_extension, mime_type, file_size, file_hash, relative_path, status, created_by_auth_user_id)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'ACTIVE', $10) RETURNING id
+    `, [workspaceId, file.device_id || null, targetFolderId || null, targetFileName, file.file_extension, file.mime_type, file.file_size, file.file_hash, newRelPath, createdBy]);
+
+    return result.rows[0].id;
+  }
 };

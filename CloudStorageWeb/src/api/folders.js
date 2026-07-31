@@ -16,4 +16,12 @@ export const foldersApi = {
   /** Delete a folder (cascades) */
   delete: (workspaceId, folderId) =>
     api.delete(`/workspaces/${workspaceId}/folders/${folderId}`),
+
+  /** Move a folder */
+  move: (workspaceId, folderId, targetFolderId) =>
+    api.post(`/workspaces/${workspaceId}/folders/${folderId}/move`, { targetFolderId }),
+
+  /** Copy a folder */
+  copy: (workspaceId, folderId, targetFolderId) =>
+    api.post(`/workspaces/${workspaceId}/folders/${folderId}/copy`, { targetFolderId }),
 };

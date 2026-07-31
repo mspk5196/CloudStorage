@@ -70,5 +70,15 @@ export const filesApi = {
   /** Rename a file */
   rename(workspaceId, fileId, name) {
     return api.patch(`/files/workspace/${workspaceId}/${fileId}`, { name });
+  },
+
+  /** Move a file */
+  move(workspaceId, fileId, targetFolderId) {
+    return api.post(`/files/workspace/${workspaceId}/${fileId}/move`, { targetFolderId });
+  },
+
+  /** Copy a file */
+  copy(workspaceId, fileId, targetFolderId) {
+    return api.post(`/files/workspace/${workspaceId}/${fileId}/copy`, { targetFolderId });
   }
 };

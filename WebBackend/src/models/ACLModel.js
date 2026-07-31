@@ -196,5 +196,31 @@ export const ACLModel = {
 
     // 3. Fallback to folder inheritance
     return await this.checkInheritedAccess(folderId, workspaceId, authUserId, userEmail, requiredLevel);
+  },
+
+  /**
+   * Get effective storage limit for a user in a workspace (and optionally folder).
+   * Returns null if unlimited.
+   */
+  async getEffectiveStorageLimit(folderId, workspaceId, authUserId) {
+    if (folderId) {
+      const { rows: [acl] } = await pool.query(
+        'SELECT storage_limit_bytes FROM folder_acl WHERE folder_id = $1 AND auth_user_id = $2',
+        [folderId, authUserId]
+      );
+      if (acl && acl.storage_limit_bytes !== null && acl.storage_limit_bytes !== undefined) {
+        return parseInt(acl.storage_limit_bytes);
+      }
+    }
+
+    const { rows: [member] } = await pool.query(
+      'SELECT storage_limit_bytes FROM workspace_members WHERE workspace_id = $1 AND auth_user_id = $2',
+      [workspaceId, authUserId]
+    );
+    if (member && member.storage_limit_bytes !== null && member.storage_limit_bytes !== undefined) {
+      return parseInt(member.storage_limit_bytes);
+    }
+
+    return null;
   }
 };

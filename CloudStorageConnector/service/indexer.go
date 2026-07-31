@@ -89,17 +89,12 @@ func (s *IndexerService) scanAndPush() {
 			return nil
 		}
 
-		// Skip temporary encryption files and system files
-		if strings.HasPrefix(nameUpper, "$") || nameUpper == "DESKTOP.INI" || nameUpper == "THUMBS.DB" || strings.HasSuffix(info.Name(), ".enc_tmp") {
+		// Skip temporary encryption files, system files, and ALREADY-OBFUSCATED storage files (enc_*.dat)
+		if strings.HasPrefix(info.Name(), "enc_") && strings.HasSuffix(info.Name(), ".dat") {
 			return nil
 		}
-
-		// Ensure file is encrypted at rest on local storage
-		_ = EncryptFileInPlace(path)
-
-		realSize := info.Size()
-		if IsFileEncrypted(path) && realSize >= 20 {
-			realSize -= 20
+		if strings.HasPrefix(nameUpper, "$") || nameUpper == "DESKTOP.INI" || nameUpper == "THUMBS.DB" || strings.HasSuffix(info.Name(), ".enc_tmp") {
+			return nil
 		}
 
 		relPath, err := filepath.Rel(s.storageRoot, path)
@@ -109,12 +104,29 @@ func (s *IndexerService) scanAndPush() {
 		// Convert Windows backslashes to forward slashes for the backend
 		relPath = strings.ReplaceAll(relPath, "\\", "/")
 
+		// Target obfuscated encrypted file location on disk
+		targetDiskPath := GetEncryptedDiskPath(s.storageRoot, relPath)
+
+		// If this is a new unencrypted file dropped directly into storageRoot by the user,
+		// encrypt it into targetDiskPath (enc_*.dat) and remove the plain unencrypted file.
+		if path != targetDiskPath {
+			if err := EncryptFileToLocal(path, targetDiskPath); err == nil {
+				_ = os.Remove(path)
+			}
+		}
+
+		realSize := info.Size()
+		if IsFileEncrypted(targetDiskPath) {
+			if fi, err := os.Stat(targetDiskPath); err == nil && fi.Size() >= 20 {
+				realSize = fi.Size() - 20
+			}
+		}
+
 		ext := filepath.Ext(info.Name())
 		if ext != "" {
 			ext = ext[1:] // remove dot
 		}
 
-		// Just a simple hash of the file path and size for now to avoid reading entire disk
 		hashStr := fmt.Sprintf("%x", sha256.Sum256([]byte(relPath+fmt.Sprint(realSize))))
 
 		files = append(files, FileIndexInfo{

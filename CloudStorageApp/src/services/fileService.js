@@ -130,4 +130,38 @@ export const fileService = {
         const data = await response.json();
         return data.data || data || [];
     },
+
+    // Move a file or folder
+    moveItem: async (workspaceId, id, targetFolderId = null, isFolder = false) => {
+        const endpoint = isFolder
+            ? `${API_URL}/workspaces/${workspaceId}/folders/${id}/move`
+            : `${API_URL}/files/workspace/${workspaceId}/${id}/move`;
+
+        const response = await fetchWithAuth(endpoint, {
+            method: 'POST',
+            body: JSON.stringify({ targetFolderId }),
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to move item');
+        }
+        return res;
+    },
+
+    // Copy a file or folder
+    copyItem: async (workspaceId, id, targetFolderId = null, isFolder = false) => {
+        const endpoint = isFolder
+            ? `${API_URL}/workspaces/${workspaceId}/folders/${id}/copy`
+            : `${API_URL}/files/workspace/${workspaceId}/${id}/copy`;
+
+        const response = await fetchWithAuth(endpoint, {
+            method: 'POST',
+            body: JSON.stringify({ targetFolderId }),
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to copy item');
+        }
+        return res;
+    },
 };

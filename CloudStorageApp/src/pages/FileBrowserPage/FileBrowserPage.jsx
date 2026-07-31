@@ -14,6 +14,7 @@ import { fileService } from '../../services/fileService';
 import { workspaceService } from '../../services/workspaceService';
 import { useTheme } from '../../context/ThemeContext';
 import { getStyles } from './FileBrowserPage.styles';
+import FolderPickerModal from '../../components/FolderPickerModal';
 
 export default function FileBrowserPage({ route, navigation }) {
     const routeWorkspaceId = route?.params?.workspaceId;
@@ -26,6 +27,11 @@ export default function FileBrowserPage({ route, navigation }) {
     const [refreshing, setRefreshing] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
     const [currentDir, setCurrentDir] = useState('');
+
+    // Picker state
+    const [pickerVisible, setPickerVisible] = useState(false);
+    const [pickerItem, setPickerItem] = useState(null);
+    const [pickerAction, setPickerAction] = useState('move'); // 'move' | 'copy'
 
     const { themeColors } = useTheme();
     const styles = getStyles(themeColors);
@@ -128,9 +134,41 @@ export default function FileBrowserPage({ route, navigation }) {
         );
     };
 
+    const handleConfirmPicker = async (targetFolderId) => {
+        if (!pickerItem || !selectedWorkspace?.id) return;
+        try {
+            if (pickerAction === 'move') {
+                await fileService.moveItem(selectedWorkspace.id, pickerItem.id, targetFolderId, pickerItem.isFolder);
+                Alert.alert('Moved', `${pickerItem.name} moved successfully`);
+            } else {
+                await fileService.copyItem(selectedWorkspace.id, pickerItem.id, targetFolderId, pickerItem.isFolder);
+                Alert.alert('Copied', `${pickerItem.name} copied successfully`);
+            }
+            loadFiles();
+        } catch (e) {
+            Alert.alert('Action Failed', e.message || 'Operation failed');
+        }
+    };
+
     const handleItemActions = (item) => {
         const actionOptions = [
             { text: 'Cancel', style: 'cancel' },
+            {
+                text: '✂️ Move to Folder...',
+                onPress: () => {
+                    setPickerItem(item);
+                    setPickerAction('move');
+                    setPickerVisible(true);
+                },
+            },
+            {
+                text: '📋 Copy to Folder...',
+                onPress: () => {
+                    setPickerItem(item);
+                    setPickerAction('copy');
+                    setPickerVisible(true);
+                },
+            },
             {
                 text: '🔗 Share Public Link',
                 onPress: async () => {
@@ -184,7 +222,7 @@ export default function FileBrowserPage({ route, navigation }) {
         ];
 
         if (!item.isFolder) {
-            actionOptions.splice(1, 0, {
+            actionOptions.splice(3, 0, {
                 text: '📥 Download File',
                 onPress: () => Alert.alert('Download', `Downloading ${item.name}...`),
             });
@@ -344,8 +382,17 @@ export default function FileBrowserPage({ route, navigation }) {
                     </View>
                 </TouchableOpacity>
             </Modal>
+
+            {/* Folder Destination Picker Modal */}
+            <FolderPickerModal
+                visible={pickerVisible}
+                onClose={() => setPickerVisible(false)}
+                title={pickerAction === 'move' ? `Move "${pickerItem?.name}" to...` : `Copy "${pickerItem?.name}" to...`}
+                actionLabel={pickerAction === 'move' ? 'Move Here' : 'Copy Here'}
+                workspaceId={selectedWorkspace?.id}
+                disabledFolderId={pickerItem?.isFolder ? pickerItem?.id : null}
+                onConfirm={handleConfirmPicker}
+            />
         </View>
-    );
-}
     );
 }

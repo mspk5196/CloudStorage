@@ -105,5 +105,76 @@ export const FolderModel = {
     `, [linkShareId]);
     return folder || null;
   },
+
+  /** Check if targetFolderId is equal to folderId or a descendant of folderId */
+  async isDescendant(folderId, targetFolderId) {
+    if (!targetFolderId) return false;
+    let currentId = parseInt(targetFolderId);
+    const targetId = parseInt(folderId);
+    while (currentId) {
+      if (currentId === targetId) return true;
+      const { rows: [f] } = await pool.query('SELECT parent_folder_id FROM folders WHERE id = $1', [currentId]);
+      if (!f) break;
+      currentId = f.parent_folder_id;
+    }
+    return false;
+  },
+
+  /** Move a folder to targetFolderId */
+  async move(folderId, workspaceId, targetFolderId) {
+    const isInvalid = await this.isDescendant(folderId, targetFolderId);
+    if (isInvalid) {
+      throw new Error('Cannot move a folder into itself or a subfolder of itself.');
+    }
+    const result = await pool.query(`
+      UPDATE folders SET parent_folder_id = $1 WHERE id = $2 AND workspace_id = $3
+    `, [targetFolderId || null, folderId, workspaceId]);
+    return result.rowCount > 0;
+  },
+
+  /** Copy a folder and all its contents recursively into targetFolderId */
+  async copy(folderId, workspaceId, targetFolderId, createdBy) {
+    const isInvalid = await this.isDescendant(folderId, targetFolderId);
+    if (isInvalid) {
+      throw new Error('Cannot copy a folder into itself or a subfolder of itself.');
+    }
+
+    const { rows: [srcFolder] } = await pool.query(
+      'SELECT * FROM folders WHERE id = $1 AND workspace_id = $2',
+      [folderId, workspaceId]
+    );
+    if (!srcFolder) throw new Error('Source folder not found.');
+
+    const cloneFolder = async (srcF, parentId) => {
+      const newFolderRes = await pool.query(`
+        INSERT INTO folders (workspace_id, device_id, parent_folder_id, name, created_by_auth_user_id)
+        VALUES ($1, $2, $3, $4, $5) RETURNING id
+      `, [workspaceId, srcF.device_id || null, parentId, srcF.name, createdBy]);
+      const newFolderId = newFolderRes.rows[0].id;
+
+      const { rows: childFiles } = await pool.query(
+        "SELECT * FROM files WHERE folder_id = $1 AND workspace_id = $2 AND status != 'DELETED'",
+        [srcF.id, workspaceId]
+      );
+      for (const cf of childFiles) {
+        await pool.query(`
+          INSERT INTO files (workspace_id, device_id, folder_id, file_name, file_extension, mime_type, file_size, file_hash, relative_path, status, created_by_auth_user_id)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'ACTIVE', $10)
+        `, [workspaceId, cf.device_id || null, newFolderId, cf.file_name, cf.file_extension, cf.mime_type, cf.file_size, cf.file_hash, cf.relative_path, createdBy]);
+      }
+
+      const { rows: childFolders } = await pool.query(
+        'SELECT * FROM folders WHERE parent_folder_id = $1 AND workspace_id = $2',
+        [srcF.id, workspaceId]
+      );
+      for (const subF of childFolders) {
+        await cloneFolder(subF, newFolderId);
+      }
+
+      return newFolderId;
+    };
+
+    return await cloneFolder(srcFolder, targetFolderId || null);
+  }
 };
 

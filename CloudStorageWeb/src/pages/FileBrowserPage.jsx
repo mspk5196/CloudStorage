@@ -6,6 +6,7 @@ import { workspacesApi } from '../api/workspaces.js';
 import { foldersApi } from '../api/folders.js';
 import { filesApi } from '../api/files.js';
 import { membersApi, aclApi } from '../api/members.js';
+import FolderPickerModal from '../components/FolderPickerModal.jsx';
 
 // ── Icons ──────────────────────────────────────────────────────────────────
 const FolderIcon = ({ open }) => (
@@ -693,6 +694,45 @@ export default function FileBrowserPage() {
   const [uploading, setUploading] = useState(false);
   const [downloading, setDownloading] = useState(null);
 
+  // Folder picker modal state (Move / Copy)
+  const [pickerModal, setPickerModal] = useState({
+    isOpen: false,
+    item: null,
+    itemType: 'file',
+    action: 'move',
+  });
+
+  const openMoveItem = (item, type) => {
+    setPickerModal({ isOpen: true, item, itemType: type, action: 'move' });
+  };
+
+  const openCopyItem = (item, type) => {
+    setPickerModal({ isOpen: true, item, itemType: type, action: 'copy' });
+  };
+
+  const handleConfirmPicker = async (targetFolderId) => {
+    const { item, itemType, action } = pickerModal;
+    if (!item) return;
+
+    if (itemType === 'folder') {
+      if (action === 'move') {
+        await foldersApi.move(workspaceId, item.id, targetFolderId);
+      } else {
+        await foldersApi.copy(workspaceId, item.id, targetFolderId);
+      }
+    } else {
+      if (action === 'move') {
+        await filesApi.move(workspaceId, item.id, targetFolderId);
+      } else {
+        await filesApi.copy(workspaceId, item.id, targetFolderId);
+      }
+    }
+
+    await loadFolders();
+    const r = await filesApi.getByWorkspace(workspaceId, { folderId: selectedFolder?.id || 'root' });
+    setFiles(r.data?.data || []);
+  };
+
   const loadFolders = useCallback(async () => {
     const [wsRes, fRes, mRes] = await Promise.all([
       workspacesApi.getOne(workspaceId),
@@ -1222,6 +1262,16 @@ export default function FileBrowserPage() {
                         <td style={{ padding: '12px 16px', textAlign: 'right' }}>
                           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 4 }}>
                             {(isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && (
+                              <button onClick={(e) => { e.stopPropagation(); openMoveItem(f, 'folder'); }} style={{ ...iconBtn, color: 'var(--text-muted)' }} title="Move Folder">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 8L22 12L18 16"/><path d="M2 12H22"/></svg>
+                              </button>
+                            )}
+                            {(isOwner || f.accessLevel === 'READ' || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && (
+                              <button onClick={(e) => { e.stopPropagation(); openCopyItem(f, 'folder'); }} style={{ ...iconBtn, color: 'var(--text-muted)' }} title="Copy Folder">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                              </button>
+                            )}
+                            {(isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && (
                               <button onClick={(e) => { e.stopPropagation(); setRenameTarget(f); setRenameName(f.name); }} style={{ ...iconBtn, color: 'var(--text-muted)' }} title="Rename Folder">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
                               </button>
@@ -1282,6 +1332,16 @@ export default function FileBrowserPage() {
                               <DownloadIcon />
                             </button>
                             {(isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && (
+                              <button onClick={() => openMoveItem(f, 'file')} style={{ ...iconBtn, color: 'var(--text-muted)' }} title="Move File">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 8L22 12L18 16"/><path d="M2 12H22"/></svg>
+                              </button>
+                            )}
+                            {(isOwner || f.accessLevel === 'READ' || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && (
+                              <button onClick={() => openCopyItem(f, 'file')} style={{ ...iconBtn, color: 'var(--text-muted)' }} title="Copy File">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                              </button>
+                            )}
+                            {(isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && (
                               <button 
                                 onClick={() => { setRenameFileTarget(f); setRenameFileName(f.file_name); }} 
                                 style={{ ...iconBtn, color: 'var(--text-muted)' }}
@@ -1309,6 +1369,22 @@ export default function FileBrowserPage() {
             </div>
           </div>
         )}
+
+        {/* Folder Destination Picker Modal */}
+        <FolderPickerModal
+          isOpen={pickerModal.isOpen}
+          onClose={() => setPickerModal(p => ({ ...p, isOpen: false }))}
+          title={
+            pickerModal.action === 'move'
+              ? `Move ${pickerModal.itemType === 'folder' ? 'Folder' : 'File'} "${pickerModal.item?.name || pickerModal.item?.file_name}" to...`
+              : `Copy ${pickerModal.itemType === 'folder' ? 'Folder' : 'File'} "${pickerModal.item?.name || pickerModal.item?.file_name}" to...`
+          }
+          actionLabel={pickerModal.action === 'move' ? 'Move Here' : 'Copy Here'}
+          workspaceId={workspaceId}
+          currentFolderId={selectedFolder?.id || null}
+          disabledFolderId={pickerModal.itemType === 'folder' ? pickerModal.item?.id : null}
+          onConfirm={handleConfirmPicker}
+        />
       </main>
     </div>
   );

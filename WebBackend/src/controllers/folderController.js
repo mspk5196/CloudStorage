@@ -157,3 +157,47 @@ export const deleteFolder = async (req, res) => {
     return res.status(err.status || 500).json({ success: false, message: err.message });
   }
 };
+
+export const moveFolder = async (req, res) => {
+  try {
+    const authUserId = getAuthUserId(req);
+    await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
+    const { targetFolderId } = req.body;
+
+    const userEmail = getUserEmail(req);
+    const hasAccess = await ACLModel.checkInheritedAccess(req.params.folderId, req.params.workspaceId, authUserId, userEmail, 'WRITE');
+    if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: WRITE access required' });
+
+    if (targetFolderId) {
+      const targetHasAccess = await ACLModel.checkInheritedAccess(targetFolderId, req.params.workspaceId, authUserId, userEmail, 'WRITE');
+      if (!targetHasAccess) return res.status(403).json({ success: false, message: 'Permission denied on destination folder' });
+    }
+
+    await FolderModel.move(req.params.folderId, req.params.workspaceId, targetFolderId || null);
+    return res.json({ success: true, message: 'Folder moved successfully' });
+  } catch (err) {
+    return res.status(err.status || 500).json({ success: false, message: err.message });
+  }
+};
+
+export const copyFolder = async (req, res) => {
+  try {
+    const authUserId = getAuthUserId(req);
+    await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
+    const { targetFolderId } = req.body;
+
+    const userEmail = getUserEmail(req);
+    const hasAccess = await ACLModel.checkInheritedAccess(req.params.folderId, req.params.workspaceId, authUserId, userEmail, 'READ');
+    if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: READ access required on source' });
+
+    if (targetFolderId) {
+      const targetHasAccess = await ACLModel.checkInheritedAccess(targetFolderId, req.params.workspaceId, authUserId, userEmail, 'WRITE');
+      if (!targetHasAccess) return res.status(403).json({ success: false, message: 'Permission denied on destination folder' });
+    }
+
+    const newFolderId = await FolderModel.copy(req.params.folderId, req.params.workspaceId, targetFolderId || null, authUserId);
+    return res.json({ success: true, message: 'Folder copied successfully', newFolderId });
+  } catch (err) {
+    return res.status(err.status || 500).json({ success: false, message: err.message });
+  }
+};
