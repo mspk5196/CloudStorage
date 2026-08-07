@@ -59,7 +59,7 @@ export default function LoginPage({ navigation }) {
 
     const launchBrowserOAuth = async () => {
         const redirectUri = `http://${HOST_IP}:3001/api/auth/google-callback`;
-        const oauthUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${GOOGLE_CLIENT_ID}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=openid%20email%20profile`;
+        const oauthUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${GOOGLE_CLIENT_ID}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=openid%20email%20profile&prompt=select_account`;
         await Linking.openURL(oauthUrl);
     };
 
@@ -67,6 +67,8 @@ export default function LoginPage({ navigation }) {
         try {
             setGoogleSubmitting(true);
             await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+            // Clear any cached session so Google forces account selection dialog
+            await GoogleSignin.signOut().catch(() => {});
             const response = await GoogleSignin.signIn();
             const idToken = response.data?.idToken || response.idToken;
 

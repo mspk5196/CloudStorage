@@ -23,11 +23,15 @@ export const setAuthToken = async (token) => {
 
 export const fetchWithAuth = async (url, options = {}) => {
     const token = await getAuthToken();
+    const isFormData = options.body instanceof FormData;
     const headers = {
-        'Content-Type': 'application/json',
+        ...(!isFormData && { 'Content-Type': 'application/json' }),
         ...(token && { Authorization: `Bearer ${token}` }),
         ...options.headers,
     };
+    if (isFormData && headers['Content-Type']) {
+        delete headers['Content-Type'];
+    }
 
     const response = await fetch(url, {
         ...options,

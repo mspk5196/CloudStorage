@@ -15,6 +15,8 @@ import { workspaceService } from '../../services/workspaceService';
 import { useTheme } from '../../context/ThemeContext';
 import { getStyles } from './FileBrowserPage.styles';
 import FolderPickerModal from '../../components/FolderPickerModal';
+import CreateFolderModal from '../../components/CreateFolderModal';
+import UploadFileModal from '../../components/UploadFileModal';
 
 export default function FileBrowserPage({ route, navigation }) {
     const routeWorkspaceId = route?.params?.workspaceId;
@@ -26,12 +28,19 @@ export default function FileBrowserPage({ route, navigation }) {
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
-    const [currentDir, setCurrentDir] = useState('');
+    const [folderStack, setFolderStack] = useState([]); // Array of { id, name }
+
+    const currentFolder = folderStack.length > 0 ? folderStack[folderStack.length - 1] : null;
+    const currentFolderId = currentFolder?.id || null;
 
     // Picker state
     const [pickerVisible, setPickerVisible] = useState(false);
     const [pickerItem, setPickerItem] = useState(null);
     const [pickerAction, setPickerAction] = useState('move'); // 'move' | 'copy'
+
+    // Create & Upload Modal states
+    const [createFolderVisible, setCreateFolderVisible] = useState(false);
+    const [uploadFileVisible, setUploadFileVisible] = useState(false);
 
     const { themeColors } = useTheme();
     const styles = getStyles(themeColors);
@@ -41,12 +50,12 @@ export default function FileBrowserPage({ route, navigation }) {
         loadWorkspaces();
     }, []);
 
-    // Load files whenever selected workspace or directory changes
+    // Load files whenever selected workspace or folder stack changes
     useEffect(() => {
         if (selectedWorkspace?.id) {
             loadFiles();
         }
-    }, [selectedWorkspace, currentDir]);
+    }, [selectedWorkspace, folderStack]);
 
     const loadWorkspaces = async () => {
         try {
@@ -74,16 +83,11 @@ export default function FileBrowserPage({ route, navigation }) {
         if (!selectedWorkspace) return;
         try {
             setLoading(true);
-            const data = await fileService.getFiles(selectedWorkspace.id, currentDir);
+            const data = await fileService.getFiles(selectedWorkspace.id, currentFolderId);
             setFiles(Array.isArray(data) ? data : data.files || []);
         } catch (error) {
             console.log('Error loading files:', error.message);
-            setFiles([
-                { id: '1', name: 'Documents', isFolder: true, size: '--', updatedAt: '2026-07-25' },
-                { id: '2', name: 'Projects', isFolder: true, size: '--', updatedAt: '2026-07-26' },
-                { id: '3', name: 'Project_Report.pdf', isFolder: false, size: '2.4 MB', updatedAt: '2026-07-27' },
-                { id: '4', name: 'Architecture_Diagram.png', isFolder: false, size: '1.1 MB', updatedAt: '2026-07-27' },
-            ]);
+            setFiles([]);
         } finally {
             setLoading(false);
             setRefreshing(false);
@@ -97,41 +101,24 @@ export default function FileBrowserPage({ route, navigation }) {
 
     const handleCreateFolder = () => {
         if (!selectedWorkspace) return;
-        Alert.prompt('New Folder', `Create folder in ${selectedWorkspace.name}:`, [
-            { text: 'Cancel', style: 'cancel' },
-            {
-                text: 'Create',
-                onPress: async (name) => {
-                    if (!name) return;
-                    try {
-                        await fileService.createFolder(selectedWorkspace.id, name.trim(), currentDir);
-                        loadFiles();
-                    } catch (e) {
-                        Alert.alert('Error', e.message);
-                    }
-                },
-            },
-        ]);
+        setCreateFolderVisible(true);
+    };
+
+    const handleConfirmCreateFolder = async (folderName) => {
+        if (!selectedWorkspace?.id) return;
+        await fileService.createFolder(selectedWorkspace.id, folderName, currentFolderId);
+        loadFiles();
     };
 
     const handleUploadFile = () => {
-        Alert.alert(
-            'Upload File',
-            `Upload file to ${selectedWorkspace?.name || 'Workspace'}:`,
-            [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                    text: 'Select Document',
-                    onPress: () => {
-                        Alert.alert('Upload Started', 'Uploading document to cloud workspace...');
-                        setTimeout(() => {
-                            Alert.alert('Upload Complete', 'File uploaded successfully!');
-                            loadFiles();
-                        }, 1000);
-                    },
-                },
-            ]
-        );
+        if (!selectedWorkspace) return;
+        setUploadFileVisible(true);
+    };
+
+    const handleConfirmUploadFile = async (fileObj) => {
+        if (!selectedWorkspace?.id) return;
+        await fileService.uploadFile(selectedWorkspace.id, fileObj, currentFolderId);
+        loadFiles();
     };
 
     const handleConfirmPicker = async (targetFolderId) => {
@@ -240,7 +227,7 @@ export default function FileBrowserPage({ route, navigation }) {
             style={styles.fileCard}
             onPress={() => {
                 if (item.isFolder) {
-                    setCurrentDir(currentDir ? `${currentDir}/${item.name}` : item.name);
+                    setFolderStack(prev => [...prev, { id: item.id, name: item.name }]);
                 } else {
                     handleItemActions(item);
                 }
@@ -302,16 +289,14 @@ export default function FileBrowserPage({ route, navigation }) {
             </View>
 
             {/* Breadcrumb Folder Navigation */}
-            {currentDir ? (
+            {folderStack.length > 0 ? (
                 <TouchableOpacity
                     style={styles.breadcrumb}
-                    onPress={() => {
-                        const parts = currentDir.split('/');
-                        parts.pop();
-                        setCurrentDir(parts.join('/'));
-                    }}
+                    onPress={() => setFolderStack(prev => prev.slice(0, -1))}
                 >
-                    <Text style={styles.breadcrumbText}>← Back to {currentDir.split('/')[currentDir.split('/').length - 2] || 'Root'}</Text>
+                    <Text style={styles.breadcrumbText}>
+                        ← Back to {folderStack.length > 1 ? folderStack[folderStack.length - 2].name : 'Root'}
+                    </Text>
                 </TouchableOpacity>
             ) : null}
 
@@ -331,7 +316,7 @@ export default function FileBrowserPage({ route, navigation }) {
                     }
                     ListEmptyComponent={
                         <View style={styles.centerContainer}>
-                            <Text style={styles.emptyText}>No files or folders in this workspace</Text>
+                            <Text style={styles.emptyText}>No files or folders found</Text>
                         </View>
                     }
                 />
@@ -361,7 +346,7 @@ export default function FileBrowserPage({ route, navigation }) {
                                         style={styles.workspaceOption}
                                         onPress={() => {
                                             setSelectedWorkspace(item);
-                                            setCurrentDir(''); // Reset directory when switching workspaces
+                                            setFolderStack([]); // Reset folder stack when switching workspaces
                                             setWorkspaceModalVisible(false);
                                         }}
                                     >
@@ -392,6 +377,22 @@ export default function FileBrowserPage({ route, navigation }) {
                 workspaceId={selectedWorkspace?.id}
                 disabledFolderId={pickerItem?.isFolder ? pickerItem?.id : null}
                 onConfirm={handleConfirmPicker}
+            />
+
+            {/* Create Folder Modal */}
+            <CreateFolderModal
+                visible={createFolderVisible}
+                onClose={() => setCreateFolderVisible(false)}
+                onConfirm={handleConfirmCreateFolder}
+                themeColors={themeColors}
+            />
+
+            {/* Upload File Modal */}
+            <UploadFileModal
+                visible={uploadFileVisible}
+                onClose={() => setUploadFileVisible(false)}
+                onConfirm={handleConfirmUploadFile}
+                themeColors={themeColors}
             />
         </View>
     );

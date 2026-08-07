@@ -1,689 +1,207 @@
-# MSPK Cloud Storage - Project Documentation (V1)
+# MSPK Cloud Storage - Project Documentation
+
+**Developed by MSPK Apps™ ([mspkapps.in](https://mspkapps.in))**
+
+---
 
 ## Overview
 
-MSPK Cloud Storage is a self-hosted cloud storage platform where users store files on their own computers, servers, NAS devices, or external drives while MSPK provides authentication, workspace management, connectivity, permissions, and web access.
+**MSPK Cloud Storage** is a secure, self-hosted hybrid cloud storage platform where users store files on their own computers, servers, NAS devices, or external physical drives while MSPK Apps™ provides authentication, workspace management, real-time connectivity, access control permissions, web portal access, and mobile applications.
 
-Unlike traditional cloud providers, MSPK does not store user files. Files remain on user-owned storage devices.
+Unlike traditional proprietary cloud providers, MSPK Cloud Storage does not host user files on external data centers. Files remain encrypted at rest on user-owned storage devices.
 
 ---
 
 # Vision
 
-Provide a cloud-like experience without requiring MSPK to provide storage infrastructure.
+Provide a seamless cloud storage experience without requiring MSPK to host centralized file storage infrastructure or imposing monthly storage fees on users for disk space.
 
-### Traditional Cloud
-
-```text
-User Files
-    ↓
-Provider Storage
-    ↓
-Monthly Storage Costs
-```
-
-### MSPK Cloud
+### Traditional Cloud Storage
 
 ```text
-User Files
-    ↓
-User Storage Device
-    ↓
-MSPK Connectivity Layer
+User Files ──► Central Provider Data Center ──► Recurring Monthly Disk Costs
 ```
 
-Users provide storage.
+### MSPK Cloud Storage
 
-MSPK provides:
+```text
+User Files ──► User's Own Storage Hardware (Encrypted at Rest) ──► MSPK Connectivity & Access Layer
+```
 
-* Authentication
-* Workspace Management
-* User Invitations
-* Permissions
-* Device Registration
-* Connectivity
-* File Access
-* Sharing
+Users provide physical storage space.
+
+MSPK Apps™ provides:
+* **Authentication**: Centralized single sign-on via MSPK Auth Service (`authservices.mspkapps.in`).
+* **Workspace Management**: Multi-workspace organization with owner and member access.
+* **Device Registration**: Windows & Linux storage node connector management.
+* **Encryption at Rest**: Automatic AES-256-CTR file encryption & filename obfuscation on physical drives.
+* **Access Control**: Dynamic roles, folder/file level ACL permissions (READ, WRITE, FULL), and storage quotas.
+* **Sharing & Collaboration**: Public share links with expiry, internal sharing, and file operations (Copy, Cut/Move, Rename, Delete).
+* **Web & Mobile Portals**: Modern React Web App and React Native Mobile App interfaces.
+* **Release Management**: Public landing page (`/releases`) and Desktop Connector auto-update mechanism.
 
 ---
 
 # Core Concepts
 
-## User
+## 1. User
+User accounts are managed through MSPK Auth Service (`authservices.mspkapps.in`). MSPK Cloud Storage does not store raw passwords. Each user is identified by a unique `auth_user_id`.
 
-User accounts are managed through MSPK Auth Service.
-
-MSPK Cloud does not store passwords.
-
-Authentication is performed using:
-
-```text
-authservices.mspkapps.in
-```
-
-Each user is identified by:
-
-```text
-auth_user_id
-```
-
----
-
-## Workspace
-
-A workspace is the primary storage container.
+## 2. Workspace
+A workspace is the primary container for storage, files, folders, members, and connected storage devices.
 
 Examples:
+* Personal Storage
+* Family Vault
+* Office / Team Workspace
+* School / Department Storage
 
-```text
-Family Storage
-Office Storage
-School Storage
-Personal Storage
-```
+Each workspace features:
+* **One Owner**: Holds full administrative control, workspace deletion authority, and role assignment capabilities.
+* **Multiple Members**: Invited users assigned dynamic roles and specific storage quotas.
+* **Multiple Storage Devices**: Physical connector nodes linked to host workspace storage.
 
-Each workspace has:
+## 3. Storage Device & Connector
+A storage device is a computer or server running the **MSPK Storage Connector** (built with Go and Wails v2).
+* **Local In-Place Encryption**: Automatically encrypts files placed in local storage with AES-256-CTR and obfuscates filenames on disk as `enc_<hash>.dat`.
+* **Heartbeat & Status Monitoring**: Sends heartbeats to WebBackend every 30 seconds.
+* **Task Processor**: Receives background tasks (`UPLOAD_FILE`, `DOWNLOAD_FILE`, `DELETE_FILE`, `WIPE_STORAGE`).
 
-* One owner
-* Multiple members
-* Multiple roles
-* Multiple devices
+> **Note**: A user hosting a storage device can also be a member of other storage workspaces across the network.
 
----
-
-## Device
-
-A device is a storage node running MSPK Connector.
-
-Examples:
-
-```text
-PRANESH-PC
-HOME-SERVER
-SCHOOL-NAS
-```
-
-Each device:
-
-* Registers with MSPK Cloud
-* Selects a storage location
-* Maintains connection
-* Reports status
-* Stores files
-Eg: Person A's PC/server(host storage and admin, invite members), Person B is a memeber and can access workspace according to assigned roles and permissions. person A can set permission for each file and folder and each user and role and can set how storage to allocated for each user/role/file/folder.
-NOTE:- **Person B can host his own storage PC/server seperately and can be member of multiple storage workspaces and local windows/linux connector is only used for connecting and configuring storage drives for admin(person A)**
----
-
-## Role
-
-Roles are dynamic and user-created.
-
-Examples:
-
-```text
-Teacher
-Principal
-Parent
-Guest
-Storage Manager
-```
-
-Roles are assigned permissions.
+## 4. Roles & ACL Permissions
+Permissions control actions within workspaces:
+* **READ**: Browse, view, and download files.
+* **WRITE**: Upload, create folders, rename, move, and copy items.
+* **FULL**: Full control, including deleting files/folders and managing granular access rights (ACLs).
 
 ---
 
-## Permission
+# Key Features & Security Architecture
 
-Permissions control actions.
+### 1. Physical Storage Encryption at Rest & Filename Obfuscation
+* **AES-256-CTR Encryption**: Every file saved on a physical storage drive starts with a 4-byte `MSPK` magic header (`0x4D 0x53 0x50 0x4B`), followed by a 16-byte random Initialization Vector (IV) and AES-256-CTR ciphertext.
+* **Filename & Extension Obfuscation**: Physical files on disk are saved with hashed names (`enc_<sha256(relPath)[:32]>.dat`). File Explorer displays generic `.dat` files with no plain-text names, extensions, or readable contents.
+* **On-the-Fly Streaming Decryption**: When an authorized user views or downloads a file from the Web Portal or Mobile App, the Backend and Connector stream decrypted plain-text data on the fly with original filenames and extensions.
 
-Examples:
+### 2. Copy, Cut, and Move Operations (Web & Mobile)
+* **File & Folder Operations**: Seamless Move to Folder and Copy to Folder options available across Web Portal (`CloudStorageWeb`) and Mobile App (`CloudStorageApp`).
+* **Cyclic Nesting Validation**: Hierarchical validation (`isDescendant`) prevents moving or copying a folder into itself or its own subfolders.
+* **Collision Resolution**: Automatically appends `(Copy)` suffixes (e.g. `Report (Copy).pdf`) when copying items into destinations where matching filenames exist.
+
+### 3. Secure 2-Step Workspace Deletion
+* Restricted strictly to the workspace owner.
+* Requires sending and verifying a 6-digit email security code.
+* Cascades soft-deletion across PostgreSQL DB and queues physical disk wipe tasks for connected storage devices.
+
+### 4. Release Management & Auto-Update Engine
+* **Public Landing Page**: Public home and release landing page (`/` and `/releases`) featuring **MSPK Apps™** branding (`Developed by MSPK Apps™ (mspkapps.in)`), version tags, release notes, and `.exe` downloads.
+* **Desktop Connector Updates**: In-app "Check for Updates" feature in the Connector UI that queries `/api/connector/check-update` and notifies users when new versions are published.
+
+---
+
+# Architecture & Technology Stack
+
+## High-Level Architecture
 
 ```text
-MANAGE_WORKSPACE
-MANAGE_MEMBERS
-MANAGE_ROLES
-MANAGE_DEVICES
-VIEW_FILES
-UPLOAD_FILES
-DOWNLOAD_FILES
-DELETE_FILES
-CREATE_FOLDER
-DELETE_FOLDER
-SHARE_FILES
+React Web Portal / React Native Mobile App
+                   │
+                   ▼
+       Node.js Express Backend API
+                   │
+                   ▼
+         PostgreSQL Database
+                   │
+                   ▼
+   HTTP Task Queue / Device Polling
+                   │
+                   ▼
+    Go Wails Desktop Storage Connector
+                   │
+                   ▼
+Physical Storage Drive (AES-256-CTR Encrypted at Rest)
 ```
 
 ---
 
-# User Flow
+## Technology Stack
 
-## Registration
-
-1. User visits MSPK Cloud Portal.
-2. Registers through MSPK Auth Service.
-3. Logs in.
-
----
-
-## Workspace Creation
-
-User creates:
-
-```text
-My Storage
-```
-
-User automatically becomes owner.
+| Component | Technologies Used |
+| :--- | :--- |
+| **Authentication** | MSPK Auth Service (`authservices.mspkapps.in`), JWT Tokens, Google OAuth |
+| **Web Frontend** | React, Vite, Vanilla CSS Design System (HSL tailored dark mode, glassmorphism) |
+| **Backend API** | Node.js, Express.js, PostgreSQL (`pg` pool driver), Multer, WebBackend API |
+| **Database** | PostgreSQL |
+| **Desktop Connector** | Go, Wails v2 Framework, React Frontend, AES-256-CTR Crypto |
+| **Mobile App** | React Native (Expo) for Android & iOS |
 
 ---
 
-## Connector Installation
+# Database Schema Overview
 
-User downloads:
-
-```text
-MSPK Connector (Windows)
-```
-
-Future:
-
-```text
-MSPK Connector (Linux)
-```
-
----
-
-## Connector Setup
-
-### Step 1
-
-Login
-
-```text
-Email
-Password
-```
-
-### Step 2
-
-Select storage location
-
-```text
-D:\MSPK Cloud
-```
-
-### Step 3
-
-Register device
-
-```text
-PRANESH-PC
-```
-
-### Step 4
-
-Connector runs in background.
+* **`workspaces`**: Workspace metadata, owner ID (`owner_auth_user_id`), status.
+* **`workspace_members`**: Member assignments, user roles, storage limit quotas (`storage_limit_bytes`).
+* **`roles`**: Master roles (Owner, Admin, Editor, Viewer).
+* **`permissions`**: Fine-grained system permissions.
+* **`role_permissions`**: Role-to-permission mappings.
+* **`devices`**: Registered Desktop Connector storage devices.
+* **`device_storage`**: Configured local storage root paths (`storage_path`).
+* **`folders`**: Folder hierarchy metadata, parent folder links, ACLs.
+* **`files`**: File metadata, relative paths, size, hash, and status. Physical content remains encrypted on user storage drives.
+* **`folder_acl` & `file_acl`**: Item-specific user access levels (`READ`, `WRITE`, `FULL`) and storage limits.
+* **`tasks`**: Asynchronous device task queue (`UPLOAD_FILE`, `DOWNLOAD_FILE`, `DELETE_FILE`, `WIPE_STORAGE`).
+* **`connector_releases`**: Connector executable release versions, download paths, and release notes.
+* **`audit_logs`**: System activity and security audit trail.
 
 ---
 
-## Member Invitation
-
-Owner invites users by email.
-
-Example:
+# Repository Project Structure
 
 ```text
-john@gmail.com
-alex@gmail.com
-```
-
-Invited users can access workspace according to assigned roles.
-
----
-
-# Architecture
-
-## High Level Architecture
-
-```text
-React Web Portal
-        │
-        ▼
-Node.js API
-        │
-        ▼
-MySQL
-        │
-        ▼
-WebSocket
-        │
-        ▼
-Go Connector
-        │
-        ▼
-User Storage
+CloudStorage/
+├── WebBackend/               # Node.js & Express API server connected to PostgreSQL
+│   ├── src/
+│   │   ├── controllers/      # Auth, Workspace, File, Folder, Device, ACL, Release controllers
+│   │   ├── models/           # Database models & queries
+│   │   ├── routes/           # Express routers
+│   │   └── app.js            # Server entry point
+├── CloudStorageWeb/          # Public React Web Portal & Admin Interface
+│   ├── src/
+│   │   ├── api/              # API clients for backend endpoints
+│   │   ├── components/       # FolderPickerModal, TransferWidget, UI components
+│   │   ├── pages/            # ReleasePage, DashboardPage, FileBrowserPage, WorkspacePage
+│   │   └── App.jsx           # React router configuration
+├── CloudStorageConnector/    # Go + Wails v2 Desktop Connector Application
+│   ├── service/              # Storage indexer, AES-256-CTR crypto, API client
+│   ├── frontend/             # Connector React UI
+│   ├── app.go                # Wails application bindings
+│   └── main.go               # Go entry point
+├── CloudStorageApp/          # React Native Mobile Application (Android & iOS)
+│   ├── src/
+│   │   ├── components/       # Mobile FolderPickerModal & UI controls
+│   │   ├── pages/            # FileBrowserPage, WorkspacePage, DevicesPage
+│   │   └── services/         # API integration services
+└── SQL/
+    └── main/
+        └── public.sql        # Master PostgreSQL Database Schema
 ```
 
 ---
 
-# Technology Stack
+# Verification & MVP Criteria
 
-## Authentication
+A fully functional MSPK Cloud Storage deployment supports:
 
-Existing MSPK Auth Service
-
-```text
-authservices.mspkapps.in
-```
-
-Authentication Method:
-
-```text
-JWT
-```
+1. User registration & single sign-on via MSPK Auth Service.
+2. Creating workspaces and inviting members with custom roles.
+3. Installing and registering the MSPK Storage Connector on Windows/Linux nodes.
+4. Setting a local storage directory (`D:\MSPK Cloud`) with automatic AES-256-CTR encryption and obfuscated `.dat` filenames.
+5. Browsing files and folders through the Web Portal and Mobile App.
+6. Copying, moving, renaming, downloading, and uploading files seamlessly across folders.
+7. Checking for updates and downloading compiled `.exe` releases from the public landing page (`/releases`).
 
 ---
 
-## Web Portal
-
-Framework:
-
-```text
-React
-```
-
-Build Tool:
-
-```text
-Vite
-```
-
-Styling:
-
-```text
-Tailwind CSS
-```
-
-Language:
-
-```text
-JavaScript / TypeScript
-```
-
----
-
-## Backend API
-
-Runtime:
-
-```text
-Node.js
-```
-
-Framework:
-
-```text
-Express.js
-```
-
-Database Driver:
-
-```text
-mysql2
-```
-
-Authentication:
-
-```text
-JWT Validation
-```
-
-Realtime:
-
-```text
-Socket.IO
-```
-
----
-
-## Database
-
-```text
-MySQL
-```
-
----
-
-## Desktop Connector
-
-Language:
-
-```text
-Go
-```
-
-Desktop Framework:
-
-```text
-Wails
-```
-
-Frontend:
-
-```text
-React
-```
-
-Responsibilities:
-
-* Login
-* Device Registration
-* Storage Configuration
-* Folder Monitoring
-* File Operations
-* Heartbeat Service
-* Cloud Communication
-
----
-
-## File Monitoring
-
-Go Package:
-
-```text
-fsnotify
-```
-
----
-
-## WebSocket Communication
-
-Go Package:
-
-```text
-gorilla/websocket
-```
-
----
-
-# Database Structure
-
-## workspaces
-
-Stores workspaces.
-
----
-
-## roles
-
-Stores custom workspace roles.
-
----
-
-## permissions
-
-Stores master permissions.
-
----
-
-## role_permissions
-
-Maps permissions to roles.
-
----
-
-## workspace_members
-
-Maps users to workspaces.
-
----
-
-## workspace_invitations
-
-Stores email invitations.
-
----
-
-## devices
-
-Stores registered connectors.
-
----
-
-## device_storage
-
-Stores storage path information.
-
----
-
-## folders
-
-Stores folder metadata.
-
----
-
-## files
-
-Stores file metadata.
-
-Actual files remain on user devices.
-
----
-
-## activity_logs
-
-Stores audit and activity information.
-
----
-
-# Development Phases
-
-## Phase 1
-
-Platform Foundation
-
-Features:
-
-* Registration
-* Login
-* Workspace Creation
-* Device Registration
-* Storage Location Setup
-
-Goal:
-
-```text
-User can create workspace
-and register a storage device.
-```
-
----
-
-## Phase 2
-
-Device Connectivity
-
-Features:
-
-* Heartbeat
-* Online Status
-* Device Monitoring
-
-Goal:
-
-```text
-Dashboard shows
-device online/offline status.
-```
-
----
-
-## Phase 3
-
-File Indexing
-
-Features:
-
-* Scan storage folder
-* Store metadata
-* Folder structure
-
-Goal:
-
-```text
-View files through portal.
-```
-
----
-
-## Phase 4
-
-File Operations
-
-Features:
-
-* Upload
-* Download
-* Rename
-* Delete
-
-Goal:
-
-```text
-Fully usable cloud storage.
-```
-
----
-
-## Phase 5
-
-Workspace Collaboration
-
-Features:
-
-* Member Invitations
-* Dynamic Roles
-* Permission Management
-
-Goal:
-
-```text
-Multiple users
-sharing one workspace.
-```
-
----
-
-## Phase 6
-
-Sharing
-
-Features:
-
-* Internal Sharing
-* Public Links
-* Expiry Dates
-* Password Protection
-
----
-
-## Phase 7
-
-Mobile Applications
-
-Framework:
-
-```text
-React Native
-```
-
-Platforms:
-
-```text
-Android
-iOS
-```
-
-Features:
-
-* Browse Files
-* Upload Files
-* Download Files
-
----
-
-## Phase 8
-
-Synchronization
-
-Features:
-
-* Auto Sync
-* Conflict Resolution
-* Background Sync
-
----
-
-## Phase 9
-
-Multi-Node Storage
-
-Features:
-
-* Multiple Devices
-* Shared Storage Nodes
-
----
-
-## Phase 10
-
-Replication
-
-Features:
-
-* Automatic Copies
-* Redundancy
-* Failover
-
----
-
-## Phase 11
-
-Enterprise Features
-
-Features:
-
-* Storage Quotas
-* Audit Logs
-* Department Access
-* Organization Policies
-
----
-
-## Phase 12
-
-MSPK Ecosystem Integration
-
-Integrations:
-
-* MSPK Auth
-* School ERP
-* Transport System
-* CCTV Platform
-* Future MSPK Products
-
----
-
-# MVP Success Criteria
-
-A user should be able to:
-
-1. Register through MSPK Auth.
-2. Create a workspace.
-3. Download MSPK Connector.
-4. Login through Connector.
-5. Select storage folder.
-6. Register device.
-7. See device online in portal.
-8. Upload and download files.
-
-Once this workflow is stable, MSPK Cloud becomes a functional self-hosted cloud storage platform.
+**Developed by MSPK Apps™ ([mspkapps.in](https://mspkapps.in))**  
+*All Rights Reserved.*

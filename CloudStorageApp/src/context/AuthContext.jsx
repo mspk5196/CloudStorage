@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { GoogleSignin } from '@react-native-google-signin/google-signin';
 import { getAuthToken } from '../services/api';
 import { authService } from '../services/authService';
 
@@ -66,6 +67,9 @@ export const AuthProvider = ({ children }) => {
     };
 
     const logout = async () => {
+        try {
+            await GoogleSignin.signOut().catch(() => {});
+        } catch (e) {}
         await authService.logout();
         setTokenState(null);
         setUser(null);

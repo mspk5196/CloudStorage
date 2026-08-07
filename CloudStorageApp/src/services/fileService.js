@@ -1,12 +1,22 @@
 import { fetchWithAuth } from './api';
 import { API_URL } from '../utils/env';
 
+export function formatBytes(bytes) {
+    const b = Number(bytes);
+    if (!b || isNaN(b) || b <= 0) return '0 B';
+    const k = 1024;
+    const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
+    const i = Math.floor(Math.log(b) / Math.log(k));
+    return `${parseFloat((b / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`;
+}
+
 export const fileService = {
     // Fetch files and folders for a workspace from PostgreSQL DB
     getFiles: async (workspaceId, folderId = null) => {
+        const targetFolderId = (folderId && folderId !== 'null' && folderId !== 'undefined' && folderId !== 'root') ? folderId : null;
         const queryParams = new URLSearchParams({ limit: '100', offset: '0' });
-        if (folderId) {
-            queryParams.append('folderId', folderId);
+        if (targetFolderId) {
+            queryParams.append('folderId', targetFolderId);
         }
 
         // Fetch files
@@ -23,8 +33,8 @@ export const fileService = {
                 id: f.id || String(f.file_id),
                 name: f.file_name || f.name,
                 isFolder: false,
-                size: f.file_size ? `${(f.file_size / (1024 * 1024)).toFixed(1)} MB` : '0 MB',
-                rawSize: f.file_size || 0,
+                size: formatBytes(f.file_size || f.size || 0),
+                rawSize: Number(f.file_size || f.size || 0),
                 updatedAt: f.created_at ? new Date(f.created_at).toLocaleDateString() : 'Recent',
                 mimeType: f.mime_type,
             }));
@@ -34,7 +44,7 @@ export const fileService = {
             const data = await foldersRes.json();
             const rawFolders = data.data || data || [];
             foldersList = rawFolders
-                .filter(f => folderId ? String(f.parent_folder_id) === String(folderId) : !f.parent_folder_id)
+                .filter(f => targetFolderId ? String(f.parent_folder_id) === String(targetFolderId) : !f.parent_folder_id)
                 .map(f => ({
                     id: String(f.id),
                     name: f.name,
@@ -58,6 +68,29 @@ export const fileService = {
             throw new Error(res.message || 'Failed to create folder');
         }
         return res.data || res;
+    },
+
+    // Upload file to PostgreSQL DB / Workspace Storage
+    uploadFile: async (workspaceId, fileObj, folderId = null, deviceId = null) => {
+        const formData = new FormData();
+        formData.append('files', {
+            uri: fileObj.uri,
+            name: fileObj.name || 'document.pdf',
+            type: fileObj.type || 'application/octet-stream',
+        });
+        if (folderId) formData.append('folderId', folderId);
+        if (deviceId) formData.append('deviceId', deviceId);
+
+        const response = await fetchWithAuth(`${API_URL}/files/workspace/${workspaceId}/upload`, {
+            method: 'POST',
+            body: formData,
+        });
+
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Upload failed');
+        }
+        return res;
     },
 
     // Rename a folder or file
