@@ -11,7 +11,12 @@ import os from 'os';
 import crypto from 'crypto';
 
 const MSPK_MAGIC = Buffer.from('MSPK');
-const ENC_KEY = crypto.createHash('sha256').update('MSPK_CLOUD_AT_REST_ENC_KEY_2026').digest();
+// Encryption key material — configurable via env. Must match the Connector's key.
+// Falls back to the legacy default so existing encrypted files remain readable.
+const ENC_KEY = crypto
+  .createHash('sha256')
+  .update(process.env.FILE_ENC_KEY_SECRET || 'MSPK_CLOUD_AT_REST_ENC_KEY_2026')
+  .digest();
 
 function sendDecryptedOrRawFile(filePath, downloadName, mimeType, res) {
   try {
@@ -297,18 +302,240 @@ export const deleteFile = async (req, res) => {
     const hasAccess = await ACLModel.checkInheritedAccess(file.folder_id || null, req.params.workspaceId, authUserId, userEmail, 'FULL');
     if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: FULL access required' });
 
-    await FileModel.deleteById(file.id, req.params.workspaceId);
+    // Support permanent delete via ?permanent=true; default is soft-delete to trash.
+    const permanent = req.query.permanent === 'true';
 
-    await TaskModel.create({
-      deviceId: file.device_id,
-      action: 'DELETE_FILE',
-      payload: { path: file.relative_path }
-    });
+    await FileModel.deleteById(file.id, req.params.workspaceId, authUserId, null);
 
-    return res.json({ success: true, message: 'File deleted' });
+    if (permanent) {
+      // Queue connector task to wipe the encrypted blob from the device.
+      await TaskModel.create({
+        deviceId: file.device_id,
+        action: 'DELETE_FILE',
+        payload: { path: file.relative_path }
+      });
+      return res.json({ success: true, message: 'File permanently deleted' });
+    }
+
+    return res.json({ success: true, message: 'File moved to trash' });
   } catch (err) {
     console.error('Delete file error:', err);
     return res.status(500).json({ success: false, message: 'Failed to delete file' });
+  }
+};
+
+// ─── Search ──────────────────────────────────────────────────────────────────
+
+/** GET /api/files/workspace/:workspaceId/search?q=... — case-insensitive name/path search */
+export const searchFiles = async (req, res) => {
+  try {
+    const authUserId = getAuthUserId(req);
+    await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
+
+    const q = (req.query.q || '').toString().trim();
+    if (!q) return res.status(400).json({ success: false, message: 'Query parameter "q" is required' });
+    if (q.length > 200) return res.status(400).json({ success: false, message: 'Query too long (max 200 chars)' });
+
+    const { limit = 50, offset = 0 } = req.query;
+    const files = await FileModel.search(req.params.workspaceId, q, {
+      limit: Math.min(parseInt(limit) || 50, 100),
+      offset: parseInt(offset) || 0,
+    });
+
+    return res.json({ success: true, data: files, query: q });
+  } catch (err) {
+    console.error('Search files error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to search files' });
+  }
+};
+
+// ─── Trash / Restore ─────────────────────────────────────────────────────────
+
+/** GET /api/files/workspace/:workspaceId/trash — list trashed files + folders */
+export const getTrash = async (req, res) => {
+  try {
+    const authUserId = getAuthUserId(req);
+    await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
+
+    const { limit = 200, offset = 0 } = req.query;
+    const [files, folders] = await Promise.all([
+      FileModel.getDeletedByWorkspace(req.params.workspaceId, { limit: parseInt(limit), offset: parseInt(offset) }),
+      FolderModel.getDeletedByWorkspace(req.params.workspaceId, { limit: parseInt(limit), offset: parseInt(offset) }),
+    ]);
+
+    return res.json({
+      success: true,
+      data: {
+        files,
+        folders,
+        totalItems: files.length + folders.length,
+      },
+    });
+  } catch (err) {
+    console.error('Get trash error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to fetch trash' });
+  }
+};
+
+/** POST /api/files/workspace/:workspaceId/trash/files/:fileId/restore */
+export const restoreFile = async (req, res) => {
+  try {
+    const authUserId = getAuthUserId(req);
+    await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
+
+    const restored = await FileModel.restoreById(req.params.fileId, req.params.workspaceId);
+    if (!restored) return res.status(404).json({ success: false, message: 'Trashed file not found' });
+
+    // If the parent folder no longer exists (or is trashed), re-home to root.
+    let movedToRoot = false;
+    if (restored.folder_id != null) {
+      const folder = await FolderModel.getById(restored.folder_id, req.params.workspaceId);
+      if (!folder) {
+        await pool.query(`UPDATE files SET folder_id = NULL WHERE id = $1`, [restored.id]);
+        movedToRoot = true;
+      }
+    }
+
+    return res.json({
+      success: true,
+      message: movedToRoot ? 'File restored to root (original folder no longer exists)' : 'File restored',
+      data: { fileId: restored.id, movedToRoot },
+    });
+  } catch (err) {
+    console.error('Restore file error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to restore file' });
+  }
+};
+
+/** DELETE /api/files/workspace/:workspaceId/trash/files/:fileId — permanent delete */
+export const purgeFile = async (req, res) => {
+  try {
+    const authUserId = getAuthUserId(req);
+    await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
+
+    const purged = await FileModel.hardDeleteById(req.params.fileId, req.params.workspaceId);
+    if (!purged) return res.status(404).json({ success: false, message: 'Trashed file not found' });
+
+    // Queue connector task to wipe the encrypted blob from the device.
+    await TaskModel.create({
+      deviceId: purged.device_id,
+      action: 'DELETE_FILE',
+      payload: { path: purged.relative_path }
+    });
+
+    return res.json({ success: true, message: 'File permanently deleted' });
+  } catch (err) {
+    console.error('Purge file error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to permanently delete file' });
+  }
+};
+
+/** POST /api/files/workspace/:workspaceId/trash/folders/:folderId/restore */
+export const restoreFolder = async (req, res) => {
+  try {
+    const authUserId = getAuthUserId(req);
+    await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
+
+    const restored = await FolderModel.restore(req.params.folderId, req.params.workspaceId);
+    if (!restored) return res.status(404).json({ success: false, message: 'Trashed folder not found' });
+
+    return res.json({
+      success: true,
+      message: 'Folder and contents restored',
+      data: { folderId: restored.id },
+    });
+  } catch (err) {
+    console.error('Restore folder error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to restore folder' });
+  }
+};
+
+/** DELETE /api/files/workspace/:workspaceId/trash/folders/:folderId — permanent delete */
+export const purgeFolder = async (req, res) => {
+  try {
+    const authUserId = getAuthUserId(req);
+    await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
+
+    const folder = await FolderModel.getById(req.params.folderId, req.params.workspaceId)
+      || await FolderModel.getDeletedByWorkspace(req.params.workspaceId, { limit: 1000 })
+          .then((rows) => rows.find((f) => String(f.id) === String(req.params.folderId)));
+    if (!folder) return res.status(404).json({ success: false, message: 'Trashed folder not found' });
+
+    const ok = await FolderModel.delete(req.params.folderId, req.params.workspaceId);
+    if (!ok) return res.status(404).json({ success: false, message: 'Trashed folder not found' });
+
+    if (folder.device_id) {
+      await TaskModel.create({
+        deviceId: folder.device_id,
+        action: 'DELETE_FOLDER',
+        payload: { path: folder.name }
+      });
+    }
+
+    return res.json({ success: true, message: 'Folder permanently deleted' });
+  } catch (err) {
+    console.error('Purge folder error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to permanently delete folder' });
+  }
+};
+
+/** POST /api/files/workspace/:workspaceId/trash/empty — purge everything expired or all */
+export const emptyTrash = async (req, res) => {
+  try {
+    const authUserId = getAuthUserId(req);
+    await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
+
+    const { all = 'true' } = req.query;
+
+    if (all === 'true') {
+      // Purge ALL trashed items in this workspace
+      const files = await FileModel.purgeExpired(req.params.workspaceId); // only purges expired
+      // For "empty all", hard-delete every trashed row:
+      const conn = await pool.connect();
+      try {
+        const { rows: fileRows } = await conn.query(`
+          DELETE FROM files WHERE workspace_id = $1 AND status = 'DELETED'
+          RETURNING id, device_id, relative_path
+        `, [req.params.workspaceId]);
+        const { rows: folderRows } = await conn.query(`
+          DELETE FROM folders WHERE workspace_id = $1 AND status = 'DELETED'
+          RETURNING id
+        `, [req.params.workspaceId]);
+
+        for (const f of fileRows) {
+          await TaskModel.create({
+            deviceId: f.device_id,
+            action: 'DELETE_FILE',
+            payload: { path: f.relative_path }
+          });
+        }
+        return res.json({
+          success: true,
+          message: `Trash emptied: ${fileRows.length} files, ${folderRows.length} folders permanently deleted`,
+          data: { filesPurged: fileRows.length, foldersPurged: folderRows.length },
+        });
+      } finally {
+        conn.release();
+      }
+    }
+
+    // Otherwise purge only items past their purge_after date
+    const purged = await FileModel.purgeExpired(req.params.workspaceId);
+    for (const f of purged) {
+      await TaskModel.create({
+        deviceId: f.device_id,
+        action: 'DELETE_FILE',
+        payload: { path: f.relative_path }
+      });
+    }
+    return res.json({
+      success: true,
+      message: `${purged.length} expired item(s) purged`,
+      data: { filesPurged: purged.length },
+    });
+  } catch (err) {
+    console.error('Empty trash error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to empty trash' });
   }
 };
 

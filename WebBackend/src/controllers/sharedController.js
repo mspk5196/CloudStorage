@@ -9,6 +9,7 @@ import { TaskModel } from '../models/TaskModel.js';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { verifyLinkPassword } from '../utils/linkPassword.js';
 
 // Helper to get current user from token (optional auth)
 async function optionalAuth(req) {
@@ -24,12 +25,66 @@ async function optionalAuth(req) {
   }
 }
 
+/**
+ * Guard for public link access: checks expiry, password, and download cap.
+ * Password is read from (in order): req.body.linkPassword, ?pw= query param,
+ * or the 'x-link-password' header.
+ * Returns null if access is allowed, otherwise a { status, payload } to respond with.
+ */
+async function checkLinkAccess(item, req) {
+  // Expired link
+  if (item.link_expires_at && new Date(item.link_expires_at).getTime() <= Date.now()) {
+    return {
+      status: 410,
+      payload: { success: false, message: 'This share link has expired', code: 'LINK_EXPIRED' },
+    };
+  }
+
+  // Password-protected link
+  if (item.link_password_hash) {
+    const supplied = req.body?.linkPassword || req.query?.pw || req.headers['x-link-password'];
+    if (!verifyLinkPassword(supplied, item.link_password_hash)) {
+      return {
+        status: 401,
+        payload: {
+          success: false,
+          message: 'This share link is password protected',
+          code: 'LINK_PASSWORD_REQUIRED',
+          requiresPassword: true,
+        },
+      };
+    }
+  }
+
+  // Download cap — only enforced on download endpoints (those call consumeLinkDownload)
+  return null;
+}
+
+/**
+ * Returns true if the link has hit its max-download cap.
+ * Callers that actually serve a download must use Model.consumeLinkDownload()
+ * to atomically increment the counter instead of this check alone.
+ */
+function linkCapReached(item) {
+  return item.link_max_downloads != null && item.link_download_count >= item.link_max_downloads;
+}
+
 export const getSharedFile = async (req, res) => {
   try {
     // First try public access
     const file = await FileModel.getByLinkShareId(req.params.linkShareId);
     if (file) {
-      return res.json({ success: true, data: file, accessMode: 'public' });
+      const denied = await checkLinkAccess(file, req);
+      if (denied) return res.status(denied.status).json(denied.payload);
+      // Strip sensitive link metadata from the public payload
+      const { link_password_hash, ...safeFile } = file;
+      return res.json({
+        success: true,
+        data: safeFile,
+        accessMode: 'public',
+        requiresPassword: !!file.link_password_hash,
+        expiresAt: file.link_expires_at || null,
+      });
     }
 
     // Try restricted access: check if file exists at all
@@ -70,6 +125,17 @@ export const downloadSharedFile = async (req, res) => {
   try {
     let file = await FileModel.getByLinkShareId(req.params.linkShareId);
     let accessMode = 'public';
+
+    if (file) {
+      const denied = await checkLinkAccess(file, req);
+      if (denied) return res.status(denied.status).json(denied.payload);
+
+      // Atomically claim a download slot against the max-downloads cap.
+      const allowed = await FileModel.consumeLinkDownload(req.params.linkShareId);
+      if (!allowed) {
+        return res.status(429).json({ success: false, message: 'Download limit reached for this link', code: 'LINK_LIMIT_REACHED' });
+      }
+    }
 
     if (!file) {
       const restrictedFile = await FileModel.getByLinkShareIdAny(req.params.linkShareId);
@@ -143,7 +209,16 @@ export const getSharedFolder = async (req, res) => {
   try {
     const folder = await FolderModel.getByLinkShareId(req.params.linkShareId);
     if (folder) {
-      return res.json({ success: true, data: folder, accessMode: 'public' });
+      const denied = await checkLinkAccess(folder, req);
+      if (denied) return res.status(denied.status).json(denied.payload);
+      const { link_password_hash, ...safeFolder } = folder;
+      return res.json({
+        success: true,
+        data: safeFolder,
+        accessMode: 'public',
+        requiresPassword: !!folder.link_password_hash,
+        expiresAt: folder.link_expires_at || null,
+      });
     }
 
     const restrictedFolder = await FolderModel.getByLinkShareIdAny(req.params.linkShareId);
@@ -188,6 +263,10 @@ export const getSharedFolder = async (req, res) => {
 export const getSharedFolderChildren = async (req, res) => {
   try {
     let folder = await FolderModel.getByLinkShareId(req.params.linkShareId);
+    if (folder) {
+      const denied = await checkLinkAccess(folder, req);
+      if (denied) return res.status(denied.status).json(denied.payload);
+    }
     if (!folder) {
       const restricted = await FolderModel.getByLinkShareIdAny(req.params.linkShareId);
       if (!restricted) return res.status(404).json({ success: false, message: 'Shared link not found' });
@@ -224,6 +303,15 @@ export const getSharedFolderChildren = async (req, res) => {
 export const downloadSharedFolderFile = async (req, res) => {
   try {
     let folder = await FolderModel.getByLinkShareId(req.params.linkShareId);
+    if (folder) {
+      const denied = await checkLinkAccess(folder, req);
+      if (denied) return res.status(denied.status).json(denied.payload);
+      // Atomically claim a download slot against the folder link's cap.
+      const allowed = await FolderModel.consumeLinkDownload(req.params.linkShareId);
+      if (!allowed) {
+        return res.status(429).json({ success: false, message: 'Download limit reached for this link', code: 'LINK_LIMIT_REACHED' });
+      }
+    }
     if (!folder) {
       const restricted = await FolderModel.getByLinkShareIdAny(req.params.linkShareId);
       if (!restricted) return res.status(404).json({ success: false, message: 'Shared link not found' });
@@ -295,6 +383,15 @@ export const downloadSharedFolderBatch = async (req, res) => {
     }
 
     let folder = await FolderModel.getByLinkShareId(req.params.linkShareId);
+    if (folder) {
+      const denied = await checkLinkAccess(folder, req);
+      if (denied) return res.status(denied.status).json(denied.payload);
+      // Batch download counts as ONE download against the cap.
+      const allowed = await FolderModel.consumeLinkDownload(req.params.linkShareId);
+      if (!allowed) {
+        return res.status(429).json({ success: false, message: 'Download limit reached for this link', code: 'LINK_LIMIT_REACHED' });
+      }
+    }
     if (!folder) {
       const restricted = await FolderModel.getByLinkShareIdAny(req.params.linkShareId);
       if (!restricted) return res.status(404).json({ success: false, message: 'Shared link not found' });

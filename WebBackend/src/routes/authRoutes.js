@@ -1,15 +1,19 @@
 import express from 'express';
 import { requireAuth } from '../middleware/requireAuth.js';
+import { authLimiter } from '../middleware/rateLimiters.js';
 import * as authController from '../controllers/authController.js';
 
 const router = express.Router();
 
-// ─── Public Routes ─────────────────────────────────────────────────────────
-router.post('/register', authController.register);
-router.post('/login', authController.login);
-router.post('/google', authController.googleAuth);
-router.post('/google-code', authController.googleCode);
-router.post('/debug-login', authController.debugLogin);
+// ─── Public Routes (rate-limited for brute-force protection) ────────────────
+router.post('/register', authLimiter, authController.register);
+router.post('/login', authLimiter, authController.login);
+router.post('/google', authLimiter, authController.googleAuth);
+router.post('/google-code', authLimiter, authController.googleCode);
+// Debug endpoint — only registered when ENABLE_DEBUG_LOGIN=true (never in production).
+if (process.env.ENABLE_DEBUG_LOGIN === 'true') {
+  router.post('/debug-login', authController.debugLogin);
+}
 router.post('/verify-token', authController.verifyToken);
 router.post('/resend-verification', authController.resendVerification);
 router.post('/request-password-reset', authController.requestPasswordReset);

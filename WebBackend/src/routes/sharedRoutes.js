@@ -1,7 +1,9 @@
 import express from 'express';
+import { sharedLimiter } from '../middleware/rateLimiters.js';
 import * as sharedController from '../controllers/sharedController.js';
 
 const router = express.Router();
+router.use(sharedLimiter);
 
 router.get('/file/:linkShareId', sharedController.getSharedFile);
 router.get('/file/:linkShareId/download', sharedController.downloadSharedFile);

@@ -177,12 +177,75 @@ export const FileModel = {
    * Mark a specific file as DELETED.
    * @param {string|number} fileId
    * @param {string|number} workspaceId
+   * @param {string|null} deletedByAuthUserId - who trashed the file
+   * @param {number|null} purgeAfterDays - days until auto-purge (null = never)
    */
-  async deleteById(fileId, workspaceId) {
+  async deleteById(fileId, workspaceId, deletedByAuthUserId = null, purgeAfterDays = null) {
     await pool.query(`
-      UPDATE files SET status = 'DELETED', deleted_at = CURRENT_TIMESTAMP
+      UPDATE files
+      SET status = 'DELETED',
+          deleted_at = CURRENT_TIMESTAMP,
+          deleted_by_auth_user_id = $3,
+          purge_after = CASE WHEN $4::int IS NULL THEN NULL
+                             ELSE CURRENT_TIMESTAMP + ($4::int || ' days')::interval END,
+          link_enabled = false
       WHERE id = $1 AND workspace_id = $2
+    `, [fileId, workspaceId, deletedByAuthUserId, purgeAfterDays]);
+  },
+
+  // ─── Trash / Restore ───────────────────────────────────────────────────────
+
+  /** List soft-deleted files for a workspace (the trash). */
+  async getDeletedByWorkspace(workspaceId, { limit = 200, offset = 0 } = {}) {
+    const { rows } = await pool.query(`
+      SELECT f.id, f.workspace_id, f.folder_id, f.device_id, f.file_name,
+             f.file_extension, f.mime_type, f.file_size, f.relative_path,
+             f.status, f.deleted_at, f.deleted_by_auth_user_id, f.purge_after,
+             d.device_name
+      FROM files f
+      JOIN devices d ON d.id = f.device_id
+      WHERE f.workspace_id = $1 AND f.status = 'DELETED'
+      ORDER BY f.deleted_at DESC NULLS LAST
+      LIMIT $2 OFFSET $3
+    `, [workspaceId, limit, offset]);
+    return rows;
+  },
+
+  /**
+   * Restore a soft-deleted file. Fails softly if the original folder is gone —
+   * the caller can then re-assign a destination folder.
+   */
+  async restoreById(fileId, workspaceId) {
+    const { rows: [file] } = await pool.query(`
+      UPDATE files
+      SET status = 'ACTIVE', deleted_at = NULL,
+          deleted_by_auth_user_id = NULL, purge_after = NULL,
+          updated_at = CURRENT_TIMESTAMP
+      WHERE id = $1 AND workspace_id = $2 AND status = 'DELETED'
+      RETURNING id, folder_id, device_id, relative_path
     `, [fileId, workspaceId]);
+    return file || null;
+  },
+
+  /** Permanently delete a trashed file record (metadata only; connector wipes data via WIPE/DELETE task). */
+  async hardDeleteById(fileId, workspaceId) {
+    const { rows: [file] } = await pool.query(`
+      DELETE FROM files
+      WHERE id = $1 AND workspace_id = $2 AND status = 'DELETED'
+      RETURNING id, device_id, relative_path
+    `, [fileId, workspaceId]);
+    return file || null;
+  },
+
+  /** Auto-purge: permanently delete rows whose purge_after has elapsed. Returns deleted rows. */
+  async purgeExpired(workspaceId = null) {
+    const { rows } = await pool.query(`
+      DELETE FROM files
+      WHERE status = 'DELETED' AND purge_after IS NOT NULL AND purge_after <= CURRENT_TIMESTAMP
+        AND ($1::bigint IS NULL OR workspace_id = $1)
+      RETURNING id, device_id, relative_path
+    `, [workspaceId]);
+    return rows;
   },
 
   /**
@@ -241,17 +304,73 @@ export const FileModel = {
     return rows;
   },
 
-  /** Set link sharing options for a file */
-  async setLinkSharing(fileId, workspaceId, enabled, accessLevel) {
+  /**
+   * Search active files in a workspace by name/path substring (case-insensitive).
+   * Also matches folders by name so results include their location context.
+   */
+  async search(workspaceId, query, { limit = 50, offset = 0 } = {}) {
+    const term = `%${String(query).trim()}%`;
+    const { rows } = await pool.query(`
+      SELECT f.id, f.workspace_id, f.folder_id, f.file_name, f.file_extension,
+             f.mime_type, f.file_size, f.relative_path, f.last_modified_at, f.created_at,
+             d.device_name
+      FROM files f
+      JOIN devices d ON d.id = f.device_id
+      WHERE f.workspace_id = $1 AND f.status = 'ACTIVE'
+        AND (f.file_name ILIKE $2 OR f.relative_path ILIKE $2)
+      ORDER BY f.file_name ASC
+      LIMIT $3 OFFSET $4
+    `, [workspaceId, term, limit, offset]);
+    return rows;
+  },
+
+  /**
+   * Set link sharing options for a file.
+   * @param {object} opts
+   * @param {string|null} opts.passwordHash  - bcrypt/scrypt hash; null clears password
+   * @param {Date|null}    opts.expiresAt    - link expiry; null = never expires
+   * @param {number|null}  opts.maxDownloads - download cap; null = unlimited
+   */
+  async setLinkSharing(fileId, workspaceId, enabled, accessLevel, {
+    passwordHash = undefined, expiresAt = undefined, maxDownloads = undefined,
+  } = {}) {
     // Always get/generate the UUID — never clear it once set
     const { rows: [existing] } = await pool.query(`SELECT link_share_id FROM files WHERE id = $1`, [fileId]);
     const linkShareId = (existing && existing.link_share_id) ? existing.link_share_id : uuidv4();
 
+    // Only touch optional fields when explicitly provided (undefined = keep current)
+    const setClauses = ['link_enabled = $1', 'link_access_level = $2', 'link_share_id = $3'];
+    const params = [enabled, accessLevel || 'READ', linkShareId];
+    if (passwordHash !== undefined) { params.push(passwordHash); setClauses.push(`link_password_hash = $${params.length}`); }
+    if (expiresAt !== undefined)    { params.push(expiresAt);    setClauses.push(`link_expires_at = $${params.length}`); }
+    if (maxDownloads !== undefined) {
+      params.push(maxDownloads);
+      setClauses.push(`link_max_downloads = $${params.length}`);
+      // Reset the counter whenever a new cap is configured
+      setClauses.push('link_download_count = 0');
+    }
+
     await pool.query(`
-      UPDATE files SET link_enabled = $1, link_access_level = $2, link_share_id = $3
-      WHERE id = $4 AND workspace_id = $5
-    `, [enabled, accessLevel || 'READ', linkShareId, fileId, workspaceId]);
+      UPDATE files SET ${setClauses.join(', ')}
+      WHERE id = $${params.length + 1} AND workspace_id = $${params.length + 2}
+    `, [...params, fileId, workspaceId]);
     return linkShareId;
+  },
+
+  /**
+   * Atomically claim one download against the link's max-downloads cap.
+   * Returns true if allowed (counter incremented), false if limit reached/expired.
+   */
+  async consumeLinkDownload(linkShareId) {
+    const { rows: [file] } = await pool.query(`
+      UPDATE files
+      SET link_download_count = link_download_count + 1
+      WHERE link_share_id = $1 AND link_enabled = true AND status = 'ACTIVE'
+        AND (link_expires_at IS NULL OR link_expires_at > CURRENT_TIMESTAMP)
+        AND (link_max_downloads IS NULL OR link_download_count < link_max_downloads)
+      RETURNING id
+    `, [linkShareId]);
+    return !!file;
   },
 
   /** Get file by link share ID (public link — only when link_enabled=true) */

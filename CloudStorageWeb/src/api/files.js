@@ -16,6 +16,16 @@ export const filesApi = {
   },
 
   /**
+   * Search files in a workspace by name/path substring.
+   * @param {string|number} workspaceId
+   * @param {string} query
+   */
+  search(workspaceId, query, { limit = 50, offset = 0 } = {}) {
+    const params = new URLSearchParams({ q: query, limit, offset });
+    return api.get(`/files/workspace/${workspaceId}/search?${params}`);
+  },
+
+  /**
    * Get a single file record by ID.
    * @param {string|number} fileId
    * @param {string|number} workspaceId

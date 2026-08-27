@@ -141,18 +141,32 @@ export const deleteFolder = async (req, res) => {
     if (!folder) return res.status(404).json({ success: false, message: 'Folder not found' });
     const relPath = await FolderModel.getRelativePath(folder.id);
 
-    const ok = await FolderModel.delete(req.params.folderId, req.params.workspaceId);
-    if (!ok) return res.status(404).json({ success: false, message: 'Folder not found' });
+    // Support permanent delete via ?permanent=true; default is soft-delete to trash.
+    const permanent = req.query.permanent === 'true';
 
-    if (folder.device_id) {
-      await TaskModel.create({
-        deviceId: folder.device_id,
-        action: 'DELETE_FOLDER',
-        payload: { path: relPath }
-      });
+    if (permanent) {
+      const ok = await FolderModel.delete(req.params.folderId, req.params.workspaceId);
+      if (!ok) return res.status(404).json({ success: false, message: 'Folder not found' });
+
+      if (folder.device_id) {
+        await TaskModel.create({
+          deviceId: folder.device_id,
+          action: 'DELETE_FOLDER',
+          payload: { path: relPath }
+        });
+      }
+      return res.json({ success: true, message: 'Folder permanently deleted' });
     }
 
-    return res.json({ success: true, message: 'Folder deleted' });
+    // Soft-delete: move folder + descendants + contained files to trash
+    const deletedIds = await FolderModel.softDelete(req.params.folderId, req.params.workspaceId, authUserId);
+    if (deletedIds.length === 0) return res.status(404).json({ success: false, message: 'Folder not found' });
+
+    return res.json({
+      success: true,
+      message: 'Folder moved to trash',
+      data: { foldersTrashed: deletedIds.length },
+    });
   } catch (err) {
     return res.status(err.status || 500).json({ success: false, message: err.message });
   }

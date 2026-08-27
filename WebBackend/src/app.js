@@ -15,31 +15,45 @@ import sharedRoutes    from './routes/sharedRoutes.js';
 import auditRoutes     from './routes/auditRoutes.js';
 import releaseRoutes   from './routes/releaseRoutes.js';
 import { auditMiddleware } from './middleware/auditMiddleware.js';
+import { apiLimiter } from './middleware/rateLimiters.js';
 
 const app = express();
 
 // ---------------------------------------------------------------------------
 // Middleware
 // ---------------------------------------------------------------------------
-app.use(cors({
-  origin: ['http://localhost:5173', 'http://localhost:5174', 'http://localhost:5175', 'http://127.0.0.1:5173'],
+// CORS: allow-list from env (comma-separated), falling back to local dev ports.
+const allowedOrigins = (process.env.CORS_ORIGINS || '')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+const corsOptions = {
+  origin(origin, callback) {
+    // Allow non-browser requests (no Origin header) and any configured origin.
+    if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+    return callback(null, false); // silently deny: no CORS headers sent
+  },
   credentials: true,
-  exposedHeaders: ['Content-Disposition']
-}));
+  exposedHeaders: ['Content-Disposition'],
+};
+app.use(cors(corsOptions));
 app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({ extended: true }));
 
-app.use((req, res, next) => {
-  if (Object.keys(req.body || {}).length > 0) {
-    console.log(`[${req.method}] ${req.url}`, req.body);
-  } else {
+// Request logging — never log request bodies (may contain passwords/tokens).
+if (process.env.LOG_REQUESTS !== 'false') {
+  app.use((req, _res, next) => {
     console.log(`[${req.method}] ${req.url}`);
-  }
-  next();
-});
+    next();
+  });
+}
 
 // Use audit middleware globally (it internally filters for POST/PUT/PATCH/DELETE)
 app.use(auditMiddleware);
+
+// Global API rate limit (per-IP). Individual routes may add stricter limiters.
+app.use('/api', apiLimiter);
 
 // ---------------------------------------------------------------------------
 // Routes

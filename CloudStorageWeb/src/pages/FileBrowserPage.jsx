@@ -694,6 +694,11 @@ export default function FileBrowserPage() {
   const [uploading, setUploading] = useState(false);
   const [downloading, setDownloading] = useState(null);
 
+  // Search state
+  const [searchQuery, setSearchQuery]   = useState('');
+  const [searchResults, setSearchResults] = useState(null); // null = not searching
+  const searchTimerRef = useRef(null);
+
   // Folder picker modal state (Move / Copy)
   const [pickerModal, setPickerModal] = useState({
     isOpen: false,
@@ -761,6 +766,19 @@ export default function FileBrowserPage() {
       .catch(() => setFiles([]))
       .finally(() => setFilesLoading(false));
   }, [selectedFolder, workspaceId]);
+
+  // Debounced search — runs 300ms after typing stops; clears when query is emptied.
+  useEffect(() => {
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    const q = searchQuery.trim();
+    if (!q) { setSearchResults(null); return; }
+    searchTimerRef.current = setTimeout(() => {
+      filesApi.search(workspaceId, q)
+        .then(r => setSearchResults(r.data?.data || []))
+        .catch(() => setSearchResults([]));
+    }, 300);
+    return () => clearTimeout(searchTimerRef.current);
+  }, [searchQuery, workspaceId]);
 
   async function handleCreateFolder() {
     if (!newFolderName.trim()) return;
@@ -1069,6 +1087,22 @@ export default function FileBrowserPage() {
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg> Transfers
             </button>
             <button
+              id="trash-btn"
+              className="btn btn-outline"
+              style={{ width: 'auto', padding: '9px 16px', gap: 6, fontSize: '0.8125rem' }}
+              onClick={() => navigate(`/workspaces/${workspaceId}/trash`)}
+            >
+              <TrashIcon /> Trash
+            </button>
+            <input
+              type="search"
+              placeholder="Search files…"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="form-input"
+              style={{ width: 220, padding: '9px 14px', fontSize: '0.8125rem' }}
+            />
+            <button
               id="upload-file-btn"
               className="btn btn-outline"
               style={{ width: 'auto', padding: '9px 16px', gap: 6, fontSize: '0.8125rem' }}
@@ -1211,8 +1245,40 @@ export default function FileBrowserPage() {
                 </div>
               )}
 
-              {/* Folders & Files Table */}
-              {files.length === 0 && folders.filter(f => f.parent_folder_id === (selectedFolder?.id || null)).length === 0 ? (
+              {/* Search results override the folder listing */}
+              {searchResults !== null ? (
+                <div>
+                  <div style={{ padding: '12px 16px', fontSize: '0.8rem', color: 'var(--text-muted)', borderBottom: '1px solid var(--border-default)' }}>
+                    {searchResults.length} result(s) for "{searchQuery.trim()}"
+                    <button onClick={() => { setSearchQuery(''); setSearchResults(null); }}
+                      style={{ marginLeft: 12, background: 'transparent', border: 'none', color: 'var(--accent-blue)', cursor: 'pointer', fontSize: '0.8rem' }}>
+                      Clear
+                    </button>
+                  </div>
+                  {searchResults.length === 0 ? (
+                    <div style={{ textAlign: 'center', padding: '48px 20px', color: 'var(--text-muted)' }}>No files match your search.</div>
+                  ) : (
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem' }}>
+                      <tbody>
+                        {searchResults.map(f => (
+                          <tr key={f.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                            <td style={{ padding: '11px 16px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                <span style={{ color: '#60a5fa' }}><FileIcon /></span>
+                                <span style={{ fontWeight: 500, fontSize: '0.8125rem' }}>{f.file_name}</span>
+                              </div>
+                            </td>
+                            <td style={{ padding: '11px 16px', fontSize: '0.75rem', color: 'var(--text-muted)' }}>{f.relative_path}</td>
+                            <td style={{ padding: '11px 16px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>{formatBytes(f.file_size)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              ) : (
+              /* Folders & Files Table */
+              files.length === 0 && folders.filter(f => f.parent_folder_id === (selectedFolder?.id || null)).length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '64px 20px', color: 'var(--text-muted)' }}>
                   <div style={{ marginBottom: 16 }}>
                     <FolderIcon />
@@ -1365,6 +1431,7 @@ export default function FileBrowserPage() {
                     ))}
                   </tbody>
                 </table>
+              )}
               )}
             </div>
           </div>

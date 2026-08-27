@@ -9,6 +9,7 @@ import SettingsPage           from './pages/SettingsPage.jsx'
 import DevicesPage            from './pages/DevicesPage.jsx'
 import WorkspacePage          from './pages/WorkspacePage.jsx'
 import FileBrowserPage        from './pages/FileBrowserPage.jsx'
+import TrashPage              from './pages/TrashPage.jsx'
 import ProgressPage           from './pages/ProgressPage.jsx'
 import TransferWidget         from './components/TransferWidget.jsx'
 import SharedPage             from './pages/SharedPage.jsx'
@@ -46,6 +47,7 @@ export default function App() {
         {/* Workspace detail + file browser */}
         <Route path="/workspaces/:id/progress" element={<Protected><ProgressPage /></Protected>} />
         <Route path="/workspaces/:id/files" element={<Protected><FileBrowserPage /></Protected>} />
+        <Route path="/workspaces/:id/trash" element={<Protected><TrashPage /></Protected>} />
         <Route path="/workspaces/:id" element={<Protected><WorkspacePage /></Protected>} />
         <Route path="/workspaces"     element={<Protected><DashboardPage /></Protected>} />
         <Route path="/members"        element={<Protected><DashboardPage /></Protected>} />

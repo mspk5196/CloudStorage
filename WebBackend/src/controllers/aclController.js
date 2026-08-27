@@ -5,6 +5,7 @@ import { FileModel } from '../models/FileModel.js';
 import authclient from '../auth/authClient.js';
 import pool from '../config/db.js';
 import { v4 as uuidv4 } from 'uuid';
+import { hashLinkPassword } from '../utils/linkPassword.js';
 
 function getAuthUserId(req) {
   const u = req.user;
@@ -169,11 +170,31 @@ export const updateFileLinkSharing = async (req, res) => {
   try {
     const ctx = await assertOwner(req, res);
     if (!ctx) return;
-    const { enabled, accessLevel } = req.body;
+    const { enabled, accessLevel, password, expiresAt, maxDownloads } = req.body;
     if (enabled && accessLevel && accessLevel !== 'READ') {
       return res.status(400).json({ success: false, message: 'Public link sharing is strictly limited to Read-Only access.' });
     }
-    const linkShareId = await FileModel.setLinkSharing(req.params.fileId, req.params.workspaceId, enabled, accessLevel || 'READ');
+
+    // Optional enhancements — only applied when provided in the request body.
+    const opts = {};
+    if (password !== undefined) {
+      // Empty string clears the password; otherwise store a salted scrypt hash.
+      opts.passwordHash = password ? hashLinkPassword(password) : null;
+    }
+    if (expiresAt !== undefined) {
+      const d = expiresAt ? new Date(expiresAt) : null;
+      if (d && isNaN(d.getTime())) return res.status(400).json({ success: false, message: 'Invalid expiresAt date' });
+      opts.expiresAt = d;
+    }
+    if (maxDownloads !== undefined) {
+      const n = maxDownloads === null ? null : parseInt(maxDownloads);
+      if (n !== null && (!Number.isFinite(n) || n < 1)) {
+        return res.status(400).json({ success: false, message: 'maxDownloads must be a positive integer or null' });
+      }
+      opts.maxDownloads = n;
+    }
+
+    const linkShareId = await FileModel.setLinkSharing(req.params.fileId, req.params.workspaceId, enabled, accessLevel || 'READ', opts);
     return res.json({ success: true, linkShareId });
   } catch (err) {
     console.error('[ACL] File link error:', err);
@@ -335,11 +356,29 @@ export const updateFolderLinkSharing = async (req, res) => {
   try {
     const ctx = await assertOwner(req, res);
     if (!ctx) return;
-    const { enabled, accessLevel } = req.body;
+    const { enabled, accessLevel, password, expiresAt, maxDownloads } = req.body;
     if (enabled && accessLevel && accessLevel !== 'READ') {
       return res.status(400).json({ success: false, message: 'Public link sharing is strictly limited to Read-Only access.' });
     }
-    const linkShareId = await FolderModel.setLinkSharing(req.params.folderId, req.params.workspaceId, enabled, accessLevel || 'READ');
+
+    const opts = {};
+    if (password !== undefined) {
+      opts.passwordHash = password ? hashLinkPassword(password) : null;
+    }
+    if (expiresAt !== undefined) {
+      const d = expiresAt ? new Date(expiresAt) : null;
+      if (d && isNaN(d.getTime())) return res.status(400).json({ success: false, message: 'Invalid expiresAt date' });
+      opts.expiresAt = d;
+    }
+    if (maxDownloads !== undefined) {
+      const n = maxDownloads === null ? null : parseInt(maxDownloads);
+      if (n !== null && (!Number.isFinite(n) || n < 1)) {
+        return res.status(400).json({ success: false, message: 'maxDownloads must be a positive integer or null' });
+      }
+      opts.maxDownloads = n;
+    }
+
+    const linkShareId = await FolderModel.setLinkSharing(req.params.folderId, req.params.workspaceId, enabled, accessLevel || 'READ', opts);
     return res.json({ success: true, linkShareId });
   } catch (err) {
     console.error('[ACL] Folder link error:', err);

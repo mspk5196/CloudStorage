@@ -59,6 +59,122 @@ export const FolderModel = {
   },
 
   /**
+   * Soft-delete a folder (move to trash) along with all descendant folders
+   * and their files. Children are resolved recursively via parent_folder_id.
+   * @returns {number[]} ids of all soft-deleted folder rows
+   */
+  async softDelete(folderId, workspaceId, deletedByAuthUserId = null) {
+    const conn = await pool.connect();
+    try {
+      // Collect the folder and all descendants (recursive CTE)
+      const { rows } = await conn.query(`
+        WITH RECURSIVE subfolders AS (
+          SELECT id FROM folders WHERE id = $1 AND workspace_id = $2
+          UNION ALL
+          SELECT f.id FROM folders f
+          JOIN subfolders s ON f.parent_folder_id = s.id
+          WHERE f.workspace_id = $2 AND (f.status IS DISTINCT FROM 'DELETED')
+        )
+        SELECT id FROM subfolders
+      `, [folderId, workspaceId]);
+      const ids = rows.map((r) => r.id);
+      if (ids.length === 0) return [];
+
+      const placeholders = ids.map((_, i) => `$${i + 3}`).join(', ');
+      await conn.query(`
+        UPDATE folders
+        SET status = 'DELETED', deleted_at = CURRENT_TIMESTAMP,
+            deleted_by_auth_user_id = $1
+        WHERE id IN (${placeholders})
+      `, [deletedByAuthUserId, workspaceId, ...ids]);
+
+      await conn.query(`
+        UPDATE files
+        SET status = 'DELETED', deleted_at = CURRENT_TIMESTAMP,
+            deleted_by_auth_user_id = $1, link_enabled = false
+        WHERE workspace_id = $2 AND folder_id IN (${placeholders}) AND status = 'ACTIVE'
+      `, [deletedByAuthUserId, workspaceId, ...ids]);
+
+      return ids;
+    } finally {
+      conn.release();
+    }
+  },
+
+  /** List soft-deleted (trashed) folders for a workspace. */
+  async getDeletedByWorkspace(workspaceId, { limit = 200, offset = 0 } = {}) {
+    const { rows } = await pool.query(`
+      SELECT id, workspace_id, parent_folder_id, name, status, deleted_at,
+             deleted_by_auth_user_id
+      FROM folders
+      WHERE workspace_id = $1 AND status = 'DELETED'
+      ORDER BY deleted_at DESC NULLS LAST
+      LIMIT $2 OFFSET $3
+    `, [workspaceId, limit, offset]);
+    return rows;
+  },
+
+  /**
+   * Restore a trashed folder and its descendants + contained files.
+   * If the original parent was also deleted, restores to root (parent NULL).
+   */
+  async restore(folderId, workspaceId) {
+    const conn = await pool.connect();
+    try {
+      const { rows: [folder] } = await conn.query(`
+        SELECT id, parent_folder_id FROM folders
+        WHERE id = $1 AND workspace_id = $2 AND status = 'DELETED'
+      `, [folderId, workspaceId]);
+      if (!folder) return null;
+
+      // If parent is itself in trash, restore to root instead.
+      let parentId = folder.parent_folder_id;
+      if (parentId != null) {
+        const { rows: [parent] } = await conn.query(
+          `SELECT status FROM folders WHERE id = $1`, [parentId]
+        );
+        if (!parent || parent.status === 'DELETED') parentId = null;
+      }
+
+      // Restore descendants recursively
+      await conn.query(`
+        WITH RECURSIVE subfolders AS (
+          SELECT id FROM folders WHERE id = $1
+          UNION ALL
+          SELECT f.id FROM folders f JOIN subfolders s ON f.parent_folder_id = s.id
+        )
+        UPDATE folders SET status = 'ACTIVE', deleted_at = NULL,
+               deleted_by_auth_user_id = NULL
+        WHERE id IN (SELECT id FROM subfolders)
+      `, [folderId]);
+
+      // Set (possibly relocated) parent on the restored root only.
+      await conn.query(
+        `UPDATE folders SET parent_folder_id = $1 WHERE id = $2`,
+        [parentId, folderId]
+      );
+
+      // Restore files directly inside any of the restored folders
+      await conn.query(`
+        WITH RECURSIVE subfolders AS (
+          SELECT id FROM folders WHERE id = $1
+          UNION ALL
+          SELECT f.id FROM folders f JOIN subfolders s ON f.parent_folder_id = s.id
+        )
+        UPDATE files SET status = 'ACTIVE', deleted_at = NULL,
+               deleted_by_auth_user_id = NULL
+        WHERE status = 'DELETED' AND folder_id IN (SELECT id FROM subfolders)
+      `, [folderId]);
+
+      return { ...folder, parent_folder_id: parentId };
+    } catch (err) {
+      throw err;
+    } finally {
+      conn.release();
+    }
+  },
+
+  /**
    * Delete a folder and ALL children recursively (MySQL CASCADE handles files).
    * Also removes all folder_acl entries (CASCADE).
    */
@@ -69,17 +185,45 @@ export const FolderModel = {
     return result.rowCount > 0;
   },
 
-  /** Set link sharing options for a folder */
-  async setLinkSharing(folderId, workspaceId, enabled, accessLevel) {
+  /**
+   * Set link sharing options for a folder.
+   * @param {object} opts - same optional fields as FileModel.setLinkSharing
+   */
+  async setLinkSharing(folderId, workspaceId, enabled, accessLevel, {
+    passwordHash = undefined, expiresAt = undefined, maxDownloads = undefined,
+  } = {}) {
     // Always get/generate the UUID — never clear it once set
     const { rows: [existing] } = await pool.query(`SELECT link_share_id FROM folders WHERE id = $1`, [folderId]);
     const linkShareId = (existing && existing.link_share_id) ? existing.link_share_id : uuidv4();
 
+    const setClauses = ['link_enabled = $1', 'link_access_level = $2', 'link_share_id = $3'];
+    const params = [enabled, accessLevel || 'READ', linkShareId];
+    if (passwordHash !== undefined) { params.push(passwordHash); setClauses.push(`link_password_hash = $${params.length}`); }
+    if (expiresAt !== undefined)    { params.push(expiresAt);    setClauses.push(`link_expires_at = $${params.length}`); }
+    if (maxDownloads !== undefined) {
+      params.push(maxDownloads);
+      setClauses.push(`link_max_downloads = $${params.length}`);
+      setClauses.push('link_download_count = 0');
+    }
+
     await pool.query(`
-      UPDATE folders SET link_enabled = $1, link_access_level = $2, link_share_id = $3
-      WHERE id = $4 AND workspace_id = $5
-    `, [enabled, accessLevel || 'READ', linkShareId, folderId, workspaceId]);
+      UPDATE folders SET ${setClauses.join(', ')}
+      WHERE id = $${params.length + 1} AND workspace_id = $${params.length + 2}
+    `, [...params, folderId, workspaceId]);
     return linkShareId;
+  },
+
+  /** Atomically claim one download against the folder link's max-downloads cap. */
+  async consumeLinkDownload(linkShareId) {
+    const { rows: [folder] } = await pool.query(`
+      UPDATE folders
+      SET link_download_count = link_download_count + 1
+      WHERE link_share_id = $1 AND link_enabled = true
+        AND (link_expires_at IS NULL OR link_expires_at > CURRENT_TIMESTAMP)
+        AND (link_max_downloads IS NULL OR link_download_count < link_max_downloads)
+      RETURNING id
+    `, [linkShareId]);
+    return !!folder;
   },
 
   /** Get folder by link share ID (public — only when link_enabled=true) */
