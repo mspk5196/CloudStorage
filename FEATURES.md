@@ -49,7 +49,7 @@ Deleted files and folders are now soft-deleted into a per-workspace trash instea
 ### Database migration
 Run before deploying:
 ```bash
-psql -d cloudstorage -f SQL/main/migration_trash_restore.sql
+mysql -u <user> -p cloudstorage < SQL/main/migration_trash_restore.sql
 ```
 Adds to `files` and `folders`:
 | Column | Type | Purpose |
@@ -102,7 +102,7 @@ Public share links on files and folders now support **password protection**, **e
 
 ### Database migration
 ```bash
-psql -d cloudstorage -f SQL/main/migration_share_links.sql
+mysql -u <user> -p cloudstorage < SQL/main/migration_share_links.sql
 ```
 Adds to `files` and `folders`:
 | Column | Type | Purpose |
@@ -187,8 +187,8 @@ Exceeded requests receive:
 
 1. ✅ Run both migrations:
    ```bash
-   psql -d cloudstorage -f SQL/main/migration_trash_restore.sql
-   psql -d cloudstorage -f SQL/main/migration_share_links.sql
+  mysql -u <user> -p cloudstorage < SQL/main/migration_trash_restore.sql
+  mysql -u <user> -p cloudstorage < SQL/main/migration_share_links.sql
    ```
 2. ✅ `cd WebBackend && npm install` (pulls `express-rate-limit`)
 3. ✅ Add to `.env` (production):
