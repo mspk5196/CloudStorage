@@ -15,7 +15,10 @@ export const deviceService = {
                 const rawList = data.data || data || [];
                 return rawList.map(d => ({
                     id: String(d.id),
+                    uuid: d.uuid || String(d.id),
                     deviceName: d.device_name || d.deviceName,
+                    workspaceId: d.workspace_id,
+                    workspaceName: d.workspace_name,
                     osType: d.os_type || d.osType || 'WINDOWS',
                     status: d.status || 'OFFLINE',
                     storagePath: d.storage_path || 'Default Storage',

@@ -60,6 +60,18 @@ export default function DevicesPage() {
 
                 <View style={styles.cardBody}>
                     <View style={styles.metaRow}>
+                        <Text style={styles.metaLabel}>Connector ID:</Text>
+                        <Text style={[styles.metaValue, { fontFamily: 'monospace', fontSize: 11, color: themeColors.primary || '#3b82f6' }]}>
+                            {item.uuid || item.id}
+                        </Text>
+                    </View>
+                    {item.workspaceName ? (
+                        <View style={styles.metaRow}>
+                            <Text style={styles.metaLabel}>Workspace:</Text>
+                            <Text style={styles.metaValue}>{item.workspaceName}</Text>
+                        </View>
+                    ) : null}
+                    <View style={styles.metaRow}>
                         <Text style={styles.metaLabel}>OS:</Text>
                         <Text style={styles.metaValue}>{item.osType}</Text>
                     </View>

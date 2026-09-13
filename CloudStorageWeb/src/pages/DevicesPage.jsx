@@ -152,9 +152,10 @@ export default function DevicesPage() {
               <thead>
                 <tr style={{ background: 'rgba(255,255,255,0.02)', borderBottom: '1px solid var(--border-default)' }}>
                   <th style={{ padding: '16px 24px', fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.05em' }}>Device Name</th>
+                  <th style={{ padding: '16px 24px', fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.05em' }}>Connector ID</th>
                   <th style={{ padding: '16px 24px', fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.05em' }}>Status</th>
                   <th style={{ padding: '16px 24px', fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.05em' }}>Storage Capacity</th>
-                  <th style={{ padding: '16px 24px', fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.05em' }}>IP Address</th>
+                  <th style={{ padding: '16px 24px', fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.05em' }}>Storage Path</th>
                   <th style={{ padding: '16px 24px', fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.05em', textAlign: 'right' }}>Actions</th>
                 </tr>
               </thead>
@@ -166,8 +167,25 @@ export default function DevicesPage() {
                         <div style={{ color: 'var(--accent-blue)', background: 'var(--accent-blue-subtle)', padding: 8, borderRadius: 8 }}>
                           <ServerIcon />
                         </div>
-                        <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{device.device_name}</div>
+                        <div>
+                          <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{device.device_name}</div>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{device.os_type || 'WINDOWS'}</div>
+                        </div>
                       </div>
+                    </td>
+                    <td style={{ padding: '16px 24px' }}>
+                      <code style={{
+                        fontFamily: 'monospace',
+                        fontSize: '0.75rem',
+                        background: 'rgba(59,130,246,0.1)',
+                        color: '#60a5fa',
+                        border: '1px solid rgba(59,130,246,0.25)',
+                        padding: '4px 8px',
+                        borderRadius: 6,
+                        userSelect: 'all'
+                      }}>
+                        {device.uuid || `#${device.id}`}
+                      </code>
                     </td>
                     <td style={{ padding: '16px 24px' }}>
                       <span style={{ 
@@ -184,8 +202,8 @@ export default function DevicesPage() {
                     <td style={{ padding: '16px 24px', color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
                       {device.total_storage_bytes ? formatBytes(device.total_storage_bytes) : 'Unknown'}
                     </td>
-                    <td style={{ padding: '16px 24px', color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
-                      {device.ip_address || '—'}
+                    <td style={{ padding: '16px 24px', color: 'var(--text-secondary)', fontSize: '0.8rem', fontFamily: 'monospace' }}>
+                      {device.storage_path || '—'}
                     </td>
                     <td style={{ padding: '16px 24px', textAlign: 'right' }}>
                       <button 

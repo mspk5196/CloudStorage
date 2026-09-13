@@ -22,10 +22,18 @@ export const DeviceModel = {
 
       let deviceId;
       let deviceToken;
+      let deviceUuid;
 
       if (existing.length > 0) {
         deviceId    = existing[0].id;
         deviceToken = existing[0].device_token;
+        deviceUuid  = existing[0].uuid;
+
+        // If no uuid yet (legacy device), generate one now
+        if (!deviceUuid) {
+          deviceUuid = uuidv4();
+          await conn.query(`UPDATE devices SET uuid = $1 WHERE id = $2`, [deviceUuid, deviceId]);
+        }
 
         // If no token yet (legacy device), generate one now
         if (!deviceToken) {
@@ -50,7 +58,7 @@ export const DeviceModel = {
 
       } else {
         // Create new device
-        const deviceUuid = uuidv4();
+        deviceUuid = uuidv4();
         deviceToken = generateDeviceToken();
 
         const result = await conn.query(`
@@ -99,6 +107,25 @@ export const DeviceModel = {
       WHERE d.workspace_id = $1 AND d.status != 'DELETED'
       ORDER BY d.created_at DESC
     `, [workspaceId]);
+    return rows;
+  },
+
+  /** Get all active devices across all workspaces user has access to */
+  async getByUser(authUserId) {
+    const { rows } = await pool.query(`
+      SELECT d.id, d.uuid, d.workspace_id, d.auth_user_id, d.device_name,
+             d.os_type, d.status, d.last_seen, d.created_at, d.updated_at,
+             w.name as workspace_name,
+             ds.total_space as total_storage_bytes, ds.used_space, ds.free_space,
+             ds.storage_path, ds.last_scan_at
+      FROM devices d
+      JOIN workspaces w ON w.id = d.workspace_id
+      LEFT JOIN device_storage ds ON ds.device_id = d.id
+      WHERE (d.auth_user_id = $1 OR d.workspace_id IN (
+        SELECT workspace_id FROM workspace_members WHERE auth_user_id = $1
+      )) AND d.status != 'DELETED'
+      ORDER BY d.created_at DESC
+    `, [authUserId]);
     return rows;
   },
 

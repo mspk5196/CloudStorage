@@ -1431,8 +1431,8 @@ export default function FileBrowserPage() {
                     ))}
                   </tbody>
                 </table>
-              )}
-              )}
+              )
+            )}
             </div>
           </div>
         )}

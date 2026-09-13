@@ -90,6 +90,7 @@ func (w *TaskWorker) processTask(task DeviceTask) error {
 			return fmt.Errorf("invalid path payload")
 		}
 		_ = os.Remove(GetDiskPath(w.storageRoot, relPath))
+		_ = os.Remove(GetEncryptedDiskPath(w.storageRoot, relPath))
 		_ = os.RemoveAll(filepath.Join(w.storageRoot, relPath))
 		return nil
 

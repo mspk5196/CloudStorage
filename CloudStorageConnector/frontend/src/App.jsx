@@ -45,6 +45,16 @@ const RefreshIcon = () => (
     <path d="M21.5 2v6h-6M2.13 15.57a10 10 0 1 0 3.93-11.05l5.44 5.44"/>
   </svg>
 );
+const UserIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>
+  </svg>
+);
+const KeyIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="m21 2-2 2m-6 6 4 4-2 2-4-4m0 0a6 6 0 1 1 2-8l4 4"/>
+  </svg>
+);
 
 // ─── Step indicator ───────────────────────────────────────────
 const STEP_LABELS = ['Login', 'Workspace', 'Storage', 'Register'];
@@ -137,6 +147,14 @@ export default function App() {
   // Software update state
   const [updateInfo, setUpdateInfo] = useState(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const copyConnectorId = (id) => {
+    if (!id) return;
+    navigator.clipboard?.writeText(id);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
 
   async function handleCheckForUpdates(quiet = false) {
     if (!quiet) setCheckingUpdate(true);
@@ -313,17 +331,24 @@ export default function App() {
             <div className="brand-sub">Developed by MSPK Apps™ (mspkapps.in)</div>
           </div>
         </div>
-        <button
-          type="button"
-          className="btn btn-outline"
-          style={{ width: 'auto', padding: '6px 12px', fontSize: '0.72rem', gap: 6, display: 'flex', alignItems: 'center' }}
-          onClick={() => handleCheckForUpdates(false)}
-          disabled={checkingUpdate}
-          title="Check for updates"
-        >
-          {checkingUpdate ? <SpinnerIcon /> : <RefreshIcon />}
-          <span>{checkingUpdate ? 'Checking…' : 'Check for Updates'}</span>
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          {(email || connState?.userEmail) && step !== STEPS.LOGIN && (
+            <span style={{ fontSize: '0.72rem', color: 'rgba(255,255,255,0.7)', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', padding: '4px 9px', borderRadius: 6, display: 'flex', alignItems: 'center', gap: 4 }}>
+              <UserIcon /> {connState?.userEmail || email}
+            </span>
+          )}
+          <button
+            type="button"
+            className="btn btn-outline"
+            style={{ width: 'auto', padding: '6px 12px', fontSize: '0.72rem', gap: 6, display: 'flex', alignItems: 'center' }}
+            onClick={() => handleCheckForUpdates(false)}
+            disabled={checkingUpdate}
+            title="Check for updates"
+          >
+            {checkingUpdate ? <SpinnerIcon /> : <RefreshIcon />}
+            <span>{checkingUpdate ? 'Checking…' : 'Check for Updates'}</span>
+          </button>
+        </div>
       </div>
 
       {/* Step Indicator (only during setup steps) */}
@@ -363,6 +388,37 @@ export default function App() {
                 <ServerIcon />
                 <span className="info-label">Device</span>
                 <span className="info-value">{connState?.deviceName || '—'}</span>
+              </div>
+              <div className="info-row">
+                <UserIcon />
+                <span className="info-label">Account</span>
+                <span className="info-value" title={connState?.userEmail}>{connState?.userEmail || email || '—'}</span>
+              </div>
+              <div className="info-row">
+                <KeyIcon />
+                <span className="info-label">Connector ID</span>
+                <span 
+                  className="info-value" 
+                  style={{ 
+                    fontFamily: 'monospace', 
+                    fontSize: '0.75rem', 
+                    cursor: 'pointer',
+                    background: 'rgba(59,130,246,0.12)',
+                    color: '#60a5fa',
+                    border: '1px solid rgba(59,130,246,0.25)',
+                    padding: '2px 8px',
+                    borderRadius: 4,
+                    userSelect: 'all',
+                    maxWidth: 180,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap'
+                  }}
+                  onClick={() => copyConnectorId(connState?.deviceUuid || connState?.deviceId)}
+                  title={copied ? 'Copied to clipboard' : 'Click to copy Connector ID'}
+                >
+                  {copied ? '✓ Copied!' : (connState?.deviceUuid || (connState?.deviceId ? `#${connState.deviceId}` : '—'))}
+                </span>
               </div>
               <div className="info-row">
                 <FolderIcon />

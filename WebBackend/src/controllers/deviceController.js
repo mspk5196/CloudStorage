@@ -58,9 +58,13 @@ export const registerDevice = async (req, res) => {
 export const getWorkspaceDevices = async (req, res) => {
   try {
     const authUserId = getAuthUserId(req);
-    await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
-
-    const devices = await DeviceModel.getByWorkspace(req.params.workspaceId);
+    let devices;
+    if (req.params.workspaceId === 'all') {
+      devices = await DeviceModel.getByUser(authUserId);
+    } else {
+      await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
+      devices = await DeviceModel.getByWorkspace(req.params.workspaceId);
+    }
     return res.json({ success: true, data: devices });
   } catch (err) {
     console.error('Get devices error:', err);
@@ -127,6 +131,7 @@ export const heartbeat = async (req, res) => {
       success: true, 
       message: 'Heartbeat received',
       deviceId: req.device.id,
+      deviceUuid: req.device.uuid,
       timestamp: new Date().toISOString(),
     });
   } catch (err) {

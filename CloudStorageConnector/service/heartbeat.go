@@ -17,7 +17,7 @@ type HeartbeatService struct {
 	api         *APIClient
 	deviceToken string
 	storagePath string
-	onStatus    func(online bool) // called after each ping
+	onStatus    func(online bool, deviceId, deviceUuid string) // called after each ping
 	stopCh      chan struct{}
 	once        sync.Once
 }
@@ -26,8 +26,8 @@ type HeartbeatService struct {
 //   - api         — API client (already has device token set)
 //   - deviceToken — used in the Authorization: Device header
 //   - storagePath — local path for calculating disk usage
-//   - onStatus    — called with true/false after each ping attempt
-func NewHeartbeatService(api *APIClient, deviceToken, storagePath string, onStatus func(bool)) *HeartbeatService {
+//   - onStatus    — called with true/false and device identifiers after each ping attempt
+func NewHeartbeatService(api *APIClient, deviceToken, storagePath string, onStatus func(bool, string, string)) *HeartbeatService {
 	return &HeartbeatService{
 		api:         api,
 		deviceToken: deviceToken,
@@ -68,11 +68,17 @@ func (h *HeartbeatService) Stop() {
 // ping sends a heartbeat and pushes disk stats to the backend.
 func (h *HeartbeatService) ping() {
 	ok := true
-	if err := h.api.Heartbeat(h.deviceToken); err != nil {
+	var devID, devUUID string
+	res, err := h.api.Heartbeat(h.deviceToken)
+	if err != nil {
 		fmt.Println("[Heartbeat] Ping failed:", err)
 		ok = false
 	} else {
 		fmt.Println("[Heartbeat] Ping OK —", time.Now().Format("15:04:05"))
+		if res != nil {
+			devID = res.DeviceID
+			devUUID = res.DeviceUUID
+		}
 		// Push current disk usage alongside the heartbeat
 		if h.storagePath != "" {
 			info := GetDiskInfo(h.storagePath)
@@ -82,6 +88,6 @@ func (h *HeartbeatService) ping() {
 		}
 	}
 	if h.onStatus != nil {
-		h.onStatus(ok)
+		h.onStatus(ok, devID, devUUID)
 	}
 }

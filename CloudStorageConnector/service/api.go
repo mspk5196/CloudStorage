@@ -263,6 +263,7 @@ type RegisterDeviceRequest struct {
 // RegisterDeviceResult holds the response from device registration.
 type RegisterDeviceResult struct {
 	DeviceID    string `json:"deviceId"`
+	DeviceUUID  string `json:"deviceUuid"`
 	DeviceToken string `json:"deviceToken"`
 }
 
@@ -279,6 +280,7 @@ func (c *APIClient) RegisterDevice(req RegisterDeviceRequest) (*RegisterDeviceRe
 		Message string `json:"message"`
 		Data    struct {
 			ID          interface{} `json:"id"`
+			UUID        string      `json:"uuid"`
 			DeviceToken string      `json:"device_token"`
 		} `json:"data"`
 	}
@@ -292,30 +294,53 @@ func (c *APIClient) RegisterDevice(req RegisterDeviceRequest) (*RegisterDeviceRe
 	deviceID := fmt.Sprintf("%v", result.Data.ID)
 	return &RegisterDeviceResult{
 		DeviceID:    deviceID,
+		DeviceUUID:  result.Data.UUID,
 		DeviceToken: result.Data.DeviceToken,
 	}, nil
 }
 
+// HeartbeatResult holds the info returned by a heartbeat ping.
+type HeartbeatResult struct {
+	DeviceID   string `json:"deviceId"`
+	DeviceUUID string `json:"deviceUuid"`
+}
+
 // Heartbeat sends a heartbeat ping using the device token.
-func (c *APIClient) Heartbeat(deviceToken string) error {
+func (c *APIClient) Heartbeat(deviceToken string) (*HeartbeatResult, error) {
 	req, err := http.NewRequest("POST", c.baseURL+"/api/devices/heartbeat", nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Authorization", "Device "+deviceToken)
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("heartbeat request failed: %w", err)
+		return nil, fmt.Errorf("heartbeat request failed: %w", err)
 	}
 	defer resp.Body.Close()
 
+	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("heartbeat rejected (HTTP %d): %s", resp.StatusCode, string(body))
+		return nil, fmt.Errorf("heartbeat rejected (HTTP %d): %s", resp.StatusCode, string(body))
 	}
-	return nil
+
+	var res struct {
+		Success    bool        `json:"success"`
+		DeviceID   interface{} `json:"deviceId"`
+		DeviceUUID string      `json:"deviceUuid"`
+	}
+	_ = json.Unmarshal(body, &res)
+
+	devID := ""
+	if res.DeviceID != nil {
+		devID = fmt.Sprintf("%v", res.DeviceID)
+	}
+
+	return &HeartbeatResult{
+		DeviceID:   devID,
+		DeviceUUID: res.DeviceUUID,
+	}, nil
 }
 
 // Disconnect sends a graceful disconnect signal using the device token.

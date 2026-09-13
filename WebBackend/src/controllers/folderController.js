@@ -134,8 +134,8 @@ export const deleteFolder = async (req, res) => {
 
     // Enforce ACL
     const userEmail = getUserEmail(req);
-    const hasAccess = await ACLModel.checkInheritedAccess(req.params.folderId, req.params.workspaceId, authUserId, userEmail, 'FULL');
-    if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: FULL access required' });
+    const hasAccess = await ACLModel.checkInheritedAccess(req.params.folderId, req.params.workspaceId, authUserId, userEmail, 'WRITE');
+    if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: WRITE access required' });
 
     const folder = await FolderModel.getById(req.params.folderId, req.params.workspaceId);
     if (!folder) return res.status(404).json({ success: false, message: 'Folder not found' });

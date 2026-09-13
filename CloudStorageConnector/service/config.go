@@ -18,11 +18,17 @@ type Config struct {
 	// AuthUserID is the MSPK auth user id (not persisted across sessions intentionally)
 	AuthUserID string `json:"authUserId,omitempty"`
 
+	// UserEmail is the email of the logged in user
+	UserEmail string `json:"userEmail,omitempty"`
+
 	// DeviceToken is the secret used for heartbeat auth (persisted)
 	DeviceToken string `json:"deviceToken"`
 
 	// DeviceID is the numeric DB id of this device
 	DeviceID string `json:"deviceId"`
+
+	// DeviceUUID is the unique connector UUID identifier
+	DeviceUUID string `json:"deviceUuid,omitempty"`
 
 	// WorkspaceID is the workspace this device is registered to
 	WorkspaceID string `json:"workspaceId"`

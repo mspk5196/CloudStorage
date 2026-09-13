@@ -299,24 +299,29 @@ export const deleteFile = async (req, res) => {
     if (!file) return res.status(404).json({ success: false, message: 'File not found' });
 
     const userEmail = getUserEmail(req);
-    const hasAccess = await ACLModel.checkInheritedAccess(file.folder_id || null, req.params.workspaceId, authUserId, userEmail, 'FULL');
-    if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: FULL access required' });
+    const hasAccess = await ACLModel.checkFileInheritedAccess(file.id, file.folder_id || null, req.params.workspaceId, authUserId, userEmail, 'WRITE');
+    if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: WRITE access required' });
 
     // Support permanent delete via ?permanent=true; default is soft-delete to trash.
     const permanent = req.query.permanent === 'true';
 
-    await FileModel.deleteById(file.id, req.params.workspaceId, authUserId, null);
-
     if (permanent) {
-      // Queue connector task to wipe the encrypted blob from the device.
-      await TaskModel.create({
-        deviceId: file.device_id,
-        action: 'DELETE_FILE',
-        payload: { path: file.relative_path }
-      });
+      await FileModel.hardDeleteById(file.id, req.params.workspaceId);
+      if (file.device_id) {
+        try {
+          await TaskModel.create({
+            deviceId: file.device_id,
+            action: 'DELETE_FILE',
+            payload: { path: file.relative_path }
+          });
+        } catch (taskErr) {
+          console.error('Failed to create DELETE_FILE task:', taskErr);
+        }
+      }
       return res.json({ success: true, message: 'File permanently deleted' });
     }
 
+    await FileModel.deleteById(file.id, req.params.workspaceId, authUserId, null);
     return res.json({ success: true, message: 'File moved to trash' });
   } catch (err) {
     console.error('Delete file error:', err);
@@ -605,7 +610,8 @@ export const setFileAcl = async (req, res) => {
 
 export const indexFiles = async (req, res) => {
   try {
-    const { workspaceId, files } = req.body;
+    const workspaceId = req.body.workspaceId || req.device?.workspace_id;
+    const files = req.body.files || [];
     if (!workspaceId || !Array.isArray(files)) {
       return res.status(400).json({ success: false, message: 'workspaceId and files array required' });
     }

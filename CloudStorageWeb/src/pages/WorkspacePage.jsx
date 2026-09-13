@@ -576,7 +576,22 @@ export default function WorkspacePage() {
                               {device.os_type}
                             </span>
                           </div>
-                          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center' }}>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                              <span style={{ color: 'var(--text-secondary)', fontSize: '0.75rem' }}>Connector ID:</span>
+                              <code style={{
+                                fontFamily: 'monospace',
+                                fontSize: '0.72rem',
+                                background: 'rgba(59,130,246,0.1)',
+                                color: 'var(--accent-blue)',
+                                border: '1px solid rgba(59,130,246,0.2)',
+                                padding: '1px 6px',
+                                borderRadius: 4,
+                                userSelect: 'all'
+                              }}>
+                                {device.uuid || `#${device.id}`}
+                              </code>
+                            </span>
                             {device.storage_path && (
                               <span style={{ fontFamily: 'monospace', fontSize: '0.75rem' }}>📁 {device.storage_path}</span>
                             )}

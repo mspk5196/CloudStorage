@@ -11,7 +11,7 @@ export const FolderModel = {
              d.device_name
       FROM folders f
       LEFT JOIN devices d ON d.id = f.device_id
-      WHERE f.workspace_id = $1
+      WHERE f.workspace_id = $1 AND (f.status IS DISTINCT FROM 'DELETED')
       ORDER BY f.parent_folder_id IS NULL DESC, f.name ASC
     `, [workspaceId]);
     return rows;
@@ -23,7 +23,7 @@ export const FolderModel = {
       SELECT f.*, d.device_name
       FROM folders f
       LEFT JOIN devices d ON d.id = f.device_id
-      WHERE f.id = $1 AND f.workspace_id = $2
+      WHERE f.id = $1 AND f.workspace_id = $2 AND (f.status IS DISTINCT FROM 'DELETED')
     `, [folderId, workspaceId]);
     return folder || null;
   },
@@ -80,20 +80,19 @@ export const FolderModel = {
       const ids = rows.map((r) => r.id);
       if (ids.length === 0) return [];
 
-      const placeholders = ids.map((_, i) => `$${i + 3}`).join(', ');
       await conn.query(`
         UPDATE folders
         SET status = 'DELETED', deleted_at = CURRENT_TIMESTAMP,
             deleted_by_auth_user_id = $1
-        WHERE id IN (${placeholders})
-      `, [deletedByAuthUserId, workspaceId, ...ids]);
+        WHERE workspace_id = $2 AND id = ANY($3::bigint[])
+      `, [deletedByAuthUserId, workspaceId, ids]);
 
       await conn.query(`
         UPDATE files
         SET status = 'DELETED', deleted_at = CURRENT_TIMESTAMP,
             deleted_by_auth_user_id = $1, link_enabled = false
-        WHERE workspace_id = $2 AND folder_id IN (${placeholders}) AND status = 'ACTIVE'
-      `, [deletedByAuthUserId, workspaceId, ...ids]);
+        WHERE workspace_id = $2 AND folder_id = ANY($3::bigint[]) AND status = 'ACTIVE'
+      `, [deletedByAuthUserId, workspaceId, ids]);
 
       return ids;
     } finally {

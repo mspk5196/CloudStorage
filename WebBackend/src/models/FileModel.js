@@ -186,11 +186,11 @@ export const FileModel = {
       SET status = 'DELETED',
           deleted_at = CURRENT_TIMESTAMP,
           deleted_by_auth_user_id = $3,
-          purge_after = CASE WHEN $4::int IS NULL THEN NULL
-                             ELSE CURRENT_TIMESTAMP + ($4::int || ' days')::interval END,
+          purge_after = CASE WHEN $4::text IS NULL THEN NULL
+                             ELSE CURRENT_TIMESTAMP + ($4::text || ' days')::interval END,
           link_enabled = false
       WHERE id = $1 AND workspace_id = $2
-    `, [fileId, workspaceId, deletedByAuthUserId, purgeAfterDays]);
+    `, [fileId, workspaceId, deletedByAuthUserId, purgeAfterDays ? String(purgeAfterDays) : null]);
   },
 
   // ─── Trash / Restore ───────────────────────────────────────────────────────

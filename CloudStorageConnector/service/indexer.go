@@ -74,7 +74,7 @@ func (s *IndexerService) scanAndPush() {
 		return
 	}
 
-	var files []FileIndexInfo
+	files := make([]FileIndexInfo, 0)
 
 	err := filepath.Walk(s.storageRoot, func(path string, info os.FileInfo, err error) error {
 		if err != nil {

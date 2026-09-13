@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
@@ -26,6 +27,8 @@ type App struct {
 	tw            *service.TaskWorker
 	idx           *service.IndexerService
 	tray          *service.TrayService
+	oauthMu       sync.Mutex
+	oauthCancel   context.CancelFunc
 	oauthListener net.Listener
 	oauthSrv      *http.Server
 }
@@ -114,10 +117,17 @@ func (a *App) startHeartbeat() {
 }
 
 // onHeartbeatStatus is called by the heartbeat goroutine after each ping so
-// we can update the tray icon.
-func (a *App) onHeartbeatStatus(online bool) {
+// we can update the tray icon and persist backfilled device identifiers.
+func (a *App) onHeartbeatStatus(online bool, devId, devUuid string) {
 	if a.tray != nil {
 		a.tray.SetStatus(online)
+	}
+	if online && devUuid != "" && a.cfg != nil && a.cfg.DeviceUUID == "" {
+		a.cfg.DeviceUUID = devUuid
+		if devId != "" && a.cfg.DeviceID == "" {
+			a.cfg.DeviceID = devId
+		}
+		_ = service.SaveConfig(a.cfg)
 	}
 }
 
@@ -130,6 +140,9 @@ func (a *App) GetConnectionState() map[string]interface{} {
 	connected := a.cfg != nil && a.cfg.DeviceToken != ""
 	return map[string]interface{}{
 		"connected":     connected,
+		"deviceId":      a.safeStr(a.cfg, func(c *service.Config) string { return c.DeviceID }),
+		"deviceUuid":    a.safeStr(a.cfg, func(c *service.Config) string { return c.DeviceUUID }),
+		"userEmail":     a.safeStr(a.cfg, func(c *service.Config) string { return c.UserEmail }),
 		"deviceName":    a.safeStr(a.cfg, func(c *service.Config) string { return c.DeviceName }),
 		"workspaceName": a.safeStr(a.cfg, func(c *service.Config) string { return c.WorkspaceName }),
 		"storagePath":   a.safeStr(a.cfg, func(c *service.Config) string { return c.StoragePath }),
@@ -145,6 +158,11 @@ func (a *App) Login(email, password string) map[string]interface{} {
 	}
 	a.api.SetUserToken(result.UserToken)
 	a.cfg.AuthUserID = result.AuthUserID
+	userEmail := email
+	if uEmail, ok := result.User["email"].(string); ok && uEmail != "" {
+		userEmail = uEmail
+	}
+	a.cfg.UserEmail = userEmail
 	return map[string]interface{}{
 		"success":   true,
 		"userToken": result.UserToken,
@@ -154,42 +172,78 @@ func (a *App) Login(email, password string) map[string]interface{} {
 
 // StartGoogleOAuth implements the loopback redirect OAuth 2.0 flow for native apps.
 // It:
-//  1. Starts a temporary HTTP server on a random local port.
+//  1. Starts a temporary HTTP server on a fixed local port (59823).
 //  2. Opens the Google consent screen in the user's default browser.
 //  3. Waits up to 2 minutes for Google to redirect back to the local server.
 //  4. Sends the captured auth code to the backend to exchange for a user_token.
 //
 // The Google client_secret never touches the connector — it lives only on the backend.
 func (a *App) StartGoogleOAuth() map[string]interface{} {
-	// Close any existing oauth server/listener if they exist
-	if a.oauthListener != nil {
-		_ = a.oauthListener.Close()
-		a.oauthListener = nil
+	a.oauthMu.Lock()
+	defer a.oauthMu.Unlock()
+
+	// Cancel any active OAuth flow
+	if a.oauthCancel != nil {
+		a.oauthCancel()
+		a.oauthCancel = nil
 	}
 	if a.oauthSrv != nil {
 		_ = a.oauthSrv.Close()
 		a.oauthSrv = nil
 	}
-
-	// ── 1. Bind to the fixed callback port ───────────────────────────────────
-	// This port MUST be registered as an authorized redirect URI in Google Cloud Console:
-	//   http://127.0.0.1:<PORT>/callback
-	// Override via GOOGLE_OAUTH_CALLBACK_PORT env var if the default is in use.
-	callbackPort := os.Getenv("GOOGLE_OAUTH_CALLBACK_PORT")
-	if callbackPort == "" {
-		callbackPort = "59823"
+	if a.oauthListener != nil {
+		_ = a.oauthListener.Close()
+		a.oauthListener = nil
 	}
-	addr := "127.0.0.1:" + callbackPort
 
-	listener, err := net.Listen("tcp", addr)
-	if err != nil {
+	// ── 1. Bind to an available callback port ─────────────────────────────────
+	// Tests candidate ports (including any override in GOOGLE_OAUTH_CALLBACK_PORT)
+	// and falls back to dynamic port 0 so that Windows Hyper-V port exclusion ranges
+	// or busy ports never cause OAuth failures in development or production.
+	var listener net.Listener
+	var actualPort int
+	var err error
+
+	overridePort := os.Getenv("GOOGLE_OAUTH_CALLBACK_PORT")
+	var candidatePorts []string
+	if overridePort != "" {
+		candidatePorts = []string{overridePort, "18234", "28234", "38234", "8085", "0"}
+	} else {
+		candidatePorts = []string{"18234", "28234", "38234", "8085", "59823", "0"}
+	}
+
+	for _, p := range candidatePorts {
+		addr := "127.0.0.1:" + p
+		listener, err = net.Listen("tcp", addr)
+		if err == nil {
+			actualPort = listener.Addr().(*net.TCPAddr).Port
+			break
+		}
+	}
+
+	if err != nil || listener == nil {
 		return map[string]interface{}{
 			"success": false,
-			"error":   fmt.Sprintf("Port %s is already in use. Set GOOGLE_OAUTH_CALLBACK_PORT to a free port registered in Google Cloud Console.", callbackPort),
+			"error":   fmt.Sprintf("Failed to bind an available local port for OAuth: %v", err),
 		}
 	}
 	a.oauthListener = listener
-	redirectURI := fmt.Sprintf("http://127.0.0.1:%s/callback", callbackPort)
+	redirectURI := fmt.Sprintf("http://127.0.0.1:%d/callback", actualPort)
+
+	ctx2, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	a.oauthCancel = cancel
+	defer func() {
+		cancel()
+		if a.oauthSrv != nil {
+			_ = a.oauthSrv.Close()
+			a.oauthSrv = nil
+		}
+		if a.oauthListener != nil {
+			_ = a.oauthListener.Close()
+			a.oauthListener = nil
+		}
+		a.oauthCancel = nil
+	}()
 
 	// ── 2. Build Google OAuth URL ────────────────────────────────────────────
 	clientID := os.Getenv("GOOGLE_CLIENT_ID")
@@ -209,6 +263,7 @@ func (a *App) StartGoogleOAuth() map[string]interface{} {
 		"scope":         {"openid email profile"},
 		"state":         {state},
 		"access_type":   {"offline"},
+		"prompt":        {"select_account"},
 	}
 	authURL := "https://accounts.google.com/o/oauth2/v2/auth?" + params.Encode()
 
@@ -245,27 +300,18 @@ func (a *App) StartGoogleOAuth() map[string]interface{} {
 	// ── 4. Open the browser ───────────────────────────────────────────────────
 	wailsRuntime.BrowserOpenURL(a.ctx, authURL)
 
-	// ── 5. Wait for callback (2-minute timeout) ───────────────────────────────
-	ctx2, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-
+	// ── 5. Wait for callback (2-minute timeout or cancellation) ───────────────
 	var code string
 	select {
 	case code = <-codeCh:
 	case cbErr := <-errCh:
-		_ = srv.Close()
-		a.oauthListener = nil
-		a.oauthSrv = nil
 		return map[string]interface{}{"success": false, "error": cbErr.Error()}
 	case <-ctx2.Done():
-		_ = srv.Close()
-		a.oauthListener = nil
-		a.oauthSrv = nil
+		if ctx2.Err() == context.Canceled {
+			return map[string]interface{}{"success": false, "error": "Google sign-in was restarted"}
+		}
 		return map[string]interface{}{"success": false, "error": "Google login timed out (2 minutes)"}
 	}
-	_ = srv.Close()
-	a.oauthListener = nil
-	a.oauthSrv = nil
 
 	// ── 6. Exchange code via backend ─────────────────────────────────────────
 	result, err := a.api.GoogleLoginWithCode(code, redirectURI)
@@ -274,6 +320,9 @@ func (a *App) StartGoogleOAuth() map[string]interface{} {
 	}
 	a.api.SetUserToken(result.UserToken)
 	a.cfg.AuthUserID = result.AuthUserID
+	if uEmail, ok := result.User["email"].(string); ok && uEmail != "" {
+		a.cfg.UserEmail = uEmail
+	}
 	return map[string]interface{}{
 		"success":   true,
 		"userToken": result.UserToken,
@@ -361,6 +410,7 @@ func (a *App) RegisterDevice(workspaceId string, workspaceName string, deviceNam
 
 	a.cfg.DeviceToken   = result.DeviceToken
 	a.cfg.DeviceID      = result.DeviceID
+	a.cfg.DeviceUUID    = result.DeviceUUID
 	a.cfg.WorkspaceID   = workspaceId
 	a.cfg.WorkspaceName = workspaceName
 	a.cfg.DeviceName    = deviceName

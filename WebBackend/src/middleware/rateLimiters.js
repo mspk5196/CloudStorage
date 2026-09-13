@@ -14,9 +14,15 @@ function messageHandler(message) {
 /** General API limiter — generous ceiling for all routes. */
 export const apiLimiter = rateLimit({
   windowMs,
-  max: Number(process.env.RATE_LIMIT_MAX) || 600,
+  max: Number(process.env.RATE_LIMIT_MAX) || 3000,
   standardHeaders: true,
   legacyHeaders: false,
+  skip: (req) => {
+    // Skip rate limiting for background device workers with device tokens
+    const auth = req.headers.authorization || '';
+    if (auth.startsWith('Device ')) return true;
+    return false;
+  },
   handler: messageHandler('Too many requests, please try again later'),
 });
 
