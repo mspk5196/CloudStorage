@@ -1,307 +1,912 @@
 /*
  Navicat Premium Dump SQL
 
- Source Server         : SQL_DATABASES
- Source Server Type    : MySQL
- Source Server Version : 80040 (8.0.40)
- Source Host           : localhost:3306
- Source Schema         : cloudstorage
+ Source Server         : LocalCloudStorage
+ Source Server Type    : PostgreSQL
+ Source Server Version : 160015 (160015)
+ Source Host           : localhost:5435
+ Source Catalog        : cloudstorage
+ Source Schema         : public
 
- Target Server Type    : MySQL
- Target Server Version : 80040 (8.0.40)
+ Target Server Type    : PostgreSQL
+ Target Server Version : 160015 (160015)
  File Encoding         : 65001
 
- Date: 27/08/2026 10:04:15
+ Date: 14/09/2026 20:34:26
 */
 
-SET NAMES utf8mb4;
-SET FOREIGN_KEY_CHECKS = 0;
+
+-- ----------------------------
+-- Sequence structure for activity_logs_id_seq
+-- ----------------------------
+DROP SEQUENCE IF EXISTS "public"."activity_logs_id_seq";
+CREATE SEQUENCE "public"."activity_logs_id_seq" 
+INCREMENT 1
+MINVALUE  1
+MAXVALUE 9223372036854775807
+START 1
+CACHE 1;
+
+-- ----------------------------
+-- Sequence structure for connector_releases_id_seq
+-- ----------------------------
+DROP SEQUENCE IF EXISTS "public"."connector_releases_id_seq";
+CREATE SEQUENCE "public"."connector_releases_id_seq" 
+INCREMENT 1
+MINVALUE  1
+MAXVALUE 2147483647
+START 1
+CACHE 1;
+
+-- ----------------------------
+-- Sequence structure for device_storage_id_seq
+-- ----------------------------
+DROP SEQUENCE IF EXISTS "public"."device_storage_id_seq";
+CREATE SEQUENCE "public"."device_storage_id_seq" 
+INCREMENT 1
+MINVALUE  1
+MAXVALUE 9223372036854775807
+START 1
+CACHE 1;
+
+-- ----------------------------
+-- Sequence structure for device_tasks_id_seq
+-- ----------------------------
+DROP SEQUENCE IF EXISTS "public"."device_tasks_id_seq";
+CREATE SEQUENCE "public"."device_tasks_id_seq" 
+INCREMENT 1
+MINVALUE  1
+MAXVALUE 9223372036854775807
+START 1
+CACHE 1;
+
+-- ----------------------------
+-- Sequence structure for devices_id_seq
+-- ----------------------------
+DROP SEQUENCE IF EXISTS "public"."devices_id_seq";
+CREATE SEQUENCE "public"."devices_id_seq" 
+INCREMENT 1
+MINVALUE  1
+MAXVALUE 9223372036854775807
+START 1
+CACHE 1;
+
+-- ----------------------------
+-- Sequence structure for feedback_ticket_messages_id_seq
+-- ----------------------------
+DROP SEQUENCE IF EXISTS "public"."feedback_ticket_messages_id_seq";
+CREATE SEQUENCE "public"."feedback_ticket_messages_id_seq" 
+INCREMENT 1
+MINVALUE  1
+MAXVALUE 2147483647
+START 1
+CACHE 1;
+
+-- ----------------------------
+-- Sequence structure for feedback_tickets_id_seq
+-- ----------------------------
+DROP SEQUENCE IF EXISTS "public"."feedback_tickets_id_seq";
+CREATE SEQUENCE "public"."feedback_tickets_id_seq" 
+INCREMENT 1
+MINVALUE  1
+MAXVALUE 2147483647
+START 1
+CACHE 1;
+
+-- ----------------------------
+-- Sequence structure for file_acl_id_seq
+-- ----------------------------
+DROP SEQUENCE IF EXISTS "public"."file_acl_id_seq";
+CREATE SEQUENCE "public"."file_acl_id_seq" 
+INCREMENT 1
+MINVALUE  1
+MAXVALUE 9223372036854775807
+START 1
+CACHE 1;
+
+-- ----------------------------
+-- Sequence structure for files_id_seq
+-- ----------------------------
+DROP SEQUENCE IF EXISTS "public"."files_id_seq";
+CREATE SEQUENCE "public"."files_id_seq" 
+INCREMENT 1
+MINVALUE  1
+MAXVALUE 9223372036854775807
+START 1
+CACHE 1;
+
+-- ----------------------------
+-- Sequence structure for folder_acl_id_seq
+-- ----------------------------
+DROP SEQUENCE IF EXISTS "public"."folder_acl_id_seq";
+CREATE SEQUENCE "public"."folder_acl_id_seq" 
+INCREMENT 1
+MINVALUE  1
+MAXVALUE 9223372036854775807
+START 1
+CACHE 1;
+
+-- ----------------------------
+-- Sequence structure for folders_id_seq
+-- ----------------------------
+DROP SEQUENCE IF EXISTS "public"."folders_id_seq";
+CREATE SEQUENCE "public"."folders_id_seq" 
+INCREMENT 1
+MINVALUE  1
+MAXVALUE 9223372036854775807
+START 1
+CACHE 1;
+
+-- ----------------------------
+-- Sequence structure for permissions_id_seq
+-- ----------------------------
+DROP SEQUENCE IF EXISTS "public"."permissions_id_seq";
+CREATE SEQUENCE "public"."permissions_id_seq" 
+INCREMENT 1
+MINVALUE  1
+MAXVALUE 9223372036854775807
+START 1
+CACHE 1;
+
+-- ----------------------------
+-- Sequence structure for role_permissions_id_seq
+-- ----------------------------
+DROP SEQUENCE IF EXISTS "public"."role_permissions_id_seq";
+CREATE SEQUENCE "public"."role_permissions_id_seq" 
+INCREMENT 1
+MINVALUE  1
+MAXVALUE 9223372036854775807
+START 1
+CACHE 1;
+
+-- ----------------------------
+-- Sequence structure for roles_id_seq
+-- ----------------------------
+DROP SEQUENCE IF EXISTS "public"."roles_id_seq";
+CREATE SEQUENCE "public"."roles_id_seq" 
+INCREMENT 1
+MINVALUE  1
+MAXVALUE 9223372036854775807
+START 1
+CACHE 1;
+
+-- ----------------------------
+-- Sequence structure for workspace_invitations_id_seq
+-- ----------------------------
+DROP SEQUENCE IF EXISTS "public"."workspace_invitations_id_seq";
+CREATE SEQUENCE "public"."workspace_invitations_id_seq" 
+INCREMENT 1
+MINVALUE  1
+MAXVALUE 9223372036854775807
+START 1
+CACHE 1;
+
+-- ----------------------------
+-- Sequence structure for workspace_members_id_seq
+-- ----------------------------
+DROP SEQUENCE IF EXISTS "public"."workspace_members_id_seq";
+CREATE SEQUENCE "public"."workspace_members_id_seq" 
+INCREMENT 1
+MINVALUE  1
+MAXVALUE 9223372036854775807
+START 1
+CACHE 1;
+
+-- ----------------------------
+-- Sequence structure for workspaces_id_seq
+-- ----------------------------
+DROP SEQUENCE IF EXISTS "public"."workspaces_id_seq";
+CREATE SEQUENCE "public"."workspaces_id_seq" 
+INCREMENT 1
+MINVALUE  1
+MAXVALUE 9223372036854775807
+START 1
+CACHE 1;
 
 -- ----------------------------
 -- Table structure for activity_logs
 -- ----------------------------
-DROP TABLE IF EXISTS `activity_logs`;
-CREATE TABLE `activity_logs`  (
-  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
-  `workspace_id` bigint UNSIGNED NOT NULL,
-  `auth_user_id` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `action` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `entity_type` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `entity_id` bigint UNSIGNED NULL DEFAULT NULL,
-  `metadata` json NULL,
-  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`) USING BTREE,
-  INDEX `fk_activity_workspace`(`workspace_id` ASC) USING BTREE,
-  CONSTRAINT `fk_activity_workspace` FOREIGN KEY (`workspace_id`) REFERENCES `workspaces` (`id`) ON DELETE CASCADE ON UPDATE RESTRICT
-) ENGINE = InnoDB AUTO_INCREMENT = 3 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci ROW_FORMAT = Dynamic;
+DROP TABLE IF EXISTS "public"."activity_logs";
+CREATE TABLE "public"."activity_logs" (
+  "id" int8 NOT NULL DEFAULT nextval('activity_logs_id_seq'::regclass),
+  "workspace_id" int8 NOT NULL,
+  "auth_user_id" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
+  "action" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
+  "entity_type" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
+  "entity_id" int8,
+  "metadata" jsonb,
+  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
+)
+;
+
+-- ----------------------------
+-- Table structure for connector_releases
+-- ----------------------------
+DROP TABLE IF EXISTS "public"."connector_releases";
+CREATE TABLE "public"."connector_releases" (
+  "id" int4 NOT NULL DEFAULT nextval('connector_releases_id_seq'::regclass),
+  "version" varchar(50) COLLATE "pg_catalog"."default" NOT NULL,
+  "release_notes" text COLLATE "pg_catalog"."default",
+  "file_path" text COLLATE "pg_catalog"."default" NOT NULL,
+  "file_size" int8 DEFAULT 0,
+  "is_latest" bool DEFAULT true,
+  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
+)
+;
 
 -- ----------------------------
 -- Table structure for device_storage
 -- ----------------------------
-DROP TABLE IF EXISTS `device_storage`;
-CREATE TABLE `device_storage`  (
-  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
-  `device_id` bigint UNSIGNED NOT NULL,
-  `storage_path` text CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `total_space` bigint UNSIGNED NOT NULL DEFAULT 0,
-  `used_space` bigint UNSIGNED NOT NULL DEFAULT 0,
-  `free_space` bigint UNSIGNED NOT NULL DEFAULT 0,
-  `last_scan_at` datetime NULL DEFAULT NULL,
-  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`) USING BTREE,
-  UNIQUE INDEX `uq_device_id`(`device_id` ASC) USING BTREE,
-  CONSTRAINT `fk_storage_device` FOREIGN KEY (`device_id`) REFERENCES `devices` (`id`) ON DELETE CASCADE ON UPDATE RESTRICT
-) ENGINE = InnoDB AUTO_INCREMENT = 1161 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci ROW_FORMAT = Dynamic;
+DROP TABLE IF EXISTS "public"."device_storage";
+CREATE TABLE "public"."device_storage" (
+  "id" int8 NOT NULL DEFAULT nextval('device_storage_id_seq'::regclass),
+  "device_id" int8 NOT NULL,
+  "storage_path" text COLLATE "pg_catalog"."default" NOT NULL,
+  "total_space" int8 NOT NULL DEFAULT 0,
+  "used_space" int8 NOT NULL DEFAULT 0,
+  "free_space" int8 NOT NULL DEFAULT 0,
+  "last_scan_at" timestamptz(6),
+  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP,
+  "updated_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
+)
+;
 
 -- ----------------------------
 -- Table structure for device_tasks
 -- ----------------------------
-DROP TABLE IF EXISTS `device_tasks`;
-CREATE TABLE `device_tasks`  (
-  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
-  `device_id` bigint UNSIGNED NOT NULL,
-  `action` enum('CREATE_FOLDER','DELETE_FOLDER','DOWNLOAD_FILE','UPLOAD_FILE','DELETE_FILE','RENAME_FILE') CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `payload` json NOT NULL,
-  `status` enum('PENDING','COMPLETED','FAILED') CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL DEFAULT 'PENDING',
-  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`) USING BTREE,
-  INDEX `idx_device_status`(`device_id` ASC, `status` ASC) USING BTREE,
-  CONSTRAINT `fk_task_device` FOREIGN KEY (`device_id`) REFERENCES `devices` (`id`) ON DELETE CASCADE ON UPDATE RESTRICT
-) ENGINE = InnoDB AUTO_INCREMENT = 9 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci ROW_FORMAT = Dynamic;
+DROP TABLE IF EXISTS "public"."device_tasks";
+CREATE TABLE "public"."device_tasks" (
+  "id" int8 NOT NULL DEFAULT nextval('device_tasks_id_seq'::regclass),
+  "device_id" int8 NOT NULL,
+  "action" varchar(50) COLLATE "pg_catalog"."default" NOT NULL,
+  "payload" jsonb NOT NULL,
+  "status" varchar(50) COLLATE "pg_catalog"."default" NOT NULL DEFAULT 'PENDING'::character varying,
+  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP,
+  "updated_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
+)
+;
 
 -- ----------------------------
 -- Table structure for devices
 -- ----------------------------
-DROP TABLE IF EXISTS `devices`;
-CREATE TABLE `devices`  (
-  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
-  `uuid` char(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `workspace_id` bigint UNSIGNED NOT NULL,
-  `auth_user_id` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `device_name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `os_type` enum('WINDOWS','LINUX','MAC') CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `status` enum('ONLINE','OFFLINE','DISCONNECTED','DELETED') CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT 'OFFLINE',
-  `last_seen` datetime NULL DEFAULT NULL,
-  `device_token` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL,
-  `storage_path` text CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL,
-  `total_storage_bytes` bigint UNSIGNED NULL DEFAULT NULL,
-  `used_space` bigint UNSIGNED NULL DEFAULT NULL,
-  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`) USING BTREE,
-  UNIQUE INDEX `uuid`(`uuid` ASC) USING BTREE,
-  UNIQUE INDEX `device_token`(`device_token` ASC) USING BTREE,
-  INDEX `fk_device_workspace`(`workspace_id` ASC) USING BTREE,
-  INDEX `idx_device_user`(`auth_user_id` ASC) USING BTREE,
-  INDEX `idx_device_status`(`status` ASC) USING BTREE,
-  INDEX `idx_device_token`(`device_token` ASC) USING BTREE,
-  CONSTRAINT `fk_device_workspace` FOREIGN KEY (`workspace_id`) REFERENCES `workspaces` (`id`) ON DELETE CASCADE ON UPDATE RESTRICT
-) ENGINE = InnoDB AUTO_INCREMENT = 2 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci ROW_FORMAT = Dynamic;
+DROP TABLE IF EXISTS "public"."devices";
+CREATE TABLE "public"."devices" (
+  "id" int8 NOT NULL DEFAULT nextval('devices_id_seq'::regclass),
+  "uuid" char(36) COLLATE "pg_catalog"."default" NOT NULL,
+  "workspace_id" int8 NOT NULL,
+  "auth_user_id" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
+  "device_name" varchar(255) COLLATE "pg_catalog"."default" NOT NULL,
+  "os_type" varchar(50) COLLATE "pg_catalog"."default" NOT NULL,
+  "status" varchar(50) COLLATE "pg_catalog"."default" DEFAULT 'OFFLINE'::character varying,
+  "last_seen" timestamptz(6),
+  "device_token" varchar(255) COLLATE "pg_catalog"."default",
+  "storage_path" text COLLATE "pg_catalog"."default",
+  "total_storage_bytes" int8 DEFAULT 0,
+  "used_space" int8 DEFAULT 0,
+  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP,
+  "updated_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
+)
+;
+
+-- ----------------------------
+-- Table structure for feedback_ticket_messages
+-- ----------------------------
+DROP TABLE IF EXISTS "public"."feedback_ticket_messages";
+CREATE TABLE "public"."feedback_ticket_messages" (
+  "id" int4 NOT NULL DEFAULT nextval('feedback_ticket_messages_id_seq'::regclass),
+  "ticket_id" int4 NOT NULL,
+  "sender_type" varchar(20) COLLATE "pg_catalog"."default" NOT NULL,
+  "sender_id" varchar(255) COLLATE "pg_catalog"."default",
+  "sender_name" varchar(255) COLLATE "pg_catalog"."default",
+  "sender_email" varchar(255) COLLATE "pg_catalog"."default",
+  "message" text COLLATE "pg_catalog"."default" NOT NULL,
+  "attachments" jsonb DEFAULT '[]'::jsonb,
+  "email_ref_id" varchar(50) COLLATE "pg_catalog"."default",
+  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
+)
+;
+
+-- ----------------------------
+-- Table structure for feedback_tickets
+-- ----------------------------
+DROP TABLE IF EXISTS "public"."feedback_tickets";
+CREATE TABLE "public"."feedback_tickets" (
+  "id" int4 NOT NULL DEFAULT nextval('feedback_tickets_id_seq'::regclass),
+  "auth_user_id" varchar(255) COLLATE "pg_catalog"."default" NOT NULL,
+  "user_email" varchar(255) COLLATE "pg_catalog"."default",
+  "user_name" varchar(255) COLLATE "pg_catalog"."default",
+  "category" varchar(50) COLLATE "pg_catalog"."default" NOT NULL DEFAULT 'GENERAL'::character varying,
+  "priority" varchar(20) COLLATE "pg_catalog"."default" DEFAULT 'NORMAL'::character varying,
+  "subject" varchar(255) COLLATE "pg_catalog"."default" NOT NULL,
+  "description" text COLLATE "pg_catalog"."default" NOT NULL,
+  "workspace_id" int4,
+  "attachment_path" text COLLATE "pg_catalog"."default",
+  "attachment_name" varchar(255) COLLATE "pg_catalog"."default",
+  "attachment_size" int8,
+  "attachment_mime" varchar(100) COLLATE "pg_catalog"."default",
+  "system_info" jsonb,
+  "status" varchar(50) COLLATE "pg_catalog"."default" DEFAULT 'OPEN'::character varying,
+  "ref_id" varchar(50) COLLATE "pg_catalog"."default",
+  "thread_id" varchar(100) COLLATE "pg_catalog"."default",
+  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP,
+  "updated_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
+)
+;
+
+-- ----------------------------
+-- Table structure for file_acl
+-- ----------------------------
+DROP TABLE IF EXISTS "public"."file_acl";
+CREATE TABLE "public"."file_acl" (
+  "id" int8 NOT NULL DEFAULT nextval('file_acl_id_seq'::regclass),
+  "file_id" int8 NOT NULL,
+  "workspace_id" int8 NOT NULL,
+  "auth_user_id" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
+  "access_level" varchar(20) COLLATE "pg_catalog"."default" NOT NULL DEFAULT 'READ'::character varying,
+  "granted_by" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
+  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP,
+  "updated_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
+)
+;
 
 -- ----------------------------
 -- Table structure for files
 -- ----------------------------
-DROP TABLE IF EXISTS `files`;
-CREATE TABLE `files`  (
-  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
-  `workspace_id` bigint UNSIGNED NOT NULL,
-  `folder_id` bigint UNSIGNED NULL DEFAULT NULL,
-  `device_id` bigint UNSIGNED NOT NULL,
-  `file_name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `file_extension` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL,
-  `mime_type` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL,
-  `file_size` bigint UNSIGNED NOT NULL,
-  `file_hash` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL,
-  `relative_path` text CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `status` enum('ACTIVE','DELETED','MOVED') CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT 'ACTIVE',
-  `last_modified_at` datetime NULL DEFAULT NULL,
-  `deleted_at` datetime NULL DEFAULT NULL,
-  `created_by_auth_user_id` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  `link_password_hash` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL,
-  `link_expires_at` timestamp NULL DEFAULT NULL,
-  `link_max_downloads` int NULL DEFAULT NULL,
-  `link_download_count` int NOT NULL DEFAULT 0,
-  `link_share_id` int NOT NULL,
-  `deleted_by_auth_user_id` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL,
-  `purge_after` timestamp NULL DEFAULT NULL,
-  PRIMARY KEY (`id`) USING BTREE,
-  INDEX `fk_file_device`(`device_id` ASC) USING BTREE,
-  INDEX `idx_file_workspace`(`workspace_id` ASC) USING BTREE,
-  INDEX `idx_file_folder`(`folder_id` ASC) USING BTREE,
-  INDEX `idx_file_status`(`status` ASC) USING BTREE,
-  INDEX `idx_files_deleted`(`workspace_id` ASC, `status` ASC, `deleted_at` ASC) USING BTREE,
-  CONSTRAINT `fk_file_device` FOREIGN KEY (`device_id`) REFERENCES `devices` (`id`) ON DELETE CASCADE ON UPDATE RESTRICT,
-  CONSTRAINT `fk_file_folder` FOREIGN KEY (`folder_id`) REFERENCES `folders` (`id`) ON DELETE SET NULL ON UPDATE RESTRICT,
-  CONSTRAINT `fk_file_workspace` FOREIGN KEY (`workspace_id`) REFERENCES `workspaces` (`id`) ON DELETE CASCADE ON UPDATE RESTRICT
-) ENGINE = InnoDB AUTO_INCREMENT = 6 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci ROW_FORMAT = Dynamic;
+DROP TABLE IF EXISTS "public"."files";
+CREATE TABLE "public"."files" (
+  "id" int8 NOT NULL DEFAULT nextval('files_id_seq'::regclass),
+  "workspace_id" int8 NOT NULL,
+  "folder_id" int8,
+  "device_id" int8 NOT NULL,
+  "file_name" varchar(255) COLLATE "pg_catalog"."default" NOT NULL,
+  "file_extension" varchar(50) COLLATE "pg_catalog"."default",
+  "mime_type" varchar(255) COLLATE "pg_catalog"."default",
+  "file_size" int8 NOT NULL,
+  "file_hash" varchar(255) COLLATE "pg_catalog"."default",
+  "relative_path" text COLLATE "pg_catalog"."default" NOT NULL,
+  "status" varchar(50) COLLATE "pg_catalog"."default" DEFAULT 'ACTIVE'::character varying,
+  "last_modified_at" timestamptz(6),
+  "deleted_at" timestamptz(6),
+  "created_by_auth_user_id" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
+  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP,
+  "updated_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
+)
+;
 
 -- ----------------------------
 -- Table structure for folder_acl
 -- ----------------------------
-DROP TABLE IF EXISTS `folder_acl`;
-CREATE TABLE `folder_acl`  (
-  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
-  `folder_id` bigint UNSIGNED NOT NULL,
-  `workspace_id` bigint UNSIGNED NOT NULL,
-  `auth_user_id` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `access_level` enum('READ','WRITE','FULL') CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL DEFAULT 'READ',
-  `storage_limit_bytes` bigint UNSIGNED NULL DEFAULT NULL COMMENT 'NULL = unlimited',
-  `granted_by` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`) USING BTREE,
-  UNIQUE INDEX `uq_acl_user_folder`(`folder_id` ASC, `auth_user_id` ASC) USING BTREE,
-  INDEX `idx_acl_user`(`auth_user_id` ASC) USING BTREE,
-  INDEX `idx_acl_workspace`(`workspace_id` ASC) USING BTREE,
-  CONSTRAINT `fk_acl_folder` FOREIGN KEY (`folder_id`) REFERENCES `folders` (`id`) ON DELETE CASCADE ON UPDATE RESTRICT,
-  CONSTRAINT `fk_acl_workspace` FOREIGN KEY (`workspace_id`) REFERENCES `workspaces` (`id`) ON DELETE CASCADE ON UPDATE RESTRICT
-) ENGINE = InnoDB AUTO_INCREMENT = 4 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci ROW_FORMAT = Dynamic;
+DROP TABLE IF EXISTS "public"."folder_acl";
+CREATE TABLE "public"."folder_acl" (
+  "id" int8 NOT NULL DEFAULT nextval('folder_acl_id_seq'::regclass),
+  "folder_id" int8 NOT NULL,
+  "workspace_id" int8 NOT NULL,
+  "auth_user_id" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
+  "access_level" varchar(20) COLLATE "pg_catalog"."default" NOT NULL DEFAULT 'READ'::character varying,
+  "storage_limit_bytes" int8,
+  "granted_by" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
+  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP,
+  "updated_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
+)
+;
 
 -- ----------------------------
 -- Table structure for folders
 -- ----------------------------
-DROP TABLE IF EXISTS `folders`;
-CREATE TABLE `folders`  (
-  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
-  `workspace_id` bigint UNSIGNED NOT NULL,
-  `device_id` bigint UNSIGNED NULL DEFAULT NULL,
-  `parent_folder_id` bigint UNSIGNED NULL DEFAULT NULL,
-  `name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `created_by_auth_user_id` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  `link_password_hash` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL,
-  `link_expires_at` timestamp NULL DEFAULT NULL,
-  `link_max_downloads` int NULL DEFAULT NULL,
-  `link_download_count` int NOT NULL DEFAULT 0,
-  `link_share_id` int NOT NULL,
-  `deleted_by_auth_user_id` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL,
-  `purge_after` timestamp NULL DEFAULT NULL,
-  `status` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT 'ACTIVE',
-  `deleted_at` timestamp NULL DEFAULT NULL,
-  PRIMARY KEY (`id`) USING BTREE,
-  INDEX `fk_folder_device`(`device_id` ASC) USING BTREE,
-  INDEX `fk_parent_folder`(`parent_folder_id` ASC) USING BTREE,
-  INDEX `idx_folders_deleted`(`workspace_id` ASC, `status` ASC, `deleted_at` ASC) USING BTREE,
-  CONSTRAINT `fk_folder_device` FOREIGN KEY (`device_id`) REFERENCES `devices` (`id`) ON DELETE SET NULL ON UPDATE RESTRICT,
-  CONSTRAINT `fk_folder_workspace` FOREIGN KEY (`workspace_id`) REFERENCES `workspaces` (`id`) ON DELETE CASCADE ON UPDATE RESTRICT,
-  CONSTRAINT `fk_parent_folder` FOREIGN KEY (`parent_folder_id`) REFERENCES `folders` (`id`) ON DELETE CASCADE ON UPDATE RESTRICT
-) ENGINE = InnoDB AUTO_INCREMENT = 4 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci ROW_FORMAT = Dynamic;
+DROP TABLE IF EXISTS "public"."folders";
+CREATE TABLE "public"."folders" (
+  "id" int8 NOT NULL DEFAULT nextval('folders_id_seq'::regclass),
+  "workspace_id" int8 NOT NULL,
+  "device_id" int8,
+  "parent_folder_id" int8,
+  "name" varchar(255) COLLATE "pg_catalog"."default" NOT NULL,
+  "created_by_auth_user_id" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
+  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP,
+  "updated_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
+)
+;
 
 -- ----------------------------
 -- Table structure for permissions
 -- ----------------------------
-DROP TABLE IF EXISTS `permissions`;
-CREATE TABLE `permissions`  (
-  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
-  `code` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `description` text CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL,
-  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`) USING BTREE,
-  UNIQUE INDEX `code`(`code` ASC) USING BTREE
-) ENGINE = InnoDB AUTO_INCREMENT = 12 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci ROW_FORMAT = Dynamic;
+DROP TABLE IF EXISTS "public"."permissions";
+CREATE TABLE "public"."permissions" (
+  "id" int8 NOT NULL DEFAULT nextval('permissions_id_seq'::regclass),
+  "code" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
+  "name" varchar(255) COLLATE "pg_catalog"."default" NOT NULL,
+  "description" text COLLATE "pg_catalog"."default",
+  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
+)
+;
 
 -- ----------------------------
 -- Table structure for role_permissions
 -- ----------------------------
-DROP TABLE IF EXISTS `role_permissions`;
-CREATE TABLE `role_permissions`  (
-  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
-  `role_id` bigint UNSIGNED NOT NULL,
-  `permission_id` bigint UNSIGNED NOT NULL,
-  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`) USING BTREE,
-  UNIQUE INDEX `uq_role_permission`(`role_id` ASC, `permission_id` ASC) USING BTREE,
-  INDEX `fk_rp_permission`(`permission_id` ASC) USING BTREE,
-  CONSTRAINT `fk_rp_permission` FOREIGN KEY (`permission_id`) REFERENCES `permissions` (`id`) ON DELETE CASCADE ON UPDATE RESTRICT,
-  CONSTRAINT `fk_rp_role` FOREIGN KEY (`role_id`) REFERENCES `roles` (`id`) ON DELETE CASCADE ON UPDATE RESTRICT
-) ENGINE = InnoDB AUTO_INCREMENT = 33 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci ROW_FORMAT = Dynamic;
+DROP TABLE IF EXISTS "public"."role_permissions";
+CREATE TABLE "public"."role_permissions" (
+  "id" int8 NOT NULL DEFAULT nextval('role_permissions_id_seq'::regclass),
+  "role_id" int8 NOT NULL,
+  "permission_id" int8 NOT NULL,
+  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
+)
+;
 
 -- ----------------------------
 -- Table structure for roles
 -- ----------------------------
-DROP TABLE IF EXISTS `roles`;
-CREATE TABLE `roles`  (
-  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
-  `workspace_id` bigint UNSIGNED NOT NULL,
-  `name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `description` text CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL,
-  `is_default` tinyint(1) NULL DEFAULT 0,
-  `created_by_auth_user_id` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`) USING BTREE,
-  UNIQUE INDEX `uq_workspace_role`(`workspace_id` ASC, `name` ASC) USING BTREE,
-  CONSTRAINT `fk_roles_workspace` FOREIGN KEY (`workspace_id`) REFERENCES `workspaces` (`id`) ON DELETE CASCADE ON UPDATE RESTRICT
-) ENGINE = InnoDB AUTO_INCREMENT = 4 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci ROW_FORMAT = Dynamic;
+DROP TABLE IF EXISTS "public"."roles";
+CREATE TABLE "public"."roles" (
+  "id" int8 NOT NULL DEFAULT nextval('roles_id_seq'::regclass),
+  "workspace_id" int8 NOT NULL,
+  "name" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
+  "description" text COLLATE "pg_catalog"."default",
+  "is_default" bool DEFAULT false,
+  "created_by_auth_user_id" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
+  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP,
+  "updated_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
+)
+;
+
+-- ----------------------------
+-- Table structure for user_profiles
+-- ----------------------------
+DROP TABLE IF EXISTS "public"."user_profiles";
+CREATE TABLE "public"."user_profiles" (
+  "auth_user_id" varchar(255) COLLATE "pg_catalog"."default" NOT NULL,
+  "secondary_email" varchar(255) COLLATE "pg_catalog"."default",
+  "secondary_email_token" varchar(255) COLLATE "pg_catalog"."default",
+  "secondary_mail_verified" bool DEFAULT false
+)
+;
 
 -- ----------------------------
 -- Table structure for workspace_invitations
 -- ----------------------------
-DROP TABLE IF EXISTS `workspace_invitations`;
-CREATE TABLE `workspace_invitations`  (
-  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
-  `uuid` char(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `workspace_id` bigint UNSIGNED NOT NULL,
-  `email` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `role_id` bigint UNSIGNED NOT NULL,
-  `token` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `status` enum('PENDING','ACCEPTED','REVOKED','EXPIRED') CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT 'PENDING',
-  `expires_at` datetime NOT NULL,
-  `accepted_at` datetime NULL DEFAULT NULL,
-  `accepted_by_auth_user_id` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL,
-  `created_by_auth_user_id` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`) USING BTREE,
-  UNIQUE INDEX `uuid`(`uuid` ASC) USING BTREE,
-  INDEX `fk_invitation_workspace`(`workspace_id` ASC) USING BTREE,
-  INDEX `fk_invitation_role`(`role_id` ASC) USING BTREE,
-  CONSTRAINT `fk_invitation_role` FOREIGN KEY (`role_id`) REFERENCES `roles` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT `fk_invitation_workspace` FOREIGN KEY (`workspace_id`) REFERENCES `workspaces` (`id`) ON DELETE CASCADE ON UPDATE RESTRICT
-) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci ROW_FORMAT = Dynamic;
+DROP TABLE IF EXISTS "public"."workspace_invitations";
+CREATE TABLE "public"."workspace_invitations" (
+  "id" int8 NOT NULL DEFAULT nextval('workspace_invitations_id_seq'::regclass),
+  "uuid" char(36) COLLATE "pg_catalog"."default" NOT NULL,
+  "workspace_id" int8 NOT NULL,
+  "email" varchar(255) COLLATE "pg_catalog"."default" NOT NULL,
+  "role_id" int8 NOT NULL,
+  "token" varchar(255) COLLATE "pg_catalog"."default" NOT NULL,
+  "status" varchar(50) COLLATE "pg_catalog"."default" DEFAULT 'PENDING'::character varying,
+  "expires_at" timestamptz(6) NOT NULL,
+  "accepted_at" timestamptz(6),
+  "accepted_by_auth_user_id" varchar(100) COLLATE "pg_catalog"."default",
+  "created_by_auth_user_id" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
+  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP,
+  "updated_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
+)
+;
 
 -- ----------------------------
 -- Table structure for workspace_members
 -- ----------------------------
-DROP TABLE IF EXISTS `workspace_members`;
-CREATE TABLE `workspace_members`  (
-  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
-  `workspace_id` bigint UNSIGNED NOT NULL,
-  `auth_user_id` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `role_id` bigint UNSIGNED NOT NULL,
-  `joined_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
-  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`) USING BTREE,
-  UNIQUE INDEX `uq_workspace_user`(`workspace_id` ASC, `auth_user_id` ASC) USING BTREE,
-  INDEX `fk_member_role`(`role_id` ASC) USING BTREE,
-  CONSTRAINT `fk_member_role` FOREIGN KEY (`role_id`) REFERENCES `roles` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT `fk_member_workspace` FOREIGN KEY (`workspace_id`) REFERENCES `workspaces` (`id`) ON DELETE CASCADE ON UPDATE RESTRICT
-) ENGINE = InnoDB AUTO_INCREMENT = 4 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci ROW_FORMAT = Dynamic;
+DROP TABLE IF EXISTS "public"."workspace_members";
+CREATE TABLE "public"."workspace_members" (
+  "id" int8 NOT NULL DEFAULT nextval('workspace_members_id_seq'::regclass),
+  "workspace_id" int8 NOT NULL,
+  "auth_user_id" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
+  "role_id" int8 NOT NULL,
+  "joined_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP,
+  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP,
+  "updated_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
+)
+;
 
 -- ----------------------------
 -- Table structure for workspaces
 -- ----------------------------
-DROP TABLE IF EXISTS `workspaces`;
-CREATE TABLE `workspaces`  (
-  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
-  `uuid` char(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `description` text CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL,
-  `owner_auth_user_id` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
-  `status` enum('ACTIVE','SUSPENDED','DELETED') CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT 'ACTIVE',
-  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`) USING BTREE,
-  UNIQUE INDEX `uuid`(`uuid` ASC) USING BTREE,
-  INDEX `idx_owner`(`owner_auth_user_id` ASC) USING BTREE,
-  INDEX `idx_status`(`status` ASC) USING BTREE
-) ENGINE = InnoDB AUTO_INCREMENT = 3 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci ROW_FORMAT = Dynamic;
+DROP TABLE IF EXISTS "public"."workspaces";
+CREATE TABLE "public"."workspaces" (
+  "id" int8 NOT NULL DEFAULT nextval('workspaces_id_seq'::regclass),
+  "uuid" char(36) COLLATE "pg_catalog"."default" NOT NULL,
+  "name" varchar(255) COLLATE "pg_catalog"."default" NOT NULL,
+  "description" text COLLATE "pg_catalog"."default",
+  "owner_auth_user_id" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
+  "status" varchar(50) COLLATE "pg_catalog"."default" DEFAULT 'ACTIVE'::character varying,
+  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP,
+  "updated_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
+)
+;
 
-SET FOREIGN_KEY_CHECKS = 1;
+-- ----------------------------
+-- Alter sequences owned by
+-- ----------------------------
+ALTER SEQUENCE "public"."activity_logs_id_seq"
+OWNED BY "public"."activity_logs"."id";
+SELECT setval('"public"."activity_logs_id_seq"', 1, false);
+
+-- ----------------------------
+-- Alter sequences owned by
+-- ----------------------------
+ALTER SEQUENCE "public"."connector_releases_id_seq"
+OWNED BY "public"."connector_releases"."id";
+SELECT setval('"public"."connector_releases_id_seq"', 1, false);
+
+-- ----------------------------
+-- Alter sequences owned by
+-- ----------------------------
+ALTER SEQUENCE "public"."device_storage_id_seq"
+OWNED BY "public"."device_storage"."id";
+SELECT setval('"public"."device_storage_id_seq"', 1, false);
+
+-- ----------------------------
+-- Alter sequences owned by
+-- ----------------------------
+ALTER SEQUENCE "public"."device_tasks_id_seq"
+OWNED BY "public"."device_tasks"."id";
+SELECT setval('"public"."device_tasks_id_seq"', 1, false);
+
+-- ----------------------------
+-- Alter sequences owned by
+-- ----------------------------
+ALTER SEQUENCE "public"."devices_id_seq"
+OWNED BY "public"."devices"."id";
+SELECT setval('"public"."devices_id_seq"', 1, false);
+
+-- ----------------------------
+-- Alter sequences owned by
+-- ----------------------------
+ALTER SEQUENCE "public"."feedback_ticket_messages_id_seq"
+OWNED BY "public"."feedback_ticket_messages"."id";
+SELECT setval('"public"."feedback_ticket_messages_id_seq"', 1, false);
+
+-- ----------------------------
+-- Alter sequences owned by
+-- ----------------------------
+ALTER SEQUENCE "public"."feedback_tickets_id_seq"
+OWNED BY "public"."feedback_tickets"."id";
+SELECT setval('"public"."feedback_tickets_id_seq"', 3, true);
+
+-- ----------------------------
+-- Alter sequences owned by
+-- ----------------------------
+ALTER SEQUENCE "public"."file_acl_id_seq"
+OWNED BY "public"."file_acl"."id";
+SELECT setval('"public"."file_acl_id_seq"', 1, false);
+
+-- ----------------------------
+-- Alter sequences owned by
+-- ----------------------------
+ALTER SEQUENCE "public"."files_id_seq"
+OWNED BY "public"."files"."id";
+SELECT setval('"public"."files_id_seq"', 1, false);
+
+-- ----------------------------
+-- Alter sequences owned by
+-- ----------------------------
+ALTER SEQUENCE "public"."folder_acl_id_seq"
+OWNED BY "public"."folder_acl"."id";
+SELECT setval('"public"."folder_acl_id_seq"', 1, false);
+
+-- ----------------------------
+-- Alter sequences owned by
+-- ----------------------------
+ALTER SEQUENCE "public"."folders_id_seq"
+OWNED BY "public"."folders"."id";
+SELECT setval('"public"."folders_id_seq"', 1, false);
+
+-- ----------------------------
+-- Alter sequences owned by
+-- ----------------------------
+ALTER SEQUENCE "public"."permissions_id_seq"
+OWNED BY "public"."permissions"."id";
+SELECT setval('"public"."permissions_id_seq"', 11, true);
+
+-- ----------------------------
+-- Alter sequences owned by
+-- ----------------------------
+ALTER SEQUENCE "public"."role_permissions_id_seq"
+OWNED BY "public"."role_permissions"."id";
+SELECT setval('"public"."role_permissions_id_seq"', 1, false);
+
+-- ----------------------------
+-- Alter sequences owned by
+-- ----------------------------
+ALTER SEQUENCE "public"."roles_id_seq"
+OWNED BY "public"."roles"."id";
+SELECT setval('"public"."roles_id_seq"', 1, false);
+
+-- ----------------------------
+-- Alter sequences owned by
+-- ----------------------------
+ALTER SEQUENCE "public"."workspace_invitations_id_seq"
+OWNED BY "public"."workspace_invitations"."id";
+SELECT setval('"public"."workspace_invitations_id_seq"', 1, false);
+
+-- ----------------------------
+-- Alter sequences owned by
+-- ----------------------------
+ALTER SEQUENCE "public"."workspace_members_id_seq"
+OWNED BY "public"."workspace_members"."id";
+SELECT setval('"public"."workspace_members_id_seq"', 1, false);
+
+-- ----------------------------
+-- Alter sequences owned by
+-- ----------------------------
+ALTER SEQUENCE "public"."workspaces_id_seq"
+OWNED BY "public"."workspaces"."id";
+SELECT setval('"public"."workspaces_id_seq"', 1, false);
+
+-- ----------------------------
+-- Primary Key structure for table activity_logs
+-- ----------------------------
+ALTER TABLE "public"."activity_logs" ADD CONSTRAINT "activity_logs_pkey" PRIMARY KEY ("id");
+
+-- ----------------------------
+-- Uniques structure for table connector_releases
+-- ----------------------------
+ALTER TABLE "public"."connector_releases" ADD CONSTRAINT "connector_releases_version_key" UNIQUE ("version");
+
+-- ----------------------------
+-- Primary Key structure for table connector_releases
+-- ----------------------------
+ALTER TABLE "public"."connector_releases" ADD CONSTRAINT "connector_releases_pkey" PRIMARY KEY ("id");
+
+-- ----------------------------
+-- Primary Key structure for table device_storage
+-- ----------------------------
+ALTER TABLE "public"."device_storage" ADD CONSTRAINT "device_storage_pkey" PRIMARY KEY ("id");
+
+-- ----------------------------
+-- Indexes structure for table device_tasks
+-- ----------------------------
+CREATE INDEX "idx_task_device_status" ON "public"."device_tasks" USING btree (
+  "device_id" "pg_catalog"."int8_ops" ASC NULLS LAST,
+  "status" COLLATE "pg_catalog"."default" "pg_catalog"."text_ops" ASC NULLS LAST
+);
+
+-- ----------------------------
+-- Primary Key structure for table device_tasks
+-- ----------------------------
+ALTER TABLE "public"."device_tasks" ADD CONSTRAINT "device_tasks_pkey" PRIMARY KEY ("id");
+
+-- ----------------------------
+-- Indexes structure for table devices
+-- ----------------------------
+CREATE INDEX "idx_device_status" ON "public"."devices" USING btree (
+  "status" COLLATE "pg_catalog"."default" "pg_catalog"."text_ops" ASC NULLS LAST
+);
+CREATE INDEX "idx_device_token" ON "public"."devices" USING btree (
+  "device_token" COLLATE "pg_catalog"."default" "pg_catalog"."text_ops" ASC NULLS LAST
+);
+CREATE INDEX "idx_device_user" ON "public"."devices" USING btree (
+  "auth_user_id" COLLATE "pg_catalog"."default" "pg_catalog"."text_ops" ASC NULLS LAST
+);
+
+-- ----------------------------
+-- Uniques structure for table devices
+-- ----------------------------
+ALTER TABLE "public"."devices" ADD CONSTRAINT "devices_uuid_key" UNIQUE ("uuid");
+ALTER TABLE "public"."devices" ADD CONSTRAINT "devices_device_token_key" UNIQUE ("device_token");
+
+-- ----------------------------
+-- Primary Key structure for table devices
+-- ----------------------------
+ALTER TABLE "public"."devices" ADD CONSTRAINT "devices_pkey" PRIMARY KEY ("id");
+
+-- ----------------------------
+-- Indexes structure for table feedback_ticket_messages
+-- ----------------------------
+CREATE INDEX "idx_feedback_ticket_messages_ticket_id" ON "public"."feedback_ticket_messages" USING btree (
+  "ticket_id" "pg_catalog"."int4_ops" ASC NULLS LAST
+);
+
+-- ----------------------------
+-- Primary Key structure for table feedback_ticket_messages
+-- ----------------------------
+ALTER TABLE "public"."feedback_ticket_messages" ADD CONSTRAINT "feedback_ticket_messages_pkey" PRIMARY KEY ("id");
+
+-- ----------------------------
+-- Indexes structure for table feedback_tickets
+-- ----------------------------
+CREATE INDEX "idx_feedback_tickets_auth_user" ON "public"."feedback_tickets" USING btree (
+  "auth_user_id" COLLATE "pg_catalog"."default" "pg_catalog"."text_ops" ASC NULLS LAST
+);
+CREATE INDEX "idx_feedback_tickets_status" ON "public"."feedback_tickets" USING btree (
+  "status" COLLATE "pg_catalog"."default" "pg_catalog"."text_ops" ASC NULLS LAST
+);
+
+-- ----------------------------
+-- Primary Key structure for table feedback_tickets
+-- ----------------------------
+ALTER TABLE "public"."feedback_tickets" ADD CONSTRAINT "feedback_tickets_pkey" PRIMARY KEY ("id");
+
+-- ----------------------------
+-- Uniques structure for table file_acl
+-- ----------------------------
+ALTER TABLE "public"."file_acl" ADD CONSTRAINT "file_acl_file_id_auth_user_id_key" UNIQUE ("file_id", "auth_user_id");
+
+-- ----------------------------
+-- Primary Key structure for table file_acl
+-- ----------------------------
+ALTER TABLE "public"."file_acl" ADD CONSTRAINT "file_acl_pkey" PRIMARY KEY ("id");
+
+-- ----------------------------
+-- Indexes structure for table files
+-- ----------------------------
+CREATE INDEX "idx_file_folder" ON "public"."files" USING btree (
+  "folder_id" "pg_catalog"."int8_ops" ASC NULLS LAST
+);
+CREATE INDEX "idx_file_status" ON "public"."files" USING btree (
+  "status" COLLATE "pg_catalog"."default" "pg_catalog"."text_ops" ASC NULLS LAST
+);
+CREATE INDEX "idx_file_workspace" ON "public"."files" USING btree (
+  "workspace_id" "pg_catalog"."int8_ops" ASC NULLS LAST
+);
+
+-- ----------------------------
+-- Primary Key structure for table files
+-- ----------------------------
+ALTER TABLE "public"."files" ADD CONSTRAINT "files_pkey" PRIMARY KEY ("id");
+
+-- ----------------------------
+-- Uniques structure for table folder_acl
+-- ----------------------------
+ALTER TABLE "public"."folder_acl" ADD CONSTRAINT "folder_acl_folder_id_auth_user_id_key" UNIQUE ("folder_id", "auth_user_id");
+
+-- ----------------------------
+-- Primary Key structure for table folder_acl
+-- ----------------------------
+ALTER TABLE "public"."folder_acl" ADD CONSTRAINT "folder_acl_pkey" PRIMARY KEY ("id");
+
+-- ----------------------------
+-- Primary Key structure for table folders
+-- ----------------------------
+ALTER TABLE "public"."folders" ADD CONSTRAINT "folders_pkey" PRIMARY KEY ("id");
+
+-- ----------------------------
+-- Uniques structure for table permissions
+-- ----------------------------
+ALTER TABLE "public"."permissions" ADD CONSTRAINT "permissions_code_key" UNIQUE ("code");
+
+-- ----------------------------
+-- Primary Key structure for table permissions
+-- ----------------------------
+ALTER TABLE "public"."permissions" ADD CONSTRAINT "permissions_pkey" PRIMARY KEY ("id");
+
+-- ----------------------------
+-- Uniques structure for table role_permissions
+-- ----------------------------
+ALTER TABLE "public"."role_permissions" ADD CONSTRAINT "role_permissions_role_id_permission_id_key" UNIQUE ("role_id", "permission_id");
+
+-- ----------------------------
+-- Primary Key structure for table role_permissions
+-- ----------------------------
+ALTER TABLE "public"."role_permissions" ADD CONSTRAINT "role_permissions_pkey" PRIMARY KEY ("id");
+
+-- ----------------------------
+-- Uniques structure for table roles
+-- ----------------------------
+ALTER TABLE "public"."roles" ADD CONSTRAINT "roles_workspace_id_name_key" UNIQUE ("workspace_id", "name");
+
+-- ----------------------------
+-- Primary Key structure for table roles
+-- ----------------------------
+ALTER TABLE "public"."roles" ADD CONSTRAINT "roles_pkey" PRIMARY KEY ("id");
+
+-- ----------------------------
+-- Primary Key structure for table user_profiles
+-- ----------------------------
+ALTER TABLE "public"."user_profiles" ADD CONSTRAINT "user_profiles_pkey" PRIMARY KEY ("auth_user_id");
+
+-- ----------------------------
+-- Uniques structure for table workspace_invitations
+-- ----------------------------
+ALTER TABLE "public"."workspace_invitations" ADD CONSTRAINT "workspace_invitations_uuid_key" UNIQUE ("uuid");
+
+-- ----------------------------
+-- Primary Key structure for table workspace_invitations
+-- ----------------------------
+ALTER TABLE "public"."workspace_invitations" ADD CONSTRAINT "workspace_invitations_pkey" PRIMARY KEY ("id");
+
+-- ----------------------------
+-- Uniques structure for table workspace_members
+-- ----------------------------
+ALTER TABLE "public"."workspace_members" ADD CONSTRAINT "workspace_members_workspace_id_auth_user_id_key" UNIQUE ("workspace_id", "auth_user_id");
+
+-- ----------------------------
+-- Primary Key structure for table workspace_members
+-- ----------------------------
+ALTER TABLE "public"."workspace_members" ADD CONSTRAINT "workspace_members_pkey" PRIMARY KEY ("id");
+
+-- ----------------------------
+-- Indexes structure for table workspaces
+-- ----------------------------
+CREATE INDEX "idx_workspace_owner" ON "public"."workspaces" USING btree (
+  "owner_auth_user_id" COLLATE "pg_catalog"."default" "pg_catalog"."text_ops" ASC NULLS LAST
+);
+CREATE INDEX "idx_workspace_status" ON "public"."workspaces" USING btree (
+  "status" COLLATE "pg_catalog"."default" "pg_catalog"."text_ops" ASC NULLS LAST
+);
+
+-- ----------------------------
+-- Uniques structure for table workspaces
+-- ----------------------------
+ALTER TABLE "public"."workspaces" ADD CONSTRAINT "workspaces_uuid_key" UNIQUE ("uuid");
+
+-- ----------------------------
+-- Primary Key structure for table workspaces
+-- ----------------------------
+ALTER TABLE "public"."workspaces" ADD CONSTRAINT "workspaces_pkey" PRIMARY KEY ("id");
+
+-- ----------------------------
+-- Foreign Keys structure for table activity_logs
+-- ----------------------------
+ALTER TABLE "public"."activity_logs" ADD CONSTRAINT "activity_logs_workspace_id_fkey" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces" ("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+
+-- ----------------------------
+-- Foreign Keys structure for table device_storage
+-- ----------------------------
+ALTER TABLE "public"."device_storage" ADD CONSTRAINT "device_storage_device_id_fkey" FOREIGN KEY ("device_id") REFERENCES "public"."devices" ("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+
+-- ----------------------------
+-- Foreign Keys structure for table device_tasks
+-- ----------------------------
+ALTER TABLE "public"."device_tasks" ADD CONSTRAINT "device_tasks_device_id_fkey" FOREIGN KEY ("device_id") REFERENCES "public"."devices" ("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+
+-- ----------------------------
+-- Foreign Keys structure for table devices
+-- ----------------------------
+ALTER TABLE "public"."devices" ADD CONSTRAINT "devices_workspace_id_fkey" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces" ("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+
+-- ----------------------------
+-- Foreign Keys structure for table feedback_ticket_messages
+-- ----------------------------
+ALTER TABLE "public"."feedback_ticket_messages" ADD CONSTRAINT "feedback_ticket_messages_ticket_id_fkey" FOREIGN KEY ("ticket_id") REFERENCES "public"."feedback_tickets" ("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+
+-- ----------------------------
+-- Foreign Keys structure for table feedback_tickets
+-- ----------------------------
+ALTER TABLE "public"."feedback_tickets" ADD CONSTRAINT "feedback_tickets_workspace_id_fkey" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces" ("id") ON DELETE SET NULL ON UPDATE NO ACTION;
+
+-- ----------------------------
+-- Foreign Keys structure for table file_acl
+-- ----------------------------
+ALTER TABLE "public"."file_acl" ADD CONSTRAINT "file_acl_file_id_fkey" FOREIGN KEY ("file_id") REFERENCES "public"."files" ("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+ALTER TABLE "public"."file_acl" ADD CONSTRAINT "file_acl_workspace_id_fkey" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces" ("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+
+-- ----------------------------
+-- Foreign Keys structure for table files
+-- ----------------------------
+ALTER TABLE "public"."files" ADD CONSTRAINT "files_device_id_fkey" FOREIGN KEY ("device_id") REFERENCES "public"."devices" ("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+ALTER TABLE "public"."files" ADD CONSTRAINT "files_folder_id_fkey" FOREIGN KEY ("folder_id") REFERENCES "public"."folders" ("id") ON DELETE SET NULL ON UPDATE NO ACTION;
+ALTER TABLE "public"."files" ADD CONSTRAINT "files_workspace_id_fkey" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces" ("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+
+-- ----------------------------
+-- Foreign Keys structure for table folder_acl
+-- ----------------------------
+ALTER TABLE "public"."folder_acl" ADD CONSTRAINT "folder_acl_folder_id_fkey" FOREIGN KEY ("folder_id") REFERENCES "public"."folders" ("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+ALTER TABLE "public"."folder_acl" ADD CONSTRAINT "folder_acl_workspace_id_fkey" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces" ("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+
+-- ----------------------------
+-- Foreign Keys structure for table folders
+-- ----------------------------
+ALTER TABLE "public"."folders" ADD CONSTRAINT "folders_device_id_fkey" FOREIGN KEY ("device_id") REFERENCES "public"."devices" ("id") ON DELETE SET NULL ON UPDATE NO ACTION;
+ALTER TABLE "public"."folders" ADD CONSTRAINT "folders_parent_folder_id_fkey" FOREIGN KEY ("parent_folder_id") REFERENCES "public"."folders" ("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+ALTER TABLE "public"."folders" ADD CONSTRAINT "folders_workspace_id_fkey" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces" ("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+
+-- ----------------------------
+-- Foreign Keys structure for table role_permissions
+-- ----------------------------
+ALTER TABLE "public"."role_permissions" ADD CONSTRAINT "role_permissions_permission_id_fkey" FOREIGN KEY ("permission_id") REFERENCES "public"."permissions" ("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+ALTER TABLE "public"."role_permissions" ADD CONSTRAINT "role_permissions_role_id_fkey" FOREIGN KEY ("role_id") REFERENCES "public"."roles" ("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+
+-- ----------------------------
+-- Foreign Keys structure for table roles
+-- ----------------------------
+ALTER TABLE "public"."roles" ADD CONSTRAINT "roles_workspace_id_fkey" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces" ("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+
+-- ----------------------------
+-- Foreign Keys structure for table workspace_invitations
+-- ----------------------------
+ALTER TABLE "public"."workspace_invitations" ADD CONSTRAINT "workspace_invitations_role_id_fkey" FOREIGN KEY ("role_id") REFERENCES "public"."roles" ("id") ON DELETE RESTRICT ON UPDATE NO ACTION;
+ALTER TABLE "public"."workspace_invitations" ADD CONSTRAINT "workspace_invitations_workspace_id_fkey" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces" ("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+
+-- ----------------------------
+-- Foreign Keys structure for table workspace_members
+-- ----------------------------
+ALTER TABLE "public"."workspace_members" ADD CONSTRAINT "workspace_members_role_id_fkey" FOREIGN KEY ("role_id") REFERENCES "public"."roles" ("id") ON DELETE RESTRICT ON UPDATE NO ACTION;
+ALTER TABLE "public"."workspace_members" ADD CONSTRAINT "workspace_members_workspace_id_fkey" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces" ("id") ON DELETE CASCADE ON UPDATE NO ACTION;

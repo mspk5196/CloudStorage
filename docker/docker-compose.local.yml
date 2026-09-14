@@ -1,0 +1,83 @@
+version: "3.8"
+
+services:
+  # ── Isolated Local PostgreSQL Database for CloudStorage ──────────────────
+  cloudstorage-postgres:
+    container_name: cloudstorage-local-postgres
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: Pranesh82
+      POSTGRES_DB: cloudstorage
+    ports:
+      # Port 5435 avoids conflict with Host PG (5432), Auth Server (5433), Admin Panel (5434)
+      - "5435:5432"
+    volumes:
+      - ../SQL/main/cloudstorage_complete.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ../SQL/main/20260914_support_threads.sql:/docker-entrypoint-initdb.d/02-support-threads.sql:ro
+      - cloudstorage_local_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d cloudstorage"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - cloudstorage-local-net
+
+  # ── CloudStorage WebBackend API ──────────────────────────────────────────
+  cloudstorage-backend:
+    container_name: cloudstorage-backend
+    build:
+      context: ../WebBackend
+    restart: unless-stopped
+    env_file:
+      - ../envs/local/cloudstorage-backend.env.local
+    environment:
+      PORT: 3001
+      NODE_ENV: development
+      DB_HOST: cloudstorage-postgres
+      DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASS: Pranesh82
+      DB_NAME: cloudstorage
+      WEB_ORIGIN: http://localhost:4004
+      MSPK_EMAIL_SERVICE_URL: http://host.docker.internal:8000/api/email-service
+    ports:
+      - "3001:3001"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - cloudstorage_uploads:/usr/src/app/uploads
+    depends_on:
+      cloudstorage-postgres:
+        condition: service_healthy
+    networks:
+      - cloudstorage-local-net
+
+  # ── CloudStorage Web Frontend ────────────────────────────────────────────
+  cloudstorage-frontend:
+    container_name: cloudstorage-frontend
+    build:
+      context: ../CloudStorageWeb
+      dockerfile: Dockerfile
+      args:
+        VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-988458222119-2hoh20jdck2jqaos0s5o4kjvccqfqqnf.apps.googleusercontent.com}
+    restart: unless-stopped
+    ports:
+      # Port 4004 avoids conflict with Auth Server (4001, 4002) and Admin Panel (4003)
+      - "4004:4000"
+    depends_on:
+      - cloudstorage-backend
+    networks:
+      - cloudstorage-local-net
+
+networks:
+  cloudstorage-local-net:
+    driver: bridge
+
+volumes:
+  cloudstorage_local_pgdata:
+  cloudstorage_uploads:
+

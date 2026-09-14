@@ -32,6 +32,9 @@ const upload = multer({
 // All support/feedback routes require authentication
 router.post('/feedback', requireAuth, upload.single('attachment'), supportController.submitFeedback);
 router.get('/feedback', requireAuth, supportController.getUserTickets);
+router.get('/feedback/:ticketId/thread', requireAuth, supportController.getTicketThread);
+router.post('/feedback/:ticketId/reply', requireAuth, upload.single('attachment'), supportController.replyToTicket);
 router.get('/feedback/:ticketId/attachment', requireAuth, supportController.downloadAttachment);
+router.get('/feedback/message/:messageId/attachment', requireAuth, supportController.downloadMessageAttachment);
 
 export default router;
