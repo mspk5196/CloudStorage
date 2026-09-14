@@ -403,6 +403,7 @@ func (a *App) RegisterDevice(workspaceId string, workspaceName string, deviceNam
 		OSType:            "WINDOWS",
 		TotalStorageBytes: info.Total,
 		UsedSpace:         info.Used,
+		FreeSpace:         info.Free,
 	})
 	if err != nil {
 		return map[string]interface{}{"success": false, "error": err.Error()}

@@ -29,10 +29,7 @@ export default function DevicesPage() {
             setDevices(Array.isArray(data) ? data : data.devices || []);
         } catch (error) {
             console.log('Error loading devices:', error.message);
-            setDevices([
-                { id: 'dev-1', deviceName: 'WORKSTATION-PC', osType: 'WINDOWS', status: 'ONLINE', storagePath: 'D:\\MSPK Cloud', usedSpace: '128 GB', totalStorageBytes: '1000 GB', lastSeen: 'Just now' },
-                { id: 'dev-2', deviceName: 'LAPTOP-OFFICE', osType: 'WINDOWS', status: 'OFFLINE', storagePath: 'C:\\MSPK Cloud', usedSpace: '45 GB', totalStorageBytes: '512 GB', lastSeen: '2 hours ago' },
-            ]);
+            setDevices([]);
         } finally {
             setLoading(false);
             setRefreshing(false);
@@ -49,7 +46,7 @@ export default function DevicesPage() {
                     </View>
                     <View style={styles.headerInfo}>
                         <Text style={styles.deviceName}>{item.deviceName}</Text>
-                        <Text style={styles.pathText}>{item.storagePath}</Text>
+                        <Text style={styles.pathText}>{item.storagePath || '—'}</Text>
                     </View>
                     <View style={[styles.statusBadge, isOnline ? styles.onlineBadge : styles.offlineBadge]}>
                         <Text style={[styles.statusText, isOnline ? styles.onlineText : styles.offlineText]}>
@@ -65,23 +62,17 @@ export default function DevicesPage() {
                             {item.uuid || item.id}
                         </Text>
                     </View>
-                    {item.workspaceName ? (
-                        <View style={styles.metaRow}>
-                            <Text style={styles.metaLabel}>Workspace:</Text>
-                            <Text style={styles.metaValue}>{item.workspaceName}</Text>
-                        </View>
-                    ) : null}
+
                     <View style={styles.metaRow}>
-                        <Text style={styles.metaLabel}>OS:</Text>
-                        <Text style={styles.metaValue}>{item.osType}</Text>
+                        <Text style={styles.metaLabel}>Platform:</Text>
+                        <Text style={styles.metaValue}>{item.osType || 'WINDOWS'}</Text>
                     </View>
+
                     <View style={styles.metaRow}>
-                        <Text style={styles.metaLabel}>Storage Used:</Text>
-                        <Text style={styles.metaValue}>{item.usedSpace} / {item.totalStorageBytes}</Text>
-                    </View>
-                    <View style={styles.metaRow}>
-                        <Text style={styles.metaLabel}>Last Heartbeat:</Text>
-                        <Text style={styles.metaValue}>{item.lastSeen}</Text>
+                        <Text style={styles.metaLabel}>Storage:</Text>
+                        <Text style={styles.metaValue}>
+                            {item.usedSpace ? `${item.usedSpace} / ${item.totalStorageBytes || '—'}` : item.totalStorageBytes || '—'}
+                        </Text>
                     </View>
                 </View>
             </View>
@@ -91,7 +82,7 @@ export default function DevicesPage() {
     return (
         <View style={styles.container}>
             <View style={styles.header}>
-                <Text style={styles.headerTitle}>Storage Connector Devices</Text>
+                <Text style={styles.headerTitle}>Storage Devices</Text>
             </View>
 
             {loading && !refreshing ? (
@@ -103,7 +94,16 @@ export default function DevicesPage() {
                     data={devices}
                     keyExtractor={(item) => item.id}
                     renderItem={renderItem}
-                    contentContainerStyle={styles.listContent}
+                    contentContainerStyle={[styles.listContent, devices.length === 0 && { flex: 1, justifyContent: 'center' }]}
+                    ListEmptyComponent={
+                        <View style={styles.emptyContainer}>
+                            <Text style={styles.emptyIcon}>💻</Text>
+                            <Text style={styles.emptyTitle}>No Devices Connected</Text>
+                            <Text style={styles.emptySubtitle}>
+                                Install the MyStor Desktop Connector on your machine to link it as a storage node.
+                            </Text>
+                        </View>
+                    }
                     refreshControl={
                         <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); loadDevices(); }} tintColor={themeColors.primary} />
                     }

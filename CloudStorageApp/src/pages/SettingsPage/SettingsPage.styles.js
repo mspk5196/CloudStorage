@@ -112,63 +112,63 @@ export const getStyles = (colors) => StyleSheet.create({
         color: '#ffffff',
         fontWeight: 'bold',
     },
-    quotaRow: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        marginBottom: 10,
-    },
-    quotaText: {
-        color: colors.textSecondary,
-        fontSize: 13,
-        fontWeight: '600',
-    },
-    quotaPercent: {
-        color: colors.primaryLight,
-        fontSize: 13,
-        fontWeight: 'bold',
-    },
-    progressBg: {
-        height: 8,
-        backgroundColor: colors.accent,
-        borderRadius: 4,
-        overflow: 'hidden',
-    },
-    progressFill: {
-        height: '100%',
-        backgroundColor: colors.primary,
-        borderRadius: 4,
-    },
-    menuItem: {
+    infoRow: {
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
         paddingVertical: 12,
     },
-    menuText: {
-        fontSize: 15,
+    infoLabel: {
+        fontSize: 14,
+        color: colors.textSecondary,
+        fontWeight: '500',
+    },
+    infoValue: {
+        fontSize: 14,
         color: colors.text,
+        fontWeight: '600',
+        maxWidth: '65%',
+        textAlign: 'right',
     },
-    menuValue: {
-        fontSize: 13,
-        color: colors.textMuted,
+    badgeSuccess: {
+        backgroundColor: 'rgba(16, 185, 129, 0.15)',
+        paddingHorizontal: 8,
+        paddingVertical: 2,
+        borderRadius: 6,
+        borderWidth: 1,
+        borderColor: 'rgba(16, 185, 129, 0.3)',
     },
-    menuArrow: {
-        fontSize: 18,
-        color: colors.textMuted,
+    badgeSuccessText: {
+        color: '#10b981',
+        fontSize: 11,
+        fontWeight: '700',
+    },
+    badgeWarning: {
+        backgroundColor: 'rgba(245, 158, 11, 0.15)',
+        paddingHorizontal: 8,
+        paddingVertical: 2,
+        borderRadius: 6,
+        borderWidth: 1,
+        borderColor: 'rgba(245, 158, 11, 0.3)',
+    },
+    badgeWarningText: {
+        color: '#f59e0b',
+        fontSize: 11,
+        fontWeight: '700',
     },
     divider: {
         height: 1,
         backgroundColor: colors.border,
     },
     logoutBtn: {
-        backgroundColor: 'rgba(239, 68, 68, 0.15)',
+        backgroundColor: 'rgba(239, 68, 68, 0.12)',
         marginHorizontal: 16,
         marginTop: 8,
         paddingVertical: 14,
-        borderRadius: 12,
+        borderRadius: 14,
         alignItems: 'center',
         borderWidth: 1,
-        borderColor: 'rgba(239, 68, 68, 0.3)',
+        borderColor: 'rgba(239, 68, 68, 0.25)',
     },
     logoutBtnText: {
         color: '#ef4444',

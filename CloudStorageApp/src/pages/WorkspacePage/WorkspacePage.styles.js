@@ -105,4 +105,26 @@ export const getStyles = (colors) => StyleSheet.create({
         padding: 40,
         alignItems: 'center',
     },
+    emptyContainer: {
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 32,
+    },
+    emptyIcon: {
+        fontSize: 48,
+        marginBottom: 12,
+    },
+    emptyTitle: {
+        fontSize: 16,
+        fontWeight: 'bold',
+        color: colors.text,
+        marginBottom: 6,
+    },
+    emptySubtitle: {
+        fontSize: 13,
+        color: colors.textMuted,
+        textAlign: 'center',
+        maxWidth: 240,
+        lineHeight: 18,
+    },
 });

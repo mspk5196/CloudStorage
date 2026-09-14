@@ -31,10 +31,7 @@ export default function WorkspacePage({ navigation }) {
             setWorkspaces(Array.isArray(data) ? data : data.workspaces || []);
         } catch (error) {
             console.log('Error loading workspaces:', error.message);
-            setWorkspaces([
-                { id: 'ws-1', name: 'Personal Vault', description: 'Private encrypted cloud storage', role: 'OWNER', membersCount: 1 },
-                { id: 'ws-2', name: 'MSPK Team Workspace', description: 'Shared team assets & releases', role: 'ADMIN', membersCount: 8 },
-            ]);
+            setWorkspaces([]);
         } finally {
             setLoading(false);
             setRefreshing(false);
@@ -99,7 +96,14 @@ export default function WorkspacePage({ navigation }) {
                     data={workspaces}
                     keyExtractor={(item) => item.id}
                     renderItem={renderItem}
-                    contentContainerStyle={styles.listContent}
+                    contentContainerStyle={[styles.listContent, workspaces.length === 0 && { flex: 1, justifyContent: 'center' }]}
+                    ListEmptyComponent={
+                        <View style={styles.emptyContainer}>
+                            <Text style={styles.emptyIcon}>🏢</Text>
+                            <Text style={styles.emptyTitle}>No Workspaces Found</Text>
+                            <Text style={styles.emptySubtitle}>Pull down to refresh or create your first workspace.</Text>
+                        </View>
+                    }
                     refreshControl={
                         <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); loadWorkspaces(); }} tintColor={themeColors.primary} />
                     }

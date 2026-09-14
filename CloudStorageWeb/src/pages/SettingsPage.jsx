@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { userApi } from '../api/auth.js';
-import { Sidebar } from './DashboardPage.jsx';
+import AppLayout from '../components/layout/AppLayout.jsx';
 
 // ── Icons ──────────────────────────────────────────────────────────────────
 const UserIcon = () => (
@@ -228,18 +228,12 @@ export default function SettingsPage() {
   };
 
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', background: 'var(--bg-primary)' }}>
-      <Sidebar active="/settings" />
-
-      <main style={{ flex: 1, padding: '40px 48px', overflowY: 'auto', maxWidth: 900, animation: 'fadeInUp 0.4s ease both' }}>
-        <div style={{ marginBottom: 36 }}>
-          <h1 style={{ fontSize: '1.75rem', fontWeight: 800, letterSpacing: '-0.03em', marginBottom: 4 }}>
-            Account Settings
-          </h1>
-          <p style={{ color: 'var(--text-secondary)' }}>
-            Manage your MyStor account profile and security.
-          </p>
-        </div>
+    <AppLayout
+      active="/settings"
+      title="Account Settings"
+      subtitle="Manage your MyStor profile, recovery email, and security credentials"
+      maxWidth={1000}
+    >
 
         {/* ── Profile Picture placeholder ─────────────────────────────── */}
         <SettingsSection title="Profile" description="Your public identity on MyStor" icon={<UserIcon />}>
@@ -411,7 +405,6 @@ export default function SettingsPage() {
             </div>
           ))}
         </SettingsSection>
-      </main>
-    </div>
+    </AppLayout>
   );
 }

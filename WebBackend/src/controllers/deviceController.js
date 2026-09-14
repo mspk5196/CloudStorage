@@ -157,11 +157,15 @@ export const updateStorageStats = async (req, res) => {
       totalStorageBytes, storagePath,
     } = req.body;
 
+    const total = Number(totalStorageBytes || totalSpace || 0);
+    const used  = Number(usedSpace || 0);
+    const free  = (freeSpace !== undefined && freeSpace !== null) ? Number(freeSpace) : Math.max(0, total - used);
+
     await DeviceModel.updateStorageStats(req.device.id, {
       storagePath: storagePath || null,
-      totalSpace:  totalStorageBytes || totalSpace || 0,
-      usedSpace:   usedSpace  || 0,
-      freeSpace:   freeSpace  || 0,
+      totalSpace:  total,
+      usedSpace:   used,
+      freeSpace:   free,
     });
     return res.json({ success: true, message: 'Storage stats updated' });
   } catch (err) {

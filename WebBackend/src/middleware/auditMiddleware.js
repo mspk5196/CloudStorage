@@ -17,20 +17,55 @@ export function auditMiddleware(req, res, next) {
       const authUserId = u.userId || u.auth_user_id || u.id || u.user_id || u.sub
           || u.user?.id || u.user?.userId || u.user?.sub;
 
-      const action = `${req.method} ${req.baseUrl}${req.path}`.substring(0, 255);
-      
+      // Determine clean, human-readable action for end users
+      const pathLower = (req.baseUrl + req.path).toLowerCase();
+      const method = req.method;
+
       let itemType = null;
       let itemId = null;
       let itemName = null;
 
-      if (req.baseUrl.includes('/files')) itemType = 'FILE';
-      else if (req.baseUrl.includes('/folders')) itemType = 'FOLDER';
-      else if (req.baseUrl.includes('/acl')) itemType = 'ACL';
+      if (req.baseUrl.includes('/files') || pathLower.includes('/files')) itemType = 'FILE';
+      else if (req.baseUrl.includes('/folders') || pathLower.includes('/folders')) itemType = 'FOLDER';
+      else if (req.baseUrl.includes('/acl') || pathLower.includes('/acl')) itemType = 'ACCESS_CONTROL';
+      else if (req.baseUrl.includes('/members') || pathLower.includes('/members')) itemType = 'MEMBER';
       else itemType = 'WORKSPACE';
 
       if (req.params.fileId) itemId = req.params.fileId;
       else if (req.params.folderId) itemId = req.params.folderId;
+      else if (req.params.memberId) itemId = req.params.memberId;
       else if (itemType === 'WORKSPACE' && req.params.workspaceId) itemId = req.params.workspaceId;
+
+      let action = 'Workspace Activity';
+      if (pathLower.includes('/upload')) {
+        action = 'Uploaded File';
+      } else if (pathLower.includes('/share')) {
+        action = 'Created Share Link';
+      } else if (pathLower.includes('/copy')) {
+        action = 'Copied File';
+      } else if (pathLower.includes('/move')) {
+        action = itemType === 'FOLDER' ? 'Moved Folder' : 'Moved File';
+      } else if (pathLower.includes('/rename')) {
+        action = itemType === 'FOLDER' ? 'Renamed Folder' : 'Renamed File';
+      } else if (pathLower.includes('/star')) {
+        action = pathLower.includes('/unstar') ? 'Unstarred File' : 'Starred File';
+      } else if (method === 'DELETE') {
+        if (itemType === 'FOLDER') action = 'Deleted Folder';
+        else if (itemType === 'FILE') action = 'Deleted File';
+        else if (itemType === 'MEMBER' || pathLower.includes('/members')) action = 'Removed Workspace Member';
+        else if (itemType === 'WORKSPACE') action = 'Deleted Workspace';
+        else action = 'Deleted Item';
+      } else if (method === 'POST') {
+        if (itemType === 'FOLDER') action = 'Created Folder';
+        else if (itemType === 'FILE') action = 'Uploaded File';
+        else if (itemType === 'MEMBER' || pathLower.includes('/members')) action = 'Added Workspace Member';
+        else action = 'Created Item';
+      } else if (method === 'PATCH' || method === 'PUT') {
+        if (itemType === 'MEMBER' || pathLower.includes('/members')) action = 'Updated Member Role';
+        else if (itemType === 'ACCESS_CONTROL' || pathLower.includes('/acl')) action = 'Updated Permissions';
+        else if (itemType === 'WORKSPACE') action = 'Updated Workspace Settings';
+        else action = 'Updated Item';
+      }
 
       if (itemType === 'FILE' && itemId) {
         try {
@@ -52,7 +87,7 @@ export function auditMiddleware(req, res, next) {
         } catch(e) {}
       }
 
-      if (!itemName && action.includes('/upload')) {
+      if (!itemName && (action.includes('Upload') || pathLower.includes('/upload'))) {
         itemName = 'Uploaded File(s)';
       }
 

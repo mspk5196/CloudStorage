@@ -1,204 +1,61 @@
 import { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { workspacesApi } from '../api/workspaces.js';
 import { devicesApi } from '../api/devices.js';
+import AppLayout, { Sidebar } from '../components/layout/AppLayout.jsx';
 import CreateWorkspaceModal from '../components/ui/CreateWorkspaceModal.jsx';
-import { useTheme } from '../context/ThemeContext.jsx';
 
 // ── Icons ──────────────────────────────────────────────────────────────────
-const CloudIcon = () => (
-  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/>
-  </svg>
-);
 const FolderIcon = () => (
-  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>
   </svg>
 );
+
 const ServerIcon = () => (
-  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <rect width="20" height="8" x="2" y="2" rx="2" ry="2"/>
     <rect width="20" height="8" x="2" y="14" rx="2" ry="2"/>
     <line x1="6" x2="6.01" y1="6" y2="6"/>
     <line x1="6" x2="6.01" y1="18" y2="18"/>
   </svg>
 );
-const UsersIcon = () => (
-  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
-    <circle cx="9" cy="7" r="4"/>
-    <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
-    <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+
+const SharedIcon = () => (
+  <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="18" cy="5" r="3"/>
+    <circle cx="6" cy="12" r="3"/>
+    <circle cx="18" cy="19" r="3"/>
+    <line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/>
+    <line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/>
   </svg>
 );
-const LogOutIcon = () => (
-  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
-    <polyline points="16 17 21 12 16 7"/>
-    <line x1="21" x2="9" y1="12" y2="12"/>
-  </svg>
-);
+
 const PlusIcon = () => (
-  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
     <line x1="12" x2="12" y1="5" y2="19"/><line x1="5" x2="19" y1="12" y2="12"/>
   </svg>
 );
-const SettingsIcon = () => (
-  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>
-    <circle cx="12" cy="12" r="3"/>
-  </svg>
-);
+
 const DownloadIcon = () => (
-  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
     <polyline points="7 10 12 15 17 10"/>
     <line x1="12" x2="12" y1="15" y2="3"/>
   </svg>
 );
-const CircleIcon = ({ online }) => (
-  <svg viewBox="0 0 10 10" width="10" height="10">
-    <circle cx="5" cy="5" r="4" fill={online ? '#10B981' : '#64748B'}/>
-  </svg>
-);
+
 const ArrowRightIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="16" height="16">
+  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>
   </svg>
 );
 
-// ── Helpers ────────────────────────────────────────────────────────────────
-function getInitials(user) {
-  if (!user) return 'U';
-  if (user.name)  return user.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
-  if (user.email) return user.email[0].toUpperCase();
-  return 'U';
-}
-function getDisplayName(user) {
-  return user?.name || user?.username || user?.email || 'User';
-}
-
-// ── Sidebar ────────────────────────────────────────────────────────────────
-function Sidebar({ active }) {
-  const { logout, user } = useAuth();
-  const { theme, toggleTheme } = useTheme();
-  const navigate = useNavigate();
-  const navItems = [
-    { label: 'Dashboard',    path: '/dashboard',          icon: <CloudIcon /> },
-    { label: 'Workspaces',   path: '/workspaces',         icon: <FolderIcon /> },
-    { label: 'Devices',      path: '/devices',            icon: <ServerIcon /> },
-    { label: 'Members',      path: '/members',            icon: <UsersIcon /> },
-    { label: 'Shared', path: '/shared',           icon: <CloudIcon /> },
-    { label: 'Settings',     path: '/settings',           icon: <SettingsIcon /> },
-  ];
-
-  return (
-    <aside style={{
-      width: 240, flexShrink: 0,
-      background: 'var(--bg-secondary)',
-      borderRight: '1px solid var(--border-default)',
-      display: 'flex', flexDirection: 'column',
-      height: '100vh', position: 'sticky', top: 0,
-    }}>
-      {/* Brand */}
-      <div style={{ padding: '20px 20px 12px', borderBottom: '1px solid var(--border-default)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <img
-            src="/logo.png"
-            alt="MyStor Logo"
-            style={{ width: 34, height: 34, borderRadius: 8, objectFit: 'contain' }}
-          />
-          <div>
-            <div style={{ fontWeight: 700, fontSize: '1rem', letterSpacing: '-0.02em', color: 'var(--text-primary)' }}>MyStor</div>
-            <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Storage Platform</div>
-          </div>
-        </div>
-      </div>
-
-      {/* Nav */}
-      <nav style={{ flex: 1, padding: '12px 12px' }}>
-        {navItems.map(item => (
-          <Link
-            key={item.path}
-            to={item.path}
-            style={{
-              display: 'flex', alignItems: 'center', gap: 10,
-              padding: '10px 12px', borderRadius: 8,
-              marginBottom: 2,
-              textDecoration: 'none',
-              fontSize: '0.875rem', fontWeight: 500,
-              color: active === item.path ? 'var(--text-primary)' : 'var(--text-secondary)',
-              background: active === item.path ? 'rgba(59,130,246,0.12)' : 'transparent',
-              border: active === item.path ? '1px solid rgba(59,130,246,0.2)' : '1px solid transparent',
-              transition: 'all 0.2s',
-            }}
-          >
-            <span style={{ width: 18, height: 18, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              {item.icon}
-            </span>
-            {item.label}
-          </Link>
-        ))}
-      </nav>
-
-      {/* User + Logout */}
-      <div style={{ padding: '12px', borderTop: '1px solid var(--border-default)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
-          <div style={{
-            width: 32, height: 32, borderRadius: '50%',
-            background: 'var(--gradient-brand)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontSize: '0.75rem', fontWeight: 700, color: 'white', flexShrink: 0,
-          }}>{getInitials(user)}</div>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-primary)', truncate: true, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {getDisplayName(user)}
-            </div>
-            <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {user?.email}
-            </div>
-          </div>
-        </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button
-            onClick={toggleTheme}
-            style={{
-              flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-              padding: '8px', borderRadius: 8, border: '1px solid var(--border-default)',
-              background: 'transparent', color: 'var(--text-secondary)', fontSize: '0.8125rem',
-              cursor: 'pointer', transition: 'all 0.2s',
-            }}
-            title="Toggle Light/Dark Mode"
-          >
-            {theme === 'light' ? '🌙 Dark' : '☀️ Light'}
-          </button>
-          <button
-            id="logout-btn"
-            type="button"
-            onClick={() => { logout(); navigate('/login', { replace: true }); }}
-            style={{
-              flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-              padding: '8px', borderRadius: 8, border: '1px solid var(--border-default)',
-              background: 'transparent', color: 'var(--text-secondary)', fontSize: '0.8125rem',
-              cursor: 'pointer', transition: 'all 0.2s',
-            }}
-          >
-            <LogOutIcon />
-            Sign out
-          </button>
-        </div>
-      </div>
-    </aside>
-  );
-}
-
-// ── Main Dashboard ─────────────────────────────────────────────────────────
 export default function DashboardPage() {
   const { user } = useAuth();
   const [workspaces, setWorkspaces] = useState([]);
-  const [loadingWs, setLoadingWs]   = useState(true);
+  const [loadingWs, setLoadingWs] = useState(true);
   const [onlineDevices, setOnlineDevices] = useState(0);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
 
@@ -235,131 +92,201 @@ export default function DashboardPage() {
     fetchWorkspaces();
   };
 
-  return (
-    <div style={{ display: 'flex', minHeight: '100vh', background: 'var(--bg-primary)' }}>
-      <Sidebar active="/dashboard" />
+  const displayName = user?.name?.split(' ')[0] || user?.username || 'there';
 
-      <main style={{ flex: 1, padding: '40px 48px', overflowY: 'auto', animation: 'fadeInUp 0.4s ease both' }}>
-        {/* Header */}
-        <div style={{ marginBottom: 36 }}>
-          <h1 style={{ fontSize: '1.75rem', fontWeight: 800, letterSpacing: '-0.03em', marginBottom: 4 }}>
-            Welcome back, {user?.name?.split(' ')[0] || user?.username || 'there'} 👋
-          </h1>
-          <p style={{ color: 'var(--text-secondary)' }}>
-            Here's what's happening with your MyStor workspace.
+  return (
+    <AppLayout
+      active="/dashboard"
+      title="Dashboard"
+      subtitle="Overview of your storage workspaces, connected devices, and activities"
+      actions={
+        <button
+          type="button"
+          onClick={() => setIsCreateModalOpen(true)}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-md shadow-blue-500/25 transition-all duration-150 cursor-pointer"
+        >
+          <PlusIcon /> New Workspace
+        </button>
+      }
+    >
+      {/* Hero Welcome Banner */}
+      <div className="mb-8 rounded-2xl p-8 bg-gradient-to-br from-blue-600/10 via-indigo-600/5 to-purple-600/10 border border-blue-500/20 relative overflow-hidden backdrop-blur-md">
+        <div className="max-w-2xl relative z-10">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/15 text-blue-600 dark:text-blue-400 text-xs font-semibold mb-4 border border-blue-500/25">
+            <span>⚡</span> MyStor Cloud Workspace
+          </div>
+          <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white mb-2 leading-tight">
+            Welcome back, {displayName}!
+          </h2>
+          <p className="text-slate-600 dark:text-slate-400 text-sm sm:text-base leading-relaxed">
+            Manage your self-hosted storage nodes, collaborate on team workspaces, and access distributed storage from one intuitive dashboard.
           </p>
         </div>
+      </div>
 
-        {/* Stats */}
-        <div className="stat-grid" style={{ marginBottom: 40 }}>
-          {[
-            { icon: <FolderIcon />, color: 'blue',   value: loadingWs ? '—' : workspaces.length, label: 'Workspaces' },
-            { icon: <ServerIcon />, color: 'purple', value: onlineDevices,                        label: 'Devices Online' },
-            { icon: <UsersIcon />,  color: 'cyan',   value: '—',                                  label: 'Total Members' },
-          ].map((s, i) => (
-            <div className="stat-card" key={i}>
-              <div className={`stat-icon ${s.color}`} style={{ width: 40, height: 40 }}>{s.icon}</div>
-              <div className="stat-value">{s.value}</div>
-              <div className="stat-label">{s.label}</div>
-            </div>
-          ))}
-        </div>
-
-        {/* Workspaces section */}
-        <div style={{ marginBottom: 40 }}>
-          <div className="section-header">
-            <h2>Workspaces</h2>
-            <button 
-              type="button" 
-              className="btn btn-outline" 
-              style={{ width: 'auto', padding: '7px 14px', fontSize: '0.8125rem', gap: 6 }}
-              onClick={() => setIsCreateModalOpen(true)}
-            >
-              <PlusIcon /> New Workspace
-            </button>
-          </div>
-
-          {loadingWs ? (
-            <div style={{ color: 'var(--text-muted)', padding: '32px 0', textAlign: 'center', fontSize: '0.875rem' }}>
-              Loading workspaces...
-            </div>
-          ) : workspaces.length === 0 ? (
-            <div className="empty-state">
+      {/* Metrics Row */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 mb-10">
+        <div className="bg-white dark:bg-[#0c1322] rounded-2xl p-6 border border-slate-200/80 dark:border-slate-800/80 shadow-sm dark:shadow-slate-950/40 hover:border-blue-500/30 transition-all duration-200 hover:-translate-y-0.5">
+          <div className="flex items-center justify-between mb-4">
+            <div className="w-11 h-11 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
               <FolderIcon />
-              <h3>No workspaces yet</h3>
-              <p>Create a workspace to start organizing your self-hosted cloud storage.<br/>Invite members and assign roles after setup.</p>
-              <button 
-                type="button" 
-                className="btn btn-primary" 
-                style={{ width: 'fit-content', padding: '8px 16px', gap: 6, margin: '0 auto' }}
-                onClick={() => setIsCreateModalOpen(true)}
-              >
-                <PlusIcon /> Create Workspace
-              </button>
             </div>
-          ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 16 }}>
-              {workspaces.map(ws => (
-                <Link
-                  key={ws.id || ws.uuid}
-                  to={`/workspaces/${ws.id}`}
-                  style={{ textDecoration: 'none', color: 'inherit' }}
-                >
-                  <div className="stat-card" style={{ cursor: 'pointer', transition: 'border-color 0.2s, transform 0.2s' }}
-                    onMouseOver={e => { e.currentTarget.style.borderColor = 'rgba(59,130,246,0.4)'; e.currentTarget.style.transform = 'translateY(-2px)'; }}
-                    onMouseOut={e => { e.currentTarget.style.borderColor = ''; e.currentTarget.style.transform = ''; }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 12 }}>
-                      <div className="stat-icon blue"><FolderIcon /></div>
-                      <span style={{
-                        fontSize: '0.7rem', fontWeight: 600, padding: '2px 8px',
-                        borderRadius: 20, background: 'rgba(16,185,129,0.12)',
-                        color: 'var(--accent-green)', border: '1px solid rgba(16,185,129,0.2)'
-                      }}>{ws.status || 'ACTIVE'}</span>
-                    </div>
-                    <div style={{ fontWeight: 700, fontSize: '1rem', marginBottom: 4 }}>{ws.name}</div>
-                    <div style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', marginBottom: 16 }}>
-                      {ws.description || 'No description'}
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end' }}>
-                      <span style={{ fontSize: '0.8125rem', color: 'var(--text-accent)', display: 'flex', alignItems: 'center', gap: 4 }}>
-                        Open <ArrowRightIcon />
-                      </span>
-                    </div>
-                  </div>
-                </Link>
-              ))}
-            </div>
-          )}
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+              Workspaces
+            </span>
+          </div>
+          <div className="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+            {loadingWs ? '—' : workspaces.length}
+          </div>
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400 mt-1">
+            Active storage environments
+          </div>
         </div>
 
-        {/* Connector download */}
-        <div style={{
-          background: 'linear-gradient(135deg, rgba(59,130,246,0.08), rgba(139,92,246,0.08))',
-          border: '1px solid rgba(59,130,246,0.15)',
-          borderRadius: 16, padding: '24px 28px',
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 24,
-        }}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
-              <div className="stat-icon blue" style={{ width: 32, height: 32 }}><ServerIcon /></div>
-              <span style={{ fontWeight: 700, fontSize: '1rem' }}>MSPK Connector</span>
+        <div className="bg-white dark:bg-[#0c1322] rounded-2xl p-6 border border-slate-200/80 dark:border-slate-800/80 shadow-sm dark:shadow-slate-950/40 hover:border-emerald-500/30 transition-all duration-200 hover:-translate-y-0.5">
+          <div className="flex items-center justify-between mb-4">
+            <div className="w-11 h-11 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+              <ServerIcon />
             </div>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', maxWidth: 480 }}>
-              Install the Windows Connector on any PC or server to register it as a storage device.
-              Your files stay on your machine — MSPK only handles connectivity.
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+              Online
+            </span>
+          </div>
+          <div className="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+            {onlineDevices}
+          </div>
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400 mt-1">
+            Connected desktop connectors
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-[#0c1322] rounded-2xl p-6 border border-slate-200/80 dark:border-slate-800/80 shadow-sm dark:shadow-slate-950/40 hover:border-purple-500/30 transition-all duration-200 hover:-translate-y-0.5">
+          <div className="flex items-center justify-between mb-4">
+            <div className="w-11 h-11 rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center">
+              <SharedIcon />
+            </div>
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20">
+              Collaboration
+            </span>
+          </div>
+          <div className="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+            Multi-User
+          </div>
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400 mt-1">
+            Granular access controls & sharing
+          </div>
+        </div>
+      </div>
+
+      {/* Workspaces Section */}
+      <div className="mb-10">
+        <div className="flex items-center justify-between mb-5">
+          <div>
+            <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+              Your Workspaces
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Browse files, manage members, and monitor storage devices.
             </p>
           </div>
-          <a
-            href="http://localhost:5000/api/connector/download/latest"
-            download
-            className="btn btn-primary"
-            style={{ width: 'auto', padding: '10px 20px', gap: 8, flexShrink: 0, textDecoration: 'none' }}
+          <button
+            type="button"
+            onClick={() => setIsCreateModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/60 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
           >
-            <DownloadIcon /> Download Connector
-          </a>
+            <PlusIcon /> Create
+          </button>
         </div>
-      </main>
+
+        {loadingWs ? (
+          <div className="p-12 text-center text-sm text-slate-400">
+            Loading workspaces...
+          </div>
+        ) : workspaces.length === 0 ? (
+          <div className="bg-white dark:bg-[#0c1322] rounded-2xl border border-dashed border-slate-300 dark:border-slate-800 p-12 text-center">
+            <div className="w-14 h-14 rounded-2xl bg-blue-500/10 text-blue-500 flex items-center justify-center mx-auto mb-4">
+              <FolderIcon />
+            </div>
+            <h4 className="text-base font-bold text-slate-900 dark:text-white mb-1">
+              No workspaces found
+            </h4>
+            <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto mb-5">
+              Workspaces isolate your files, members, and connected storage devices. Create your first workspace to begin.
+            </p>
+            <button
+              type="button"
+              onClick={() => setIsCreateModalOpen(true)}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-md shadow-blue-500/25 transition-all cursor-pointer"
+            >
+              <PlusIcon /> Create Workspace
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            {workspaces.map(ws => (
+              <Link
+                key={ws.id || ws.uuid}
+                to={`/workspaces/${ws.id}`}
+                className="group no-underline"
+              >
+                <div className="h-full bg-white dark:bg-[#0c1322] rounded-2xl p-6 border border-slate-200/80 dark:border-slate-800/80 shadow-sm dark:shadow-slate-950/40 hover:border-blue-500/40 hover:shadow-lg hover:shadow-blue-500/5 transition-all duration-200 flex flex-col justify-between hover:-translate-y-0.5">
+                  <div>
+                    <div className="flex items-start justify-between mb-4">
+                      <div className="w-11 h-11 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center group-hover:bg-blue-600 group-hover:text-white transition-colors duration-200">
+                        <FolderIcon />
+                      </div>
+                      <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                        {ws.status || 'ACTIVE'}
+                      </span>
+                    </div>
+
+                    <div className="font-bold text-base text-slate-900 dark:text-white mb-1.5 tracking-tight group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+                      {ws.name}
+                    </div>
+
+                    <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 leading-relaxed mb-6">
+                      {ws.description || 'Dedicated cloud storage workspace'}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-4 border-t border-slate-100 dark:border-slate-800/60">
+                    <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500">
+                      ID: {String(ws.id).slice(0, 8)}...
+                    </span>
+                    <span className="text-xs font-semibold text-blue-600 dark:text-blue-400 inline-flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
+                      Open <ArrowRightIcon />
+                    </span>
+                  </div>
+                </div>
+              </Link>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Desktop Connector Banner */}
+      <div className="bg-gradient-to-r from-blue-600/10 via-indigo-600/10 to-blue-500/5 border border-blue-500/20 rounded-2xl p-6 sm:p-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 backdrop-blur-md">
+        <div className="flex items-start sm:items-center gap-4 max-w-2xl">
+          <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white flex items-center justify-center shrink-0 shadow-md shadow-blue-500/25">
+            <ServerIcon />
+          </div>
+          <div>
+            <div className="font-bold text-base text-slate-900 dark:text-white mb-1">
+              MyStor Connector for Desktop & Server
+            </div>
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed m-0">
+              Transform any PC, NAS, or Server into an indexed storage node. Files remain safely on your host hardware.
+            </p>
+          </div>
+        </div>
+
+        <Link
+          to="/releases"
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-md shadow-blue-500/25 transition-all no-underline shrink-0"
+        >
+          <DownloadIcon /> Download Connector
+        </Link>
+      </div>
 
       {/* Modals */}
       <CreateWorkspaceModal 
@@ -367,7 +294,7 @@ export default function DashboardPage() {
         onClose={() => setIsCreateModalOpen(false)} 
         onSuccess={handleWorkspaceCreated} 
       />
-    </div>
+    </AppLayout>
   );
 }
 

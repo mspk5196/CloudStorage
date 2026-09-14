@@ -1,11 +1,10 @@
 import { useState, useEffect } from 'react';
-import { useAuth } from '../context/AuthContext.jsx';
-import { Sidebar } from './DashboardPage.jsx';
+import AppLayout from '../components/layout/AppLayout.jsx';
 import { workspacesApi } from '../api/workspaces.js';
 import { devicesApi } from '../api/devices.js';
 
 const ServerIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="20" height="20">
+  <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <rect width="20" height="8" x="2" y="2" rx="2" ry="2"/>
     <rect width="20" height="8" x="2" y="14" rx="2" ry="2"/>
     <line x1="6" x2="6.01" y1="6" y2="6"/>
@@ -14,7 +13,7 @@ const ServerIcon = () => (
 );
 
 const TrashIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="16" height="16">
+  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>
   </svg>
 );
@@ -28,8 +27,75 @@ function formatBytes(bytes, decimals = 2) {
   return `${parseFloat((bytes / Math.pow(k, i)).toFixed(dm))} ${sizes[i]}`;
 }
 
+function DeviceStorageCell({ used, total, free }) {
+  const totalNum = Number(total) || 0;
+  const usedNum = Number(used) || 0;
+  const freeNum = (free !== undefined && free !== null && free !== '') 
+    ? Number(free) 
+    : Math.max(0, totalNum - usedNum);
+
+  if (!totalNum) return <span className="text-xs text-slate-400">Unknown</span>;
+
+  const usedRatio = (usedNum / totalNum) * 100;
+  const usedPct = usedRatio > 0 && usedRatio < 1 
+    ? parseFloat(usedRatio.toFixed(1)) 
+    : Math.min(100, Math.round(usedRatio));
+
+  const freeRatio = (freeNum / totalNum) * 100;
+  const freePct = freeRatio > 0 && freeRatio < 1
+    ? parseFloat(freeRatio.toFixed(1))
+    : Math.max(0, Math.min(100, Math.round(freeRatio)));
+
+  const barColor = usedPct > 85 ? 'bg-rose-500' : usedPct > 65 ? 'bg-amber-500' : 'bg-blue-600';
+
+  return (
+    <div className="flex flex-col gap-1.5 min-w-[160px]">
+      <div className="flex justify-between text-xs">
+        <span className="font-semibold text-slate-700 dark:text-slate-200">
+          {formatBytes(usedNum)} ({usedPct}%)
+        </span>
+        <span className="text-slate-400">
+          {formatBytes(totalNum)}
+        </span>
+      </div>
+      <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden p-0.5 border border-slate-300/40 dark:border-slate-700/50">
+        <div
+          className={`h-full rounded-full ${barColor} transition-all duration-300`}
+          style={{ width: `${Math.max(usedPct > 0 ? 2 : 0, usedPct)}%` }}
+        />
+      </div>
+      <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">
+        {formatBytes(freeNum)} available ({freePct}%)
+      </div>
+    </div>
+  );
+}
+
+function CopyIdButton({ id }) {
+  const [copied, setCopied] = useState(false);
+  const handleCopy = () => {
+    if (!id) return;
+    navigator.clipboard.writeText(id);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+  return (
+    <button
+      type="button"
+      onClick={handleCopy}
+      title={copied ? "Copied!" : "Copy Connector ID"}
+      className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-blue-500 dark:hover:text-blue-400 transition-colors cursor-pointer"
+    >
+      {copied ? (
+        <span className="text-emerald-500 font-medium text-[11px]">✓ Copied</span>
+      ) : (
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+      )}
+    </button>
+  );
+}
+
 export default function DevicesPage() {
-  const { user } = useAuth();
   const [workspaces, setWorkspaces] = useState([]);
   const [selectedWorkspace, setSelectedWorkspace] = useState(null);
   const [devices, setDevices] = useState([]);
@@ -48,7 +114,7 @@ export default function DevicesPage() {
           setLoading(false);
         }
       })
-      .catch(err => {
+      .catch(() => {
         setError('Failed to load workspaces');
         setLoading(false);
       });
@@ -63,7 +129,7 @@ export default function DevicesPage() {
       .then(res => {
         setDevices(res.data?.data || []);
       })
-      .catch(err => {
+      .catch(() => {
         setError('Failed to load devices');
       })
       .finally(() => {
@@ -85,147 +151,141 @@ export default function DevicesPage() {
   };
 
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', background: 'var(--bg-primary)' }}>
-      <Sidebar active="/devices" />
-
-      <main style={{ flex: 1, padding: '40px 48px', overflowY: 'auto', animation: 'fadeInUp 0.4s ease both' }}>
-        <div style={{ marginBottom: 36, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-          <div>
-            <h1 style={{ fontSize: '1.75rem', fontWeight: 800, letterSpacing: '-0.03em', marginBottom: 4 }}>
-              Devices
-            </h1>
-            <p style={{ color: 'var(--text-secondary)' }}>
-              Manage physical servers and PCs connected to your workspaces.
-            </p>
+    <AppLayout
+      active="/devices"
+      title="Devices & Storage Nodes"
+      subtitle="Manage physical servers, PCs, and NAS devices linked to your workspaces"
+      actions={
+        workspaces.length > 0 ? (
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-slate-500 dark:text-slate-400 font-medium hidden sm:inline">Workspace:</span>
+            <select 
+              className="text-xs font-semibold py-1.5 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none cursor-pointer focus:ring-2 focus:ring-blue-500/20"
+              value={selectedWorkspace || ''}
+              onChange={e => setSelectedWorkspace(Number(e.target.value))}
+            >
+              {workspaces.map(ws => (
+                <option key={ws.id} value={ws.id}>{ws.name}</option>
+              ))}
+            </select>
           </div>
-          
-          {workspaces.length > 0 && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <label style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>Workspace:</label>
-              <select 
-                className="form-input" 
-                style={{ width: 220, padding: '8px 12px' }}
-                value={selectedWorkspace || ''}
-                onChange={e => setSelectedWorkspace(Number(e.target.value))}
-              >
-                {workspaces.map(ws => (
-                  <option key={ws.id} value={ws.id}>{ws.name}</option>
-                ))}
-              </select>
-            </div>
-          )}
+        ) : null
+      }
+    >
+      {error && (
+        <div className="mb-6 p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-500 text-sm">
+          {error}
         </div>
+      )}
 
-        {error && (
-          <div className="alert alert-error" style={{ marginBottom: 24 }}>
-            <span>{error}</span>
-          </div>
-        )}
-
-        {workspaces.length === 0 && !loading ? (
-          <div className="empty-state">
+      {workspaces.length === 0 && !loading ? (
+        <div className="bg-white dark:bg-[#0c1322] rounded-2xl border border-dashed border-slate-300 dark:border-slate-800 p-12 text-center">
+          <div className="w-14 h-14 rounded-2xl bg-blue-500/10 text-blue-500 flex items-center justify-center mx-auto mb-4">
             <ServerIcon />
-            <h3>No Workspaces Found</h3>
-            <p>You need to create a workspace first before you can connect devices.</p>
           </div>
-        ) : loading ? (
-          <div style={{ color: 'var(--text-muted)', padding: '32px 0', textAlign: 'center' }}>
-            Loading devices...
-          </div>
-        ) : devices.length === 0 ? (
-          <div className="empty-state">
+          <h3 className="text-base font-bold text-slate-900 dark:text-white mb-1">No Workspaces Found</h3>
+          <p className="text-sm text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
+            You need to create a workspace first before you can connect storage devices.
+          </p>
+        </div>
+      ) : loading ? (
+        <div className="p-12 text-center text-sm text-slate-400">
+          Loading devices...
+        </div>
+      ) : devices.length === 0 ? (
+        <div className="bg-white dark:bg-[#0c1322] rounded-2xl border border-dashed border-slate-300 dark:border-slate-800 p-12 text-center">
+          <div className="w-14 h-14 rounded-2xl bg-blue-500/10 text-blue-500 flex items-center justify-center mx-auto mb-4">
             <ServerIcon />
-            <h3>No Devices Connected</h3>
-            <p>You haven't connected any PCs or servers to this workspace yet.</p>
-            <p style={{ fontSize: '0.875rem', marginTop: 12, color: 'var(--text-muted)' }}>
-              Download and install the MSPK Connector on your Windows machine to get started.
-            </p>
           </div>
-        ) : (
-          <div style={{ 
-            background: 'var(--bg-card)', 
-            borderRadius: 16, 
-            border: '1px solid var(--border-default)',
-            overflow: 'hidden'
-          }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+          <h3 className="text-base font-bold text-slate-900 dark:text-white mb-1">No Devices Connected</h3>
+          <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto mb-2">
+            You haven't connected any desktop machines or servers to this workspace yet.
+          </p>
+          <p className="text-xs text-slate-400 dark:text-slate-500">
+            Download and install the MyStor Connector on your machine to link it.
+          </p>
+        </div>
+      ) : (
+        <div className="bg-white dark:bg-[#0c1322] rounded-2xl border border-slate-200/80 dark:border-slate-800/80 shadow-sm dark:shadow-slate-950/40 overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm border-collapse">
               <thead>
-                <tr style={{ background: 'rgba(255,255,255,0.02)', borderBottom: '1px solid var(--border-default)' }}>
-                  <th style={{ padding: '16px 24px', fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.05em' }}>Device Name</th>
-                  <th style={{ padding: '16px 24px', fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.05em' }}>Connector ID</th>
-                  <th style={{ padding: '16px 24px', fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.05em' }}>Status</th>
-                  <th style={{ padding: '16px 24px', fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.05em' }}>Storage Capacity</th>
-                  <th style={{ padding: '16px 24px', fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.05em' }}>Storage Path</th>
-                  <th style={{ padding: '16px 24px', fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.05em', textAlign: 'right' }}>Actions</th>
+                <tr className="bg-slate-50/50 dark:bg-slate-900/40 border-b border-slate-200/80 dark:border-slate-800/80 text-xs text-slate-400 uppercase font-semibold tracking-wider">
+                  <th className="py-3.5 px-6">Device Name</th>
+                  <th className="py-3.5 px-6">Connector ID</th>
+                  <th className="py-3.5 px-6">Status</th>
+                  <th className="py-3.5 px-6">Storage Capacity</th>
+                  <th className="py-3.5 px-6">Storage Path</th>
+                  <th className="py-3.5 px-6 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody>
-                {devices.map(device => (
-                  <tr key={device.id} style={{ borderBottom: '1px solid var(--border-default)' }}>
-                    <td style={{ padding: '16px 24px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                        <div style={{ color: 'var(--accent-blue)', background: 'var(--accent-blue-subtle)', padding: 8, borderRadius: 8 }}>
-                          <ServerIcon />
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+                {devices.map(device => {
+                  const isOnline = device.status === 'ONLINE';
+                  return (
+                    <tr key={device.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/20 transition-colors">
+                      <td className="py-4 px-6">
+                        <div className="flex items-center gap-3">
+                          <div className="w-9 h-9 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                            <ServerIcon />
+                          </div>
+                          <div>
+                            <div className="font-semibold text-slate-900 dark:text-white">
+                              {device.device_name}
+                            </div>
+                            <div className="text-xs text-slate-400 dark:text-slate-500">
+                              {device.os_type || 'WINDOWS'}
+                            </div>
+                          </div>
                         </div>
-                        <div>
-                          <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{device.device_name}</div>
-                          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{device.os_type || 'WINDOWS'}</div>
+                      </td>
+                      <td className="py-4 px-6">
+                        <div className="flex items-center gap-2">
+                          <code className="px-2 py-1 rounded-md text-xs font-mono bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 select-all">
+                            {device.uuid || `#${device.id}`}
+                          </code>
+                          <CopyIdButton id={device.uuid || `#${device.id}`} />
                         </div>
-                      </div>
-                    </td>
-                    <td style={{ padding: '16px 24px' }}>
-                      <code style={{
-                        fontFamily: 'monospace',
-                        fontSize: '0.75rem',
-                        background: 'rgba(59,130,246,0.1)',
-                        color: '#60a5fa',
-                        border: '1px solid rgba(59,130,246,0.25)',
-                        padding: '4px 8px',
-                        borderRadius: 6,
-                        userSelect: 'all'
-                      }}>
-                        {device.uuid || `#${device.id}`}
-                      </code>
-                    </td>
-                    <td style={{ padding: '16px 24px' }}>
-                      <span style={{ 
-                        display: 'inline-flex', alignItems: 'center', gap: 6,
-                        padding: '4px 10px', borderRadius: 20, fontSize: '0.75rem', fontWeight: 600,
-                        background: device.status === 'ONLINE' ? 'rgba(16,185,129,0.1)' : 'rgba(248,113,113,0.1)',
-                        color: device.status === 'ONLINE' ? '#10B981' : '#F87171',
-                        border: `1px solid ${device.status === 'ONLINE' ? 'rgba(16,185,129,0.2)' : 'rgba(248,113,113,0.2)'}`
-                      }}>
-                        <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'currentColor' }} />
-                        {device.status}
-                      </span>
-                    </td>
-                    <td style={{ padding: '16px 24px', color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
-                      {device.total_storage_bytes ? formatBytes(device.total_storage_bytes) : 'Unknown'}
-                    </td>
-                    <td style={{ padding: '16px 24px', color: 'var(--text-secondary)', fontSize: '0.8rem', fontFamily: 'monospace' }}>
-                      {device.storage_path || '—'}
-                    </td>
-                    <td style={{ padding: '16px 24px', textAlign: 'right' }}>
-                      <button 
-                        onClick={() => handleDeleteDevice(device.id)}
-                        style={{ 
-                          background: 'transparent', border: 'none', cursor: 'pointer',
-                          color: 'var(--text-muted)', padding: '6px'
-                        }}
-                        title="Unlink Device"
-                        onMouseOver={e => e.currentTarget.style.color = '#F87171'}
-                        onMouseOut={e => e.currentTarget.style.color = 'var(--text-muted)'}
-                      >
-                        <TrashIcon />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="py-4 px-6">
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                            isOnline
+                              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
+                              : 'bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20'
+                          }`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${isOnline ? 'bg-emerald-500' : 'bg-red-500'}`} />
+                          {device.status}
+                        </span>
+                      </td>
+                      <td className="py-4 px-6">
+                        <DeviceStorageCell
+                          used={device.used_space}
+                          total={device.total_storage_bytes}
+                          free={device.free_space}
+                        />
+                      </td>
+                      <td className="py-4 px-6 text-slate-500 dark:text-slate-400 font-mono text-xs truncate max-w-xs">
+                        {device.storage_path || '—'}
+                      </td>
+                      <td className="py-4 px-6 text-right">
+                        <button 
+                          onClick={() => handleDeleteDevice(device.id)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
+                          title="Unlink Device"
+                        >
+                          <TrashIcon />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
-        )}
-      </main>
-    </div>
+        </div>
+      )}
+    </AppLayout>
   );
 }

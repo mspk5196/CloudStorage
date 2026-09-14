@@ -578,7 +578,13 @@ export const getSharedFiles = async (req, res) => {
   try {
     const authUserId = getAuthUserId(req);
     const files = await FileModel.getSharedFiles(authUserId);
-    return res.json({ success: true, data: files });
+    const formatted = (files || []).map(f => ({ ...f, item_type: f.item_type || 'file' }));
+    return res.json({ 
+      success: true, 
+      data: formatted,
+      inbound: formatted,
+      outbound: []
+    });
   } catch (err) {
     console.error('Get shared files error:', err);
     return res.status(500).json({ success: false, message: 'Failed to fetch shared files' });

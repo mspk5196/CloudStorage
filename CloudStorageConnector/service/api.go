@@ -258,6 +258,7 @@ type RegisterDeviceRequest struct {
 	OSType            string `json:"osType"`
 	TotalStorageBytes uint64 `json:"totalStorageBytes"`
 	UsedSpace         uint64 `json:"usedSpace"`
+	FreeSpace         uint64 `json:"freeSpace,omitempty"`
 }
 
 // RegisterDeviceResult holds the response from device registration.
@@ -360,11 +361,12 @@ func (c *APIClient) Disconnect(deviceToken string) error {
 }
 
 // UpdateStorageStats pushes current disk usage to the backend using the device token.
-func (c *APIClient) UpdateStorageStats(deviceToken, storagePath string, totalBytes, usedBytes uint64) error {
+func (c *APIClient) UpdateStorageStats(deviceToken, storagePath string, totalBytes, usedBytes, freeBytes uint64) error {
 	payload := map[string]interface{}{
 		"storagePath":       storagePath,
 		"totalStorageBytes": totalBytes,
 		"usedSpace":         usedBytes,
+		"freeSpace":         freeBytes,
 	}
 	data, _ := json.Marshal(payload)
 

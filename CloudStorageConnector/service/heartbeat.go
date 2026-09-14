@@ -82,7 +82,7 @@ func (h *HeartbeatService) ping() {
 		// Push current disk usage alongside the heartbeat
 		if h.storagePath != "" {
 			info := GetDiskInfo(h.storagePath)
-			if err := h.api.UpdateStorageStats(h.deviceToken, h.storagePath, info.Total, info.Used); err != nil {
+			if err := h.api.UpdateStorageStats(h.deviceToken, h.storagePath, info.Total, info.Used, info.Free); err != nil {
 				fmt.Println("[Heartbeat] Storage stats update failed:", err)
 			}
 		}

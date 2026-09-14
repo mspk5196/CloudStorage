@@ -1,12 +1,13 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { Sidebar } from './DashboardPage.jsx';
+import { AppLayout } from '../components/layout/AppLayout.jsx';
 import { workspacesApi } from '../api/workspaces.js';
 import { devicesApi } from '../api/devices.js';
 import { membersApi } from '../api/members.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { foldersApi } from '../api/folders.js';
 import { filesApi } from '../api/files.js';
+import { WorkspaceAuditPage } from './WorkspaceAuditPage.jsx';
 
 // ── Icons ──────────────────────────────────────────────────────────────────
 const FolderIcon = () => (
@@ -30,11 +31,6 @@ const UsersIcon = () => (
     <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
   </svg>
 );
-const ArrowLeftIcon = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M19 12H5"/><path d="m12 19-7-7 7-7"/>
-  </svg>
-);
 const TrashIcon = () => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/>
@@ -47,12 +43,6 @@ const RefreshIcon = () => (
     <path d="M21 3v5h-5"/>
     <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/>
     <path d="M8 16H3v5"/>
-  </svg>
-);
-const EditIcon = () => (
-  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
-    <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
   </svg>
 );
 const HardDriveIcon = () => (
@@ -77,61 +67,96 @@ function formatBytes(bytes, decimals = 1) {
   return `${parseFloat((bytes / Math.pow(k, i)).toFixed(decimals))} ${sizes[i]}`;
 }
 
-function timeAgo(dateStr) {
-  if (!dateStr) return 'never';
-  const diff = Date.now() - new Date(dateStr).getTime();
-  const s = Math.floor(diff / 1000);
-  if (s < 60) return `${s}s ago`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ago`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
-  return `${Math.floor(h / 24)}d ago`;
-}
-
 function StatusBadge({ status }) {
-  const colors = {
-    ONLINE:       { bg: 'rgba(16,185,129,0.1)',  color: '#10B981', border: 'rgba(16,185,129,0.25)' },
-    OFFLINE:      { bg: 'rgba(100,116,139,0.1)', color: '#94A3B8', border: 'rgba(100,116,139,0.25)' },
-    DISCONNECTED: { bg: 'rgba(245,158,11,0.1)',  color: '#F59E0B', border: 'rgba(245,158,11,0.25)' },
-  };
-  const c = colors[status] || colors.OFFLINE;
+  const isOnline = status === 'ONLINE';
+  const isDisconnected = status === 'DISCONNECTED';
+  
   return (
-    <span style={{
-      display: 'inline-flex', alignItems: 'center', gap: 5,
-      padding: '3px 10px', borderRadius: 20, fontSize: '0.72rem', fontWeight: 700,
-      background: c.bg, color: c.color, border: `1px solid ${c.border}`,
-    }}>
-      <span style={{
-        width: 6, height: 6, borderRadius: '50%', background: c.color,
-        ...(status === 'ONLINE' ? { animation: 'pulse-dot 2s infinite' } : {}),
-      }} />
+    <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+      isOnline 
+        ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' 
+        : isDisconnected
+          ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+          : 'bg-slate-500/10 text-slate-400 border border-slate-500/20'
+    }`}>
+      <span className={`w-1.5 h-1.5 rounded-full ${
+        isOnline ? 'bg-emerald-400 animate-pulse' : isDisconnected ? 'bg-amber-400' : 'bg-slate-400'
+      }`} />
       {status}
     </span>
   );
 }
 
-// ── Storage bar ────────────────────────────────────────────────────────────
-function StorageBar({ used, total }) {
-  if (!total) return <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>Unknown capacity</span>;
-  const pct = Math.min(100, Math.round((used / total) * 100));
-  const barColor = pct > 85 ? '#ef4444' : pct > 65 ? '#f59e0b' : '#10b981';
+function CopyIdButton({ id }) {
+  const [copied, setCopied] = useState(false);
+  const handleCopy = () => {
+    if (!id) return;
+    navigator.clipboard.writeText(id);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 120 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-        <span>{formatBytes(used || 0)} used</span>
-        <span>{pct}%</span>
-      </div>
-      <div style={{ height: 5, borderRadius: 4, background: 'rgba(255,255,255,0.06)', overflow: 'hidden' }}>
-        <div style={{ width: `${pct}%`, height: '100%', borderRadius: 4, background: barColor, transition: 'width 0.5s ease' }} />
-      </div>
-      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{formatBytes(total)} total</div>
-    </div>
+    <button
+      type="button"
+      onClick={handleCopy}
+      title={copied ? "Copied!" : "Copy Device ID"}
+      className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-blue-500 dark:hover:text-blue-400 transition-colors cursor-pointer"
+    >
+      {copied ? (
+        <span className="text-emerald-500 font-medium text-[11px]">✓ Copied</span>
+      ) : (
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+      )}
+    </button>
   );
 }
 
-// ── Main Page ──────────────────────────────────────────────────────────────
-import { WorkspaceAuditPage } from './WorkspaceAuditPage.jsx';
+function StorageBar({ used, total, free }) {
+  const totalNum = Number(total) || 0;
+  const usedNum = Number(used) || 0;
+  const freeNum = (free !== undefined && free !== null && free !== '') 
+    ? Number(free) 
+    : Math.max(0, totalNum - usedNum);
+
+  if (!totalNum) return <span className="text-xs text-slate-400">Unknown capacity</span>;
+
+  // Percentage of storage USED
+  const usedRatio = (usedNum / totalNum) * 100;
+  const usedPct = usedRatio > 0 && usedRatio < 1 
+    ? parseFloat(usedRatio.toFixed(1)) 
+    : Math.min(100, Math.round(usedRatio));
+
+  // Percentage of storage FREE / AVAILABLE
+  const freeRatio = (freeNum / totalNum) * 100;
+  const freePct = freeRatio > 0 && freeRatio < 1
+    ? parseFloat(freeRatio.toFixed(1))
+    : Math.max(0, Math.min(100, Math.round(freeRatio)));
+
+  const barColor = usedPct > 85 ? 'bg-rose-500' : usedPct > 65 ? 'bg-amber-500' : 'bg-blue-600';
+
+  return (
+    <div className="flex flex-col gap-1.5 min-w-[210px]">
+      <div className="flex items-center justify-between text-xs">
+        <span className="font-semibold text-slate-700 dark:text-slate-200">
+          {formatBytes(usedNum)} used ({usedPct}%)
+        </span>
+        <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+          {formatBytes(freeNum)} free ({freePct}%)
+        </span>
+      </div>
+      <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden p-0.5 border border-slate-300/40 dark:border-slate-700/50">
+        <div
+          className={`h-full rounded-full ${barColor} transition-all duration-500`}
+          style={{ width: `${Math.max(usedPct > 0 ? 2 : 0, usedPct)}%` }}
+        />
+      </div>
+      <div className="flex justify-between text-[11px] text-slate-400">
+        <span>Capacity</span>
+        <span>{formatBytes(totalNum)} total</span>
+      </div>
+    </div>
+  );
+}
 
 export default function WorkspacePage() {
   const { id } = useParams();
@@ -199,7 +224,7 @@ export default function WorkspacePage() {
   const [allFolders, setAllFolders] = useState([]);
   const [allFiles, setAllFiles] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedItems, setSelectedItems] = useState(new Set()); // set of "type:id" strings
+  const [selectedItems, setSelectedItems] = useState(new Set());
   const [modalAccessLevel, setModalAccessLevel] = useState('READ');
   const [modalSaving, setModalSaving] = useState(false);
   const [modalError, setModalError] = useState('');
@@ -213,7 +238,7 @@ export default function WorkspacePage() {
 
   // Delete Workspace Modal State
   const [showDeleteModal, setShowDeleteModal] = useState(false);
-  const [deleteStep, setDeleteStep] = useState('request'); // 'request' | 'confirm'
+  const [deleteStep, setDeleteStep] = useState('request');
   const [deleteCode, setDeleteCode] = useState('');
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [deleteError, setDeleteError] = useState('');
@@ -307,7 +332,6 @@ export default function WorkspacePage() {
       });
       await membersApi.updatePermissionsBulk(id, selectedMember.auth_user_id, permissions);
       setSelectedItems(new Set());
-      // Refresh the existing permissions list
       const permRes = await membersApi.getPermissions(id, selectedMember.auth_user_id);
       setExistingPermissions(permRes.data?.permissions || []);
       alert('Permissions updated successfully.');
@@ -354,60 +378,48 @@ export default function WorkspacePage() {
   const onlineCount = devices.filter(d => d.status === 'ONLINE').length;
 
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', background: 'var(--bg-primary)' }}>
-      <Sidebar active="/workspaces" />
-
-      <main style={{ flex: 1, padding: '40px 48px', overflowY: 'auto', animation: 'fadeInUp 0.4s ease both' }}>
-
-        {/* Back nav */}
-        <button
-          id="back-to-dashboard"
-          type="button"
-          onClick={() => navigate('/dashboard')}
-          style={{
-            display: 'inline-flex', alignItems: 'center', gap: 6,
-            background: 'transparent', border: 'none', cursor: 'pointer',
-            color: 'var(--text-muted)', fontSize: '0.8125rem', marginBottom: 24, padding: 0,
-          }}
-        >
-          <ArrowLeftIcon /> Back to Dashboard
-        </button>
-
+    <AppLayout
+      active="/workspaces"
+      breadcrumbs={[
+        { label: 'Workspaces', path: '/dashboard' },
+        { label: workspace?.name || 'Workspace' },
+      ]}
+    >
+      <div className="space-y-6">
         {loading ? (
-          <div style={{ color: 'var(--text-muted)', padding: '48px 0', textAlign: 'center' }}>Loading workspace…</div>
+          <div className="text-center py-20 text-slate-400">Loading workspace…</div>
         ) : error ? (
-          <div className="alert alert-error" style={{ marginBottom: 24 }}>{error}</div>
+          <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 text-sm">{error}</div>
         ) : !workspace ? (
-          <div style={{ color: 'var(--text-muted)', textAlign: 'center', padding: 48 }}>Workspace not found.</div>
+          <div className="text-center py-20 text-slate-400">Workspace not found.</div>
         ) : (
           <>
             {/* Header */}
-            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 32, gap: 24 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-                <div style={{
-                  width: 52, height: 52, borderRadius: 14,
-                  background: 'linear-gradient(135deg, rgba(59,130,246,0.2), rgba(139,92,246,0.2))',
-                  border: '1px solid rgba(59,130,246,0.2)',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-blue)',
-                }}>
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
+              <div className="flex items-center gap-4">
+                <div className="w-14 h-14 rounded-2xl bg-blue-500/10 dark:bg-blue-500/20 border border-blue-500/20 flex items-center justify-center text-blue-500 shrink-0">
                   <FolderIcon />
                 </div>
                 <div>
-                  <h1 style={{ fontSize: '1.625rem', fontWeight: 800, letterSpacing: '-0.03em', marginBottom: 2 }}>
-                    {workspace.name}
-                  </h1>
-                  <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem' }}>
-                    {workspace.description || 'No description'} · <span style={{ color: 'var(--accent-green)' }}>{workspace.status}</span>
+                  <div className="flex items-center gap-3">
+                    <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
+                      {workspace.name}
+                    </h1>
+                    <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
+                      {workspace.status}
+                    </span>
+                  </div>
+                  <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+                    {workspace.description || 'No description provided'}
                   </p>
                 </div>
               </div>
 
-              <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+              <div className="flex items-center gap-2.5 flex-wrap">
                 <button
                   id="browse-files-btn"
                   type="button"
-                  className="btn btn-primary"
-                  style={{ width: 'auto', padding: '8px 14px', gap: 6, fontSize: '0.8125rem' }}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-600/20 transition-all cursor-pointer"
                   onClick={() => navigate(`/workspaces/${id}/files`)}
                 >
                   <FolderIcon /> Browse Files
@@ -415,8 +427,7 @@ export default function WorkspacePage() {
                 <button
                   id="transfers-btn"
                   type="button"
-                  className="btn btn-outline"
-                  style={{ width: 'auto', padding: '8px 14px', gap: 6, fontSize: '0.8125rem', color: 'var(--text-primary)' }}
+                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-all cursor-pointer"
                   onClick={() => navigate(`/workspaces/${id}/progress`)}
                 >
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg> Transfers
@@ -424,8 +435,7 @@ export default function WorkspacePage() {
                 <button
                   id="refresh-workspace"
                   type="button"
-                  className="btn btn-outline"
-                  style={{ width: 'auto', padding: '8px 14px', gap: 6, fontSize: '0.8125rem' }}
+                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-all cursor-pointer"
                   onClick={load}
                 >
                   <RefreshIcon /> Refresh
@@ -434,8 +444,7 @@ export default function WorkspacePage() {
                   <button
                     id="delete-workspace-btn"
                     type="button"
-                    className="btn btn-outline"
-                    style={{ width: 'auto', padding: '8px 14px', gap: 6, fontSize: '0.8125rem', borderColor: '#ef4444', color: '#ef4444' }}
+                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 border border-rose-500/20 transition-all cursor-pointer"
                     onClick={() => {
                       setDeleteStep('request');
                       setDeleteCode('');
@@ -450,37 +459,45 @@ export default function WorkspacePage() {
             </div>
 
             {/* Stats row */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16, marginBottom: 32 }}>
-              {[
-                {
-                  icon: <ServerIcon />, color: 'blue',
-                  value: `${onlineCount} / ${devices.length}`,
-                  label: 'Devices Online',
-                },
-                {
-                  icon: <UsersIcon />, color: 'purple',
-                  value: members.length || '—',
-                  label: 'Members',
-                },
-                {
-                  icon: <HardDriveIcon />, color: 'cyan',
-                  value: formatBytes(devices.reduce((sum, d) => sum + (d.total_storage_bytes || 0), 0)),
-                  label: 'Total Storage',
-                },
-              ].map((s, i) => (
-                <div className="stat-card" key={i}>
-                  <div className={`stat-icon ${s.color}`} style={{ width: 36, height: 36 }}>{s.icon}</div>
-                  <div className="stat-value" style={{ fontSize: '1.5rem' }}>{s.value}</div>
-                  <div className="stat-label">{s.label}</div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800/80 shadow-sm flex items-center gap-4">
+                <div className="w-12 h-12 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center">
+                  <ServerIcon />
                 </div>
-              ))}
+                <div>
+                  <div className="text-2xl font-bold text-slate-900 dark:text-slate-100">{onlineCount} / {devices.length}</div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5">Devices Online</div>
+                </div>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800/80 shadow-sm flex items-center gap-4">
+                <div className="w-12 h-12 rounded-xl bg-purple-500/10 text-purple-500 flex items-center justify-center">
+                  <UsersIcon />
+                </div>
+                <div>
+                  <div className="text-2xl font-bold text-slate-900 dark:text-slate-100">{members.length || '—'}</div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5">Members</div>
+                </div>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800/80 shadow-sm flex items-center gap-4">
+                <div className="w-12 h-12 rounded-xl bg-cyan-500/10 text-cyan-500 flex items-center justify-center">
+                  <HardDriveIcon />
+                </div>
+                <div>
+                  <div className="text-2xl font-bold text-slate-900 dark:text-slate-100">
+                    {formatBytes(devices.reduce((sum, d) => sum + (d.total_storage_bytes || 0), 0))}
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5">Total Storage</div>
+                </div>
+              </div>
             </div>
 
             {/* Tabs */}
-            <div style={{ display: 'flex', gap: 4, marginBottom: 24, borderBottom: '1px solid var(--border-default)', paddingBottom: 0 }}>
+            <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-1">
               {[
-                { id: 'devices', label: 'Devices', icon: <ServerIcon /> },
-                { id: 'members', label: 'Members', icon: <UsersIcon /> },
+                { id: 'devices', label: 'Devices', count: devices.length, icon: <ServerIcon /> },
+                { id: 'members', label: 'Members', count: members.length, icon: <UsersIcon /> },
                 { id: 'audit', label: 'Audit Logs', icon: <ActivityIcon /> },
               ].map(tab => (
                 <button
@@ -488,440 +505,351 @@ export default function WorkspacePage() {
                   id={`tab-${tab.id}`}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  style={{
-                    display: 'flex', alignItems: 'center', gap: 6,
-                    padding: '10px 16px',
-                    background: 'transparent', border: 'none',
-                    borderBottom: activeTab === tab.id ? '2px solid var(--accent-blue)' : '2px solid transparent',
-                    color: activeTab === tab.id ? 'var(--text-primary)' : 'var(--text-muted)',
-                    fontWeight: activeTab === tab.id ? 600 : 400,
-                    fontSize: '0.875rem', cursor: 'pointer',
-                    marginBottom: '-1px', transition: 'all 0.15s',
-                  }}
+                  className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-sm transition-all cursor-pointer ${
+                    activeTab === tab.id
+                      ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/20'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/50'
+                  }`}
                 >
-                  {tab.icon} {tab.label}
-                  {tab.id === 'devices' && (
-                    <span style={{
-                      fontSize: '0.7rem', fontWeight: 700,
-                      padding: '1px 6px', borderRadius: 10,
-                      background: 'rgba(59,130,246,0.12)', color: 'var(--accent-blue)',
-                    }}>{devices.length}</span>
-                  )}
-                  {tab.id === 'members' && members.length > 0 && (
-                    <span style={{
-                      fontSize: '0.7rem', fontWeight: 700,
-                      padding: '1px 6px', borderRadius: 10,
-                      background: 'rgba(139,92,246,0.12)', color: 'var(--accent-purple)',
-                    }}>{members.length}</span>
+                  {tab.icon}
+                  <span>{tab.label}</span>
+                  {tab.count !== undefined && (
+                    <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
+                      activeTab === tab.id ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                    }`}>
+                      {tab.count}
+                    </span>
                   )}
                 </button>
               ))}
             </div>
 
-            {/* ── Devices tab ── */}
+            {/* ── Devices Tab ── */}
             {activeTab === 'devices' && (
-              <>
+              <div className="space-y-4">
                 {devices.length === 0 ? (
-                  <div className="empty-state">
-                    <ServerIcon />
-                    <h3>No Devices Connected</h3>
-                    <p>
-                      Install the MSPK Connector on a Windows PC, sign in, and select this workspace
-                      to register it as a storage device.
-                    </p>
+                  <div className="text-center py-16 px-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+                    <div className="w-14 h-14 rounded-2xl bg-blue-500/10 text-blue-500 flex items-center justify-center mx-auto">
+                      <ServerIcon />
+                    </div>
+                    <div className="max-w-md mx-auto space-y-1">
+                      <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">No Devices Connected</h3>
+                      <p className="text-sm text-slate-500 dark:text-slate-400">
+                        Install the MyStor Connector on a Windows PC, sign in, and select this workspace to register it as a storage device.
+                      </p>
+                    </div>
                     <a
                       href="http://localhost:5000/api/connector/download/latest"
                       download
-                      className="btn btn-primary"
-                      style={{ width: 'auto', padding: '10px 20px', textDecoration: 'none' }}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-600/20 transition-all"
                     >
                       Download Connector
                     </a>
                   </div>
                 ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <div className="space-y-3">
                     {devices.map(device => (
                       <div
                         key={device.id}
-                        style={{
-                          background: 'var(--bg-card)',
-                          border: '1px solid var(--border-default)',
-                          borderRadius: 14,
-                          padding: '20px 24px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 20,
-                          transition: 'border-color 0.2s',
-                          ...(device.status === 'ONLINE' ? { borderColor: 'rgba(16,185,129,0.2)' } : {}),
-                        }}
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 transition-all shadow-sm"
                       >
-                        {/* Device icon */}
-                        <div style={{
-                          width: 44, height: 44, borderRadius: 12, flexShrink: 0,
-                          background: device.status === 'ONLINE'
-                            ? 'rgba(16,185,129,0.1)'
-                            : 'rgba(100,116,139,0.1)',
-                          display: 'flex', alignItems: 'center', justifyContent: 'center',
-                          color: device.status === 'ONLINE' ? '#10B981' : 'var(--text-muted)',
-                        }}>
-                          <ServerIcon />
-                        </div>
-
-                        {/* Device info */}
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
-                            <span style={{ fontWeight: 700, fontSize: '0.9375rem' }}>{device.device_name}</span>
-                            <StatusBadge status={device.status} />
-                            <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', background: 'var(--bg-secondary)', padding: '2px 7px', borderRadius: 6 }}>
-                              {device.os_type}
-                            </span>
+                        <div className="flex items-center gap-4 min-w-0">
+                          <div className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
+                            device.status === 'ONLINE' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-slate-500/10 text-slate-400'
+                          }`}>
+                            <ServerIcon />
                           </div>
-                          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center' }}>
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                              <span style={{ color: 'var(--text-secondary)', fontSize: '0.75rem' }}>Connector ID:</span>
-                              <code style={{
-                                fontFamily: 'monospace',
-                                fontSize: '0.72rem',
-                                background: 'rgba(59,130,246,0.1)',
-                                color: 'var(--accent-blue)',
-                                border: '1px solid rgba(59,130,246,0.2)',
-                                padding: '1px 6px',
-                                borderRadius: 4,
-                                userSelect: 'all'
-                              }}>
-                                {device.uuid || `#${device.id}`}
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2.5 flex-wrap">
+                              <span className="font-bold text-sm text-slate-900 dark:text-slate-100 truncate">{device.device_name}</span>
+                              <StatusBadge status={device.status} />
+                              <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+                                {device.os_type || 'Windows'}
+                              </span>
+                            </div>
+                            <div className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 flex items-center gap-2 flex-wrap">
+                              <span className="font-medium text-slate-400">Device ID:</span>
+                              <code className="font-mono text-xs text-blue-600 dark:text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded-md border border-blue-500/20 select-all">
+                                {device.uuid || device.device_unique_id || `#${device.id}`}
                               </code>
-                            </span>
-                            {device.storage_path && (
-                              <span style={{ fontFamily: 'monospace', fontSize: '0.75rem' }}>📁 {device.storage_path}</span>
-                            )}
-                            <span>Last seen: {timeAgo(device.last_seen)}</span>
+                              <CopyIdButton id={device.uuid || device.device_unique_id || `#${device.id}`} />
+                            </div>
                           </div>
                         </div>
 
-                        {/* Storage bar */}
-                        <div style={{ minWidth: 160, flexShrink: 0 }}>
+                        <div className="flex items-center gap-6 self-end sm:self-center">
                           <StorageBar
                             used={device.used_space}
                             total={device.total_storage_bytes}
+                            free={device.free_space}
                           />
+                          {isOwner && (
+                            <button
+                              id={`remove-device-${device.id}`}
+                              type="button"
+                              title="Remove device"
+                              onClick={() => handleDeleteDevice(device.id)}
+                              className="p-2 rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                            >
+                              <TrashIcon />
+                            </button>
+                          )}
                         </div>
-
-                        {/* Remove button */}
-                        {isOwner && (
-                          <button
-                            id={`remove-device-${device.id}`}
-                            type="button"
-                            title="Remove device"
-                            onClick={() => handleDeleteDevice(device.id)}
-                            style={{
-                              background: 'transparent', border: 'none', cursor: 'pointer',
-                              color: 'var(--text-muted)', padding: 6, borderRadius: 6,
-                              flexShrink: 0, transition: 'color 0.15s, background 0.15s',
-                            }}
-                            onMouseOver={e => { e.currentTarget.style.color = '#ef4444'; e.currentTarget.style.background = 'rgba(239,68,68,0.08)'; }}
-                            onMouseOut={e => { e.currentTarget.style.color = 'var(--text-muted)'; e.currentTarget.style.background = 'transparent'; }}
-                          >
-                            <TrashIcon />
-                          </button>
-                        )}
                       </div>
                     ))}
                   </div>
                 )}
-              </>
+              </div>
             )}
 
-            {/* ── Members tab ── */}
+            {/* ── Members Tab ── */}
             {activeTab === 'members' && (
-              <>
-                {/* Add Member Modal */}
-                {showAddMember && (
-                  <div style={{
-                    position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60,
-                  }} onClick={() => { setShowAddMember(false); setAddError(''); setAddEmail(''); }}>
-                    <div onClick={e => e.stopPropagation()} style={{
-                      background: 'var(--bg-card)', border: '1px solid var(--border-default)',
-                      borderRadius: 14, padding: 28, width: 380,
-                    }}>
-                      <h3 style={{ fontWeight: 700, marginBottom: 4 }}>Add Member</h3>
-                      <p style={{ color: 'var(--text-muted)', fontSize: '0.8rem', marginBottom: 16 }}>
-                        Enter the MSPK account email of the person you want to add.
-                      </p>
-                      <input
-                        id="add-member-email"
-                        className="form-input"
-                        type="email"
-                        placeholder="user@example.com"
-                        value={addEmail}
-                        onChange={e => setAddEmail(e.target.value)}
-                        onKeyDown={e => e.key === 'Enter' && handleAddMember()}
-                        autoFocus
-                        style={{ marginBottom: 12 }}
-                      />
-                      <label style={{ fontSize: '0.8rem', fontWeight: 600, display: 'block', marginBottom: 4, color: 'var(--text-primary)' }}>Storage Limit (GB)</label>
-                      <input
-                        className="form-input"
-                        type="number"
-                        step="0.1"
-                        placeholder="e.g. 5 (Leave empty for unlimited)"
-                        value={addLimitGB}
-                        onChange={e => setAddLimitGB(e.target.value)}
-                        onKeyDown={e => e.key === 'Enter' && handleAddMember()}
-                        style={{ marginBottom: 16 }}
-                      />
-                      {addError && <div style={{ color: '#fca5a5', fontSize: '0.78rem', marginBottom: 10 }}>{addError}</div>}
-                      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                        <button className="btn btn-outline" style={{ width: 'auto', padding: '8px 14px', fontSize: '0.8125rem' }}
-                          onClick={() => { setShowAddMember(false); setAddError(''); setAddEmail(''); setAddLimitGB(''); }}>Cancel</button>
-                        <button id="confirm-add-member" className="btn btn-primary" style={{ width: 'auto', padding: '8px 14px', fontSize: '0.8125rem' }}
-                          onClick={handleAddMember} disabled={addingMember || !addEmail.trim()}>
-                          {addingMember ? 'Adding…' : 'Add Member'}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-                  <span style={{ color: 'var(--text-muted)', fontSize: '0.875rem' }}>{members.length} member{members.length !== 1 ? 's' : ''}</span>
+              <div className="space-y-4">
+                <div className="flex justify-between items-center">
+                  <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
+                    {members.length} member{members.length !== 1 ? 's' : ''}
+                  </span>
                   {isOwner && (
-                    <button id="add-member-btn" className="btn btn-primary"
-                      style={{ width: 'auto', padding: '8px 14px', gap: 6, fontSize: '0.8125rem' }}
-                      onClick={() => setShowAddMember(true)}>
+                    <button
+                      id="add-member-btn"
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-600/20 transition-all cursor-pointer"
+                      onClick={() => setShowAddMember(true)}
+                    >
                       + Add Member
                     </button>
                   )}
                 </div>
 
                 {members.length === 0 ? (
-                  <div className="empty-state">
-                    <UsersIcon />
-                    <h3>No Members Yet</h3>
-                    <p>Add members to this workspace by their MSPK account email.</p>
+                  <div className="text-center py-16 px-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-2">
+                    <div className="w-12 h-12 rounded-2xl bg-purple-500/10 text-purple-500 flex items-center justify-center mx-auto">
+                      <UsersIcon />
+                    </div>
+                    <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">No Members Yet</h3>
+                    <p className="text-sm text-slate-500 dark:text-slate-400">Add members to this workspace by their MyStor email.</p>
                   </div>
                 ) : (
-                  <div style={{
-                    background: 'var(--bg-card)',
-                    border: '1px solid var(--border-default)',
-                    borderRadius: 14, overflow: 'hidden',
-                  }}>
+                  <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden divide-y divide-slate-100 dark:divide-slate-800/60 shadow-sm">
                     {members.map((m, i) => (
-                      <div key={m.id || i} style={{
-                        display: 'flex', alignItems: 'center', gap: 14,
-                        padding: '14px 20px',
-                        borderBottom: i < members.length - 1 ? '1px solid var(--border-default)' : 'none',
-                      }}>
-                        <div style={{
-                          width: 36, height: 36, borderRadius: '50%',
-                          background: 'var(--gradient-brand)',
-                          display: 'flex', alignItems: 'center', justifyContent: 'center',
-                          fontSize: '0.8rem', fontWeight: 700, color: 'white', flexShrink: 0,
-                        }}>
-                          {(m.name || m.email || 'U')[0].toUpperCase()}
-                        </div>
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>{m.name || m.email || `User ${m.auth_user_id?.slice(0, 8)}`}</div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
-                            <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontFamily: 'monospace' }}>{m.auth_user_id?.slice(0, 16)}…</span>
-                            <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>•</span>
-                            <span 
-                              style={{ 
-                                color: 'var(--text-muted)', 
-                                fontSize: '0.75rem',
-                                cursor: isOwner && !m.is_owner ? 'pointer' : 'default',
-                                textDecoration: isOwner && !m.is_owner ? 'underline dotted' : 'none'
-                              }}
-                              title={isOwner && !m.is_owner ? "Click to change storage limit" : ""}
-                              onClick={() => isOwner && !m.is_owner && handleOpenStorageLimit(m)}
-                            >
-                              Quota: {m.is_owner ? 'Unlimited' : (m.storage_limit_bytes ? `${(m.storage_limit_bytes / 1073741824).toFixed(1)} GB` : 'Unlimited')}
-                            </span>
+                      <div key={m.id || i} className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4.5 hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors">
+                        <div className="flex items-center gap-3.5 min-w-0">
+                          <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center text-xs font-bold text-white shrink-0 shadow-sm">
+                            {(m.name || m.email || 'U')[0].toUpperCase()}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-semibold text-sm text-slate-900 dark:text-slate-100 truncate">
+                              {m.name || m.email || `User ${m.auth_user_id?.slice(0, 8)}`}
+                            </div>
+                            <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                              <span className="font-mono text-[11px]">{m.auth_user_id?.slice(0, 14)}…</span>
+                              <span>•</span>
+                              <span
+                                className={`${isOwner && !m.is_owner ? 'cursor-pointer hover:text-blue-400 underline decoration-dotted' : ''}`}
+                                title={isOwner && !m.is_owner ? 'Click to change storage limit' : ''}
+                                onClick={() => isOwner && !m.is_owner && handleOpenStorageLimit(m)}
+                              >
+                                Quota: {m.is_owner ? 'Unlimited' : (m.storage_limit_bytes ? `${(m.storage_limit_bytes / 1073741824).toFixed(1)} GB` : 'Unlimited')}
+                              </span>
+                            </div>
                           </div>
                         </div>
-                        <span style={{
-                          fontSize: '0.75rem', fontWeight: 600, padding: '3px 10px',
-                          borderRadius: 20,
-                          background: m.status === 'ACTIVE' ? 'rgba(16,185,129,0.1)' : 'rgba(100,116,139,0.1)',
-                          color: m.status === 'ACTIVE' ? 'var(--accent-green)' : 'var(--text-muted)',
-                          border: m.status === 'ACTIVE' ? '1px solid rgba(16,185,129,0.2)' : '1px solid rgba(100,116,139,0.2)',
-                          marginRight: 8
-                        }}>
-                          {m.status === 'ACTIVE' ? 'Active' : 'Inactive'}
-                        </span>
-                        <span style={{
-                          fontSize: '0.75rem', fontWeight: 600, padding: '3px 10px',
-                          borderRadius: 20, background: 'rgba(139,92,246,0.1)',
-                          color: 'var(--accent-purple)', border: '1px solid rgba(139,92,246,0.2)',
-                          marginRight: 8
-                        }}>
-                          {m.role_name || 'Member'}
-                        </span>
-                        {isOwner && !m.is_owner && (
-                          <button
-                            className="btn btn-outline"
-                            style={{ 
-                              width: 'auto', padding: '6px 12px', fontSize: '0.75rem',
-                              opacity: m.status === 'ACTIVE' ? 1 : 0.5,
-                              cursor: m.status === 'ACTIVE' ? 'pointer' : 'not-allowed',
-                              marginRight: 8
-                            }}
-                            disabled={m.status !== 'ACTIVE'}
-                            onClick={() => handleManagePermissions(m)}
-                          >
-                            Permissions
-                          </button>
-                        )}
-                        {isOwner && m.auth_user_id !== user?.userId && m.auth_user_id !== user?.id && m.auth_user_id !== user?.sub && (
-                          <button
-                            id={`remove-member-${m.auth_user_id}`}
-                            title="Remove member"
-                            onClick={() => handleRemoveMember(m.auth_user_id)}
-                            style={{
-                              background: 'transparent', border: 'none', cursor: 'pointer',
-                              color: 'var(--text-muted)', padding: 6, borderRadius: 6,
-                              flexShrink: 0, transition: 'color 0.15s',
-                            }}
-                            onMouseOver={e => { e.currentTarget.style.color = '#ef4444'; }}
-                            onMouseOut={e => { e.currentTarget.style.color = 'var(--text-muted)'; }}
-                          >
-                            <TrashIcon />
-                          </button>
-                        )}
+
+                        <div className="flex items-center gap-2.5 self-end sm:self-center">
+                          <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                            m.status === 'ACTIVE' 
+                              ? 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20' 
+                              : 'bg-slate-500/10 text-slate-400 border border-slate-500/20'
+                          }`}>
+                            {m.status === 'ACTIVE' ? 'Active' : 'Inactive'}
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-500/10 text-purple-400 border border-purple-500/20">
+                            {m.role_name || 'Member'}
+                          </span>
+
+                          {isOwner && !m.is_owner && (
+                            <button
+                              className="px-3 py-1 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 disabled:opacity-40 transition-colors cursor-pointer"
+                              disabled={m.status !== 'ACTIVE'}
+                              onClick={() => handleManagePermissions(m)}
+                            >
+                              Permissions
+                            </button>
+                          )}
+
+                          {isOwner && m.auth_user_id !== user?.userId && m.auth_user_id !== user?.id && m.auth_user_id !== user?.sub && (
+                            <button
+                              id={`remove-member-${m.auth_user_id}`}
+                              title="Remove member"
+                              onClick={() => handleRemoveMember(m.auth_user_id)}
+                              className="p-1.5 rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                            >
+                              <TrashIcon />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     ))}
                   </div>
                 )}
-              </>
+              </div>
             )}
 
-            {/* Audit tab */}
+            {/* ── Audit Logs Tab ── */}
             {activeTab === 'audit' && (
               <WorkspaceAuditPage />
             )}
           </>
         )}
-      </main>
+      </div>
 
-      {/* Bulk Permissions Modal */}
+      {/* ── Add Member Modal ── */}
+      {showAddMember && (
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4" onClick={() => { setShowAddMember(false); setAddError(''); setAddEmail(''); }}>
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-2xl space-y-4" onClick={e => e.stopPropagation()}>
+            <div>
+              <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">Add Member</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Enter the MyStor account email of the person you want to add.</p>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Email Address</label>
+                <input
+                  id="add-member-email"
+                  type="email"
+                  placeholder="user@example.com"
+                  value={addEmail}
+                  onChange={e => setAddEmail(e.target.value)}
+                  onKeyDown={e => e.key === 'Enter' && handleAddMember()}
+                  autoFocus
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Storage Limit (GB)</label>
+                <input
+                  type="number"
+                  step="0.1"
+                  placeholder="e.g. 5 (Leave empty for unlimited)"
+                  value={addLimitGB}
+                  onChange={e => setAddLimitGB(e.target.value)}
+                  onKeyDown={e => e.key === 'Enter' && handleAddMember()}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                />
+              </div>
+            </div>
+
+            {addError && <div className="text-xs text-rose-500">{addError}</div>}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
+                onClick={() => { setShowAddMember(false); setAddError(''); setAddEmail(''); setAddLimitGB(''); }}
+              >
+                Cancel
+              </button>
+              <button
+                id="confirm-add-member"
+                type="button"
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-600/20 disabled:opacity-50 transition-colors cursor-pointer"
+                onClick={handleAddMember}
+                disabled={addingMember || !addEmail.trim()}
+              >
+                {addingMember ? 'Adding…' : 'Add Member'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Bulk Permissions Modal ── */}
       {showPermissionsModal && selectedMember && (
-        <div style={{
-          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60,
-          fontFamily: 'Inter, system-ui, sans-serif'
-        }} onClick={() => setShowPermissionsModal(false)}>
-          <div onClick={e => e.stopPropagation()} style={{
-            background: 'var(--bg-card)', border: '1px solid var(--border-default)',
-            borderRadius: 14, padding: 28, width: 500, maxHeight: '85vh',
-            display: 'flex', flexDirection: 'column'
-          }}>
-            <h3 style={{ fontWeight: 700, marginBottom: 4 }}>Manage Permissions</h3>
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.8rem', marginBottom: 16 }}>
-              Set file and folder permissions for <strong>{selectedMember.name || selectedMember.email}</strong>.
-            </p>
-
-            <div style={{ marginBottom: 12 }}>
-              <input
-                className="form-input"
-                type="text"
-                placeholder="Search files & folders..."
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-                style={{ width: '100%' }}
-              />
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4" onClick={() => setShowPermissionsModal(false)}>
+          <div className="w-full max-w-lg max-h-[85vh] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-2xl flex flex-col space-y-4" onClick={e => e.stopPropagation()}>
+            <div>
+              <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">Manage Permissions</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                Configure item access for <strong className="text-slate-700 dark:text-slate-200">{selectedMember.name || selectedMember.email}</strong>.
+              </p>
             </div>
 
-            <div style={{
-              flex: 1, overflowY: 'auto', border: '1px solid var(--border-default)',
-              borderRadius: 8, padding: 12, marginBottom: 16, background: 'var(--bg-primary)',
-              maxHeight: 250
-            }}>
-              {/* Folders Section */}
-              <div style={{ fontWeight: 600, fontSize: '0.78rem', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 8 }}>
-                Folders
-              </div>
-              {allFolders.filter(f => f.name.toLowerCase().includes(searchQuery.toLowerCase())).map(folder => {
-                const key = `folder:${folder.id}`;
-                return (
-                  <label key={key} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0', cursor: 'pointer', fontSize: '0.875rem' }}>
-                    <input
-                      type="checkbox"
-                      checked={selectedItems.has(key)}
-                      onChange={e => {
-                        const next = new Set(selectedItems);
-                        if (e.target.checked) next.add(key);
-                        else next.delete(key);
-                        setSelectedItems(next);
-                      }}
-                    />
-                    📁 {folder.name}
-                  </label>
-                );
-              })}
+            <input
+              type="text"
+              placeholder="Search files & folders..."
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+            />
 
-              {/* Files Section */}
-              <div style={{ fontWeight: 600, fontSize: '0.78rem', color: 'var(--text-muted)', textTransform: 'uppercase', marginTop: 16, marginBottom: 8 }}>
-                Files
+            <div className="flex-1 overflow-y-auto border border-slate-200 dark:border-slate-800 rounded-xl p-3 bg-slate-50 dark:bg-slate-950 max-h-56 space-y-3">
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-1.5">Folders</div>
+                {allFolders.filter(f => f.name.toLowerCase().includes(searchQuery.toLowerCase())).map(folder => {
+                  const key = `folder:${folder.id}`;
+                  return (
+                    <label key={key} className="flex items-center gap-2.5 py-1 text-xs text-slate-700 dark:text-slate-200 cursor-pointer hover:text-blue-500">
+                      <input
+                        type="checkbox"
+                        checked={selectedItems.has(key)}
+                        onChange={e => {
+                          const next = new Set(selectedItems);
+                          if (e.target.checked) next.add(key);
+                          else next.delete(key);
+                          setSelectedItems(next);
+                        }}
+                        className="rounded border-slate-700 text-blue-600 focus:ring-0"
+                      />
+                      📁 {folder.name}
+                    </label>
+                  );
+                })}
               </div>
-              {allFiles.filter(f => f.name.toLowerCase().includes(searchQuery.toLowerCase())).map(file => {
-                const key = `file:${file.id}`;
-                return (
-                  <label key={key} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0', cursor: 'pointer', fontSize: '0.875rem' }}>
-                    <input
-                      type="checkbox"
-                      checked={selectedItems.has(key)}
-                      onChange={e => {
-                        const next = new Set(selectedItems);
-                        if (e.target.checked) next.add(key);
-                        else next.delete(key);
-                        setSelectedItems(next);
-                      }}
-                    />
-                    📄 {file.name}
-                  </label>
-                );
-              })}
+
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-1.5">Files</div>
+                {allFiles.filter(f => (f.name || f.file_name || '').toLowerCase().includes(searchQuery.toLowerCase())).map(file => {
+                  const key = `file:${file.id}`;
+                  return (
+                    <label key={key} className="flex items-center gap-2.5 py-1 text-xs text-slate-700 dark:text-slate-200 cursor-pointer hover:text-blue-500">
+                      <input
+                        type="checkbox"
+                        checked={selectedItems.has(key)}
+                        onChange={e => {
+                          const next = new Set(selectedItems);
+                          if (e.target.checked) next.add(key);
+                          else next.delete(key);
+                          setSelectedItems(next);
+                        }}
+                        className="rounded border-slate-700 text-blue-600 focus:ring-0"
+                      />
+                      📄 {file.name || file.file_name}
+                    </label>
+                  );
+                })}
+              </div>
             </div>
 
-            {/* Existing Permissions list */}
-            <div style={{ marginTop: 8, marginBottom: 16 }}>
-              <div style={{ fontWeight: 700, fontSize: '0.8rem', color: 'var(--text-primary)', marginBottom: 6 }}>
-                Currently Granted Access
-              </div>
-              <div style={{
-                maxHeight: 120, overflowY: 'auto', border: '1px solid var(--border-default)',
-                borderRadius: 8, padding: 8, background: 'var(--bg-primary)'
-              }}>
+            {/* Existing Permissions */}
+            <div className="space-y-1.5">
+              <div className="text-xs font-bold text-slate-700 dark:text-slate-300">Currently Granted Access</div>
+              <div className="max-h-28 overflow-y-auto border border-slate-200 dark:border-slate-800 rounded-xl p-2 bg-slate-50 dark:bg-slate-950">
                 {existingPermissions.length === 0 ? (
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textAlign: 'center', padding: '8px 0' }}>
-                    No specific file or folder access configured.
-                  </div>
+                  <div className="text-xs text-slate-400 text-center py-2">No individual file or folder access configured.</div>
                 ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <div className="space-y-1.5">
                     {existingPermissions.map(p => (
-                      <div key={`${p.type}:${p.id}`} style={{
-                        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                        fontSize: '0.75rem', padding: '4px 6px', background: 'var(--bg-secondary)',
-                        borderRadius: 6, border: '1px solid var(--border-default)'
-                      }}>
-                        <span style={{ textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', maxWidth: '65%' }}>
+                      <div key={`${p.type}:${p.id}`} className="flex items-center justify-between text-xs px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                        <span className="truncate max-w-[65%] text-slate-700 dark:text-slate-300">
                           {p.type === 'folder' ? '📁' : '📄'} {p.name || `ID ${p.id}`}
                         </span>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <span style={{
-                            fontSize: '0.65rem', fontWeight: 700, padding: '1px 4px', borderRadius: 4,
-                            background: 'rgba(59,130,246,0.1)', color: 'var(--accent-blue)'
-                          }}>
-                            {p.accessLevel}
-                          </span>
+                        <div className="flex items-center gap-2">
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-500/10 text-blue-400">{p.accessLevel}</span>
                           <button
                             type="button"
                             onClick={() => handleRevokePermission(p.type, p.id)}
-                            style={{
-                              background: 'transparent', border: 'none', color: '#ef4444',
-                              cursor: 'pointer', padding: 0, fontSize: '0.7rem', fontWeight: 600
-                            }}
+                            className="text-[11px] font-semibold text-rose-500 hover:underline cursor-pointer"
                           >
                             Revoke
                           </button>
@@ -933,13 +861,12 @@ export default function WorkspacePage() {
               </div>
             </div>
 
-            <div style={{ marginBottom: 20 }}>
-              <label style={{ fontSize: '0.8rem', fontWeight: 600, display: 'block', marginBottom: 6 }}>Permission Level</label>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Permission Level</label>
               <select
-                className="form-input"
                 value={modalAccessLevel}
                 onChange={e => setModalAccessLevel(e.target.value)}
-                style={{ width: '100%', background: 'var(--bg-primary)', color: 'var(--text-primary)' }}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30"
               >
                 <option value="READ">Read</option>
                 <option value="WRITE">Write</option>
@@ -947,13 +874,22 @@ export default function WorkspacePage() {
               </select>
             </div>
 
-            {modalError && <div style={{ color: '#ef4444', fontSize: '0.78rem', marginBottom: 12 }}>{modalError}</div>}
+            {modalError && <div className="text-xs text-rose-500">{modalError}</div>}
 
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-              <button className="btn btn-outline" style={{ width: 'auto', padding: '8px 14px' }}
-                onClick={() => setShowPermissionsModal(false)}>Cancel</button>
-              <button className="btn btn-primary" style={{ width: 'auto', padding: '8px 14px' }}
-                onClick={handleSavePermissions} disabled={modalSaving}>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
+                onClick={() => setShowPermissionsModal(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-600/20 disabled:opacity-50 transition-colors cursor-pointer"
+                onClick={handleSavePermissions}
+                disabled={modalSaving}
+              >
                 {modalSaving ? 'Saving...' : 'Apply Permissions'}
               </button>
             </div>
@@ -961,40 +897,45 @@ export default function WorkspacePage() {
         </div>
       )}
 
-      {/* Storage Limit Modal */}
+      {/* ── Storage Limit Modal ── */}
       {editingLimitMember && (
-        <div style={{
-          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60,
-          fontFamily: 'Inter, system-ui, sans-serif'
-        }} onClick={() => setEditingLimitMember(null)}>
-          <div onClick={e => e.stopPropagation()} style={{
-            background: 'var(--bg-card)', border: '1px solid var(--border-default)',
-            borderRadius: 14, padding: 28, width: 380
-          }}>
-            <h3 style={{ fontWeight: 700, marginBottom: 4 }}>Edit Storage Limit</h3>
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.8rem', marginBottom: 16 }}>
-              Set storage limit for <strong>{editingLimitMember.name || editingLimitMember.email}</strong>.
-            </p>
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4" onClick={() => setEditingLimitMember(null)}>
+          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-2xl space-y-4" onClick={e => e.stopPropagation()}>
+            <div>
+              <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">Edit Storage Limit</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                Configure capacity for <strong className="text-slate-700 dark:text-slate-200">{editingLimitMember.name || editingLimitMember.email}</strong>.
+              </p>
+            </div>
 
-            <label style={{ fontSize: '0.8rem', fontWeight: 600, display: 'block', marginBottom: 6 }}>Storage Limit (GB)</label>
-            <input
-              className="form-input"
-              type="number"
-              step="0.1"
-              placeholder="e.g. 5 (Leave empty for unlimited)"
-              value={limitInputGB}
-              onChange={e => setLimitInputGB(e.target.value)}
-              style={{ marginBottom: 16 }}
-            />
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Storage Limit (GB)</label>
+              <input
+                type="number"
+                step="0.1"
+                placeholder="e.g. 5 (Leave empty for unlimited)"
+                value={limitInputGB}
+                onChange={e => setLimitInputGB(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+              />
+            </div>
 
-            {limitError && <div style={{ color: '#ef4444', fontSize: '0.78rem', marginBottom: 12 }}>{limitError}</div>}
+            {limitError && <div className="text-xs text-rose-500">{limitError}</div>}
 
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-              <button className="btn btn-outline" style={{ width: 'auto', padding: '8px 14px' }}
-                onClick={() => setEditingLimitMember(null)}>Cancel</button>
-              <button className="btn btn-primary" style={{ width: 'auto', padding: '8px 14px' }}
-                onClick={handleSaveStorageLimit} disabled={savingLimit}>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
+                onClick={() => setEditingLimitMember(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-600/20 disabled:opacity-50 transition-colors cursor-pointer"
+                onClick={handleSaveStorageLimit}
+                disabled={savingLimit}
+              >
                 {savingLimit ? 'Saving...' : 'Save Limit'}
               </button>
             </div>
@@ -1002,96 +943,96 @@ export default function WorkspacePage() {
         </div>
       )}
 
-      {/* Delete Workspace Modal */}
+      {/* ── Delete Workspace Modal ── */}
       {showDeleteModal && (
-        <div style={{
-          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60,
-          fontFamily: 'Inter, system-ui, sans-serif'
-        }} onClick={() => !deleteLoading && setShowDeleteModal(false)}>
-          <div onClick={e => e.stopPropagation()} style={{
-            background: 'var(--bg-card)', border: '1px solid var(--border-default)',
-            borderRadius: 14, padding: 28, width: 400
-          }}>
-            <h3 style={{ fontWeight: 700, marginBottom: 8, color: '#ef4444' }}>Delete Workspace</h3>
-            
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4" onClick={() => !deleteLoading && setShowDeleteModal(false)}>
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-2xl space-y-4" onClick={e => e.stopPropagation()}>
+            <h3 className="text-lg font-bold text-rose-500">Delete Workspace</h3>
+
             {deleteStep === 'request' ? (
               <>
-                <p style={{ color: 'var(--text-primary)', fontSize: '0.875rem', lineHeight: 1.5, marginBottom: 16 }}>
-                  Are you absolutely sure you want to delete the workspace <strong>{workspace.name}</strong>?
+                <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                  Are you absolutely sure you want to delete the workspace <strong className="text-slate-900 dark:text-slate-100">{workspace.name}</strong>?
                 </p>
-                <div style={{
-                  background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.2)',
-                  borderRadius: 10, padding: 12, marginBottom: 20, fontSize: '0.8rem', color: '#fca5a5', lineHeight: 1.4
-                }}>
-                  ⚠️ <strong>Warning:</strong> This action is permanent. All devices, files, and members associated with this workspace will be deleted or disconnected immediately.
+                <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-xs text-rose-400 leading-relaxed">
+                  ⚠️ <strong>Warning:</strong> This action is permanent. All devices, files, and members associated with this workspace will be disconnected or removed immediately.
                 </div>
-                <p style={{ color: 'var(--text-muted)', fontSize: '0.8rem', marginBottom: 20 }}>
-                  To proceed, click "Send Code" below. A 6-digit security code will be sent to your email to confirm the deletion.
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  To proceed, click "Send Code" below. A 6-digit security code will be sent to your email to authorize the deletion.
                 </p>
 
-                {deleteError && <div style={{ color: '#ef4444', fontSize: '0.78rem', marginBottom: 12 }}>{deleteError}</div>}
+                {deleteError && <div className="text-xs text-rose-500">{deleteError}</div>}
 
-                <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                  <button className="btn btn-outline" style={{ width: 'auto', padding: '8px 14px' }}
-                    onClick={() => setShowDeleteModal(false)} disabled={deleteLoading}>Cancel</button>
-                  <button className="btn btn-primary" style={{ width: 'auto', padding: '8px 14px', background: '#ef4444', borderColor: '#ef4444' }}
-                    onClick={handleRequestDeleteCode} disabled={deleteLoading}>
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    className="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
+                    onClick={() => setShowDeleteModal(false)}
+                    disabled={deleteLoading}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="px-4 py-2 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white shadow-sm shadow-rose-600/20 disabled:opacity-50 transition-colors cursor-pointer"
+                    onClick={handleRequestDeleteCode}
+                    disabled={deleteLoading}
+                  >
                     {deleteLoading ? 'Sending...' : 'Send Code'}
                   </button>
                 </div>
               </>
             ) : (
               <>
-                <p style={{ color: 'var(--text-primary)', fontSize: '0.875rem', lineHeight: 1.5, marginBottom: 16 }}>
+                <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
                   A verification code has been sent to your email. Enter the 6-digit code below to confirm deletion.
                 </p>
-                
+
                 <input
-                  className="form-input"
                   type="text"
                   maxLength={6}
-                  placeholder="Enter 6-digit code"
+                  placeholder="000000"
                   value={deleteCode}
                   onChange={e => setDeleteCode(e.target.value)}
                   onKeyDown={e => e.key === 'Enter' && handleConfirmDeleteWorkspace()}
-                  style={{ marginBottom: 16, textAlign: 'center', letterSpacing: 4, fontSize: '1.2rem', fontWeight: 'bold' }}
+                  className="w-full text-center text-2xl font-mono tracking-widest py-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-rose-500/30"
                 />
 
-                {deleteError && <div style={{ color: '#ef4444', fontSize: '0.78rem', marginBottom: 12 }}>{deleteError}</div>}
+                {deleteError && <div className="text-xs text-rose-500">{deleteError}</div>}
 
-                <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', alignItems: 'center' }}>
-                  <button 
+                <div className="flex items-center justify-between pt-2">
+                  <button
                     type="button"
                     onClick={handleRequestDeleteCode}
                     disabled={deleteLoading}
-                    style={{
-                      background: 'transparent', border: 'none', color: 'var(--text-muted)',
-                      cursor: 'pointer', fontSize: '0.75rem', textDecoration: 'underline', marginRight: 'auto', padding: 0
-                    }}
+                    className="text-xs text-slate-400 hover:text-slate-200 underline cursor-pointer"
                   >
                     Resend Code
                   </button>
-                  <button className="btn btn-outline" style={{ width: 'auto', padding: '8px 14px' }}
-                    onClick={() => setDeleteStep('request')} disabled={deleteLoading}>Back</button>
-                  <button className="btn btn-primary" style={{ width: 'auto', padding: '8px 14px', background: '#ef4444', borderColor: '#ef4444' }}
-                    onClick={handleConfirmDeleteWorkspace} disabled={deleteLoading || deleteCode.length !== 6}>
-                    {deleteLoading ? 'Confirm Delete' : 'Confirm Delete'}
-                  </button>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      className="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
+                      onClick={() => setDeleteStep('request')}
+                      disabled={deleteLoading}
+                    >
+                      Back
+                    </button>
+                    <button
+                      type="button"
+                      className="px-4 py-2 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white shadow-sm shadow-rose-600/20 disabled:opacity-50 transition-colors cursor-pointer"
+                      onClick={handleConfirmDeleteWorkspace}
+                      disabled={deleteLoading || deleteCode.length !== 6}
+                    >
+                      {deleteLoading ? 'Confirming…' : 'Confirm Delete'}
+                    </button>
+                  </div>
                 </div>
               </>
             )}
           </div>
         </div>
       )}
-
-      {/* Inline keyframes for pulse dot */}
-      <style>{`
-        @keyframes pulse-dot {
-          0%, 100% { opacity: 1; }
-          50% { opacity: 0.4; }
-        }
-      `}</style>
-    </div>
+    </AppLayout>
   );
 }

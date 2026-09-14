@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Sidebar } from './DashboardPage.jsx';
+import AppLayout from '../components/layout/AppLayout.jsx';
 import api from '../api/auth.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { aclApi } from '../api/members.js';
@@ -526,8 +526,27 @@ export default function SharedPage() {
   useEffect(() => {
     setLoading(true);
     api.get('/files/shared')
-      .then(res => setData(res.data?.data || { inbound: [], outbound: [] }))
-      .catch(err => setError(err.response?.data?.message || 'Failed to load shared items.'))
+      .then(res => {
+        const raw = res.data?.data ?? res.data;
+        let inbound = [];
+        let outbound = [];
+
+        if (Array.isArray(raw)) {
+          inbound = raw.map(x => ({ ...x, item_type: x.item_type || 'file' }));
+        } else if (raw && typeof raw === 'object') {
+          inbound = Array.isArray(raw.inbound)
+            ? raw.inbound.map(x => ({ ...x, item_type: x.item_type || 'file' }))
+            : (Array.isArray(raw.data) ? raw.data.map(x => ({ ...x, item_type: x.item_type || 'file' })) : []);
+          outbound = Array.isArray(raw.outbound)
+            ? raw.outbound.map(x => ({ ...x, item_type: x.item_type || 'file' }))
+            : [];
+        }
+        setData({ inbound, outbound });
+      })
+      .catch(err => {
+        setError(err.response?.data?.message || 'Failed to load shared items.');
+        setData({ inbound: [], outbound: [] });
+      })
       .finally(() => setLoading(false));
   }, []);
 
@@ -579,12 +598,16 @@ export default function SharedPage() {
     }
   }
 
-  const items = activeTab === 'inbound' ? data.inbound : data.outbound;
+  const inboundItems = Array.isArray(data?.inbound) ? data.inbound : [];
+  const outboundItems = Array.isArray(data?.outbound) ? data.outbound : [];
+  const items = activeTab === 'inbound' ? inboundItems : outboundItems;
 
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', background: 'var(--bg-primary)' }}>
-      <Sidebar active="/shared" />
-
+    <AppLayout
+      active="/shared"
+      title="Shared Items"
+      subtitle="Manage files and folders shared with you, or shared by you across workspaces"
+    >
       {aclItem && (
         <ACLDrawer 
           workspaceId={aclItem.data.workspace_id} 
@@ -595,136 +618,159 @@ export default function SharedPage() {
         />
       )}
 
-      <main style={{ flex: 1, padding: '40px 48px', overflowY: 'auto', animation: 'fadeInUp 0.4s ease both' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 28 }}>
-          <div>
-            <h1 style={{ fontSize: '1.625rem', fontWeight: 800, letterSpacing: '-0.03em', marginBottom: 2 }}>Shared Items</h1>
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem' }}>
-              Manage files and folders shared with you, or shared by you.
-            </p>
-          </div>
-        </div>
-        
+      <div className="space-y-6">
         {/* Tabs */}
-        <div style={{ display: 'flex', gap: 24, borderBottom: '1px solid var(--border-default)', marginBottom: 24 }}>
+        <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-1">
           <button 
+            type="button"
             onClick={() => setActiveTab('inbound')}
-            style={{ 
-              background: 'none', border: 'none', padding: '0 0 12px 0', cursor: 'pointer', fontSize: '0.9375rem', fontWeight: 600,
-              color: activeTab === 'inbound' ? 'var(--text-primary)' : 'var(--text-muted)',
-              borderBottom: activeTab === 'inbound' ? '2px solid var(--text-primary)' : '2px solid transparent'
-            }}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-sm transition-all cursor-pointer ${
+              activeTab === 'inbound'
+                ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/20'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/50'
+            }`}
           >
-            Shared with me
+            <span>Shared with me</span>
+            <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
+              activeTab === 'inbound' ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+            }`}>
+              {inboundItems.length}
+            </span>
           </button>
           <button 
+            type="button"
             onClick={() => setActiveTab('outbound')}
-            style={{ 
-              background: 'none', border: 'none', padding: '0 0 12px 0', cursor: 'pointer', fontSize: '0.9375rem', fontWeight: 600,
-              color: activeTab === 'outbound' ? 'var(--text-primary)' : 'var(--text-muted)',
-              borderBottom: activeTab === 'outbound' ? '2px solid var(--text-primary)' : '2px solid transparent'
-            }}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-sm transition-all cursor-pointer ${
+              activeTab === 'outbound'
+                ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/20'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/50'
+            }`}
           >
-            Shared by me
+            <span>Shared by me</span>
+            <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
+              activeTab === 'outbound' ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+            }`}>
+              {outboundItems.length}
+            </span>
           </button>
         </div>
 
-        {error && <div className="alert alert-error" style={{ marginBottom: 16 }}>{error}</div>}
+        {error && (
+          <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-500 text-sm">
+            {error}
+          </div>
+        )}
 
         {loading ? (
-          <div style={{ color: 'var(--text-muted)', textAlign: 'center', padding: 48 }}>Loading…</div>
+          <div className="text-center py-20 text-slate-400">Loading shared items…</div>
+        ) : items.length === 0 ? (
+          <div className="text-center py-16 px-4 rounded-2xl bg-white dark:bg-[#0c1322] border border-slate-200/80 dark:border-slate-800/80 shadow-sm space-y-3">
+            <div className="w-12 h-12 rounded-2xl bg-blue-500/10 text-blue-500 flex items-center justify-center mx-auto">
+              <ShieldIcon />
+            </div>
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">No shared items found</h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
+              {activeTab === 'inbound'
+                ? 'When another workspace member shares a file or folder with you, it will appear here.'
+                : 'When you share files or folders with others, they will appear here.'}
+            </p>
+          </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)', borderRadius: 14, overflow: 'hidden' }}>
-              {items.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '64px 20px', color: 'var(--text-muted)' }}>
-                  <div style={{ marginBottom: 16 }}>
-                    <ShieldIcon />
-                  </div>
-                  <div>No shared items found.</div>
-                  <div style={{ fontSize: '0.8rem', marginTop: 8 }}>{activeTab === 'inbound' ? 'When someone shares an item with you, it will appear here.' : 'When you share an item, it will appear here.'}</div>
-                </div>
-              ) : (
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem' }}>
-                  <thead>
-                    <tr style={{ borderBottom: '1px solid var(--border-default)' }}>
-                      <th style={{ textAlign: 'left', padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600, width: '40%' }}>Name</th>
-                      <th style={{ textAlign: 'left', padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600 }}>Workspace</th>
-                      <th style={{ textAlign: 'left', padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600 }}>Access</th>
-                      {activeTab === 'inbound' && <th style={{ textAlign: 'left', padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600 }}>Size</th>}
-                      <th style={{ textAlign: 'right', padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600 }}>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {items.map(f => (
-                      <tr key={f.item_type + '_' + f.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
-                        <td style={{ padding: '11px 16px' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div className="bg-white dark:bg-[#0c1322] rounded-2xl border border-slate-200/80 dark:border-slate-800/80 shadow-sm dark:shadow-slate-950/40 overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm border-collapse">
+                <thead>
+                  <tr className="bg-slate-50/50 dark:bg-slate-900/40 border-b border-slate-200/80 dark:border-slate-800/80 text-xs text-slate-400 uppercase font-semibold tracking-wider">
+                    <th className="py-3.5 px-6">Name</th>
+                    <th className="py-3.5 px-6">Workspace</th>
+                    <th className="py-3.5 px-6">Access</th>
+                    {activeTab === 'inbound' && <th className="py-3.5 px-6">Size</th>}
+                    <th className="py-3.5 px-6 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+                  {items.map(f => (
+                    <tr key={(f.item_type || 'file') + '_' + f.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/20 transition-colors">
+                      <td className="py-4 px-6">
+                        <div className="flex items-center gap-3">
+                          <div className="w-9 h-9 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
                             {f.item_type === 'folder' ? (
-                              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" style={{ color: '#60a5fa' }}><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
+                              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
                             ) : (
-                              <span style={{ color: '#60a5fa' }}><FileIcon /></span>
+                              <FileIcon />
                             )}
-                            <span style={{ fontWeight: 500, fontSize: '0.8125rem' }}>{f.item_type === 'folder' ? f.name : f.file_name}</span>
                           </div>
-                        </td>
-                        <td style={{ padding: '11px 16px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>{f.workspace_name}</td>
-                        <td style={{ padding: '11px 16px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                          <span style={{ background: 'var(--bg-surface)', padding: '2px 6px', borderRadius: 4, fontSize: '0.7rem', fontWeight: 600 }}>
-                            {f.access_level || 'MIXED'}
+                          <span className="font-semibold text-slate-900 dark:text-white text-sm">
+                            {f.item_type === 'folder' ? f.name : f.file_name}
                           </span>
+                        </div>
+                      </td>
+                      <td className="py-4 px-6 text-xs text-slate-500 dark:text-slate-400">
+                        {f.workspace_name || '—'}
+                      </td>
+                      <td className="py-4 px-6">
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+                          {f.access_level || 'READ'}
+                        </span>
+                      </td>
+                      {activeTab === 'inbound' && (
+                        <td className="py-4 px-6 text-xs text-slate-500 dark:text-slate-400 font-mono">
+                          {f.item_type === 'file' ? formatBytes(f.file_size) : '—'}
                         </td>
-                        {activeTab === 'inbound' && <td style={{ padding: '11px 16px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>{f.item_type === 'file' ? formatBytes(f.file_size) : '--'}</td>}
-                        <td style={{ padding: '11px 16px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                            {activeTab === 'outbound' && (
-                              <button
-                                onClick={() => setAclItem({ data: f, type: f.item_type })}
-                                style={{ ...iconBtn, color: 'var(--accent-blue)' }}
-                                title="Manage Access"
-                              >
-                                <ShieldIcon />
-                              </button>
-                            )}
-                            {f.item_type === 'folder' ? (
+                      )}
+                      <td className="py-4 px-6 text-right">
+                        <div className="flex items-center justify-end gap-2">
+                          {activeTab === 'outbound' && (
+                            <button
+                              type="button"
+                              onClick={() => setAclItem({ data: f, type: f.item_type || 'file' })}
+                              className="p-2 rounded-xl text-slate-400 hover:text-blue-500 hover:bg-blue-500/10 transition-colors cursor-pointer"
+                              title="Manage Access"
+                            >
+                              <ShieldIcon />
+                            </button>
+                          )}
+                          {f.item_type === 'folder' ? (
+                            <button 
+                              type="button"
+                              onClick={() => window.open(`/shared/folder/${f.link_share_id}`, '_blank')}
+                              className="p-2 rounded-xl text-slate-400 hover:text-blue-500 hover:bg-blue-500/10 transition-colors cursor-pointer"
+                              title="Open Folder"
+                            >
+                              <EyeIcon />
+                            </button>
+                          ) : (
+                            <>
                               <button 
-                                onClick={() => window.open(`/shared/folder/${f.link_share_id}`, '_blank')}
-                                style={{ ...iconBtn, color: 'var(--text-accent)' }}
-                                title="Open Folder"
+                                type="button"
+                                onClick={() => handleViewFile(f)} 
+                                disabled={downloading === f.id}
+                                className="p-2 rounded-xl text-slate-400 hover:text-blue-500 hover:bg-blue-500/10 transition-colors cursor-pointer disabled:opacity-50"
+                                title="View File"
                               >
                                 <EyeIcon />
                               </button>
-                            ) : (
-                              <>
-                                <button 
-                                  onClick={() => handleViewFile(f)} 
-                                  style={{ ...iconBtn, color: downloading === f.id ? 'var(--text-muted)' : 'var(--text-accent)' }}
-                                  disabled={downloading === f.id}
-                                  title="View"
-                                >
-                                  {downloading === f.id ? <span className="btn-spinner" style={{ width: 14, height: 14, borderWidth: 1 }} /> : <EyeIcon />}
-                                </button>
-                                <button 
-                                  onClick={() => handleDownloadFile(f)} 
-                                  style={{ ...iconBtn, color: downloading === f.id ? 'var(--text-muted)' : 'var(--accent-blue)' }}
-                                  disabled={downloading === f.id}
-                                  title="Download"
-                                >
-                                  <DownloadIcon />
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
+                              <button 
+                                type="button"
+                                onClick={() => handleDownloadFile(f)} 
+                                disabled={downloading === f.id}
+                                className="p-2 rounded-xl text-slate-400 hover:text-blue-500 hover:bg-blue-500/10 transition-colors cursor-pointer disabled:opacity-50"
+                                title="Download File"
+                              >
+                                <DownloadIcon />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
         )}
-      </main>
-    </div>
+      </div>
+    </AppLayout>
   );
 }

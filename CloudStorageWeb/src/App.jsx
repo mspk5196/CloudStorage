@@ -16,6 +16,8 @@ import SharedPage             from './pages/SharedPage.jsx'
 import SharedLinkPage         from './pages/SharedLinkPage.jsx'
 import VerifyInvitePage       from './pages/VerifyInvitePage.jsx'
 import ReleasePage            from './pages/ReleasePage.jsx'
+import LandingPage            from './pages/LandingPage.jsx'
+import FeedbackPage           from './pages/FeedbackPage.jsx'
 import { GoogleOAuthProvider } from '@react-oauth/google';
 
 function Protected({ children }) {
@@ -28,8 +30,8 @@ export default function App() {
   return (
     <GoogleOAuthProvider clientId={googleClientId}>
       <Routes>
-        {/* Public landing & static release page as initial home route */}
-        <Route path="/"                element={<ReleasePage />} />
+        {/* Public landing & releases */}
+        <Route path="/"                element={<LandingPage />} />
         <Route path="/releases"        element={<ReleasePage />} />
         <Route path="/download"        element={<ReleasePage />} />
         <Route path="/login"           element={<LoginPage />} />
@@ -43,6 +45,8 @@ export default function App() {
         <Route path="/dashboard" element={<Protected><DashboardPage /></Protected>} />
         <Route path="/settings"  element={<Protected><SettingsPage /></Protected>} />
         <Route path="/devices"   element={<Protected><DevicesPage /></Protected>} />
+        <Route path="/support"   element={<Protected><FeedbackPage /></Protected>} />
+        <Route path="/feedback"  element={<Protected><FeedbackPage /></Protected>} />
 
         {/* Workspace detail + file browser */}
         <Route path="/workspaces/:id/progress" element={<Protected><ProgressPage /></Protected>} />

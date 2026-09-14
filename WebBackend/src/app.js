@@ -14,6 +14,7 @@ import taskRoutes      from './routes/taskRoutes.js';
 import sharedRoutes    from './routes/sharedRoutes.js';
 import auditRoutes     from './routes/auditRoutes.js';
 import releaseRoutes   from './routes/releaseRoutes.js';
+import supportRoutes   from './routes/supportRoutes.js';
 import { auditMiddleware } from './middleware/auditMiddleware.js';
 import { apiLimiter } from './middleware/rateLimiters.js';
 
@@ -69,6 +70,7 @@ app.use('/api/workspaces/:workspaceId/audit-logs', auditRoutes);
 app.use('/api/devices', deviceRoutes);
 app.use('/api/devices/tasks', taskRoutes);
 app.use('/api/files', fileRoutes);
+app.use('/api/support', supportRoutes);
 
 
 // Health check — tests both API and DB connectivity
