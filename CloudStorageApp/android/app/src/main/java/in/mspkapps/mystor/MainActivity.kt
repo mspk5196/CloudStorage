@@ -1,4 +1,4 @@
-package com.cloudstorageapp
+package in.mspkapps.mystor
 
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate

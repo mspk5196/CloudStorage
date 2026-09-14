@@ -130,15 +130,17 @@ export default function LoginPage() {
     <div className="auth-layout">
       <div className="auth-container">
         <div className="auth-brand">
-          <div className="auth-brand-logo"><CloudIcon /></div>
-          <h1>MSPK Cloud</h1>
+          <div className="auth-brand-logo" style={{ background: 'transparent', padding: 0 }}>
+            <img src="/logo.png" alt="MyStor Logo" style={{ width: 56, height: 56, borderRadius: 14, objectFit: 'contain' }} />
+          </div>
+          <h1>MyStor</h1>
           <p>Self-hosted cloud storage platform</p>
         </div>
 
         <div className="glass-card">
           <div className="card-header">
             <h2>Welcome back</h2>
-            <p>Sign in to your MSPK Cloud account</p>
+            <p>Sign in to your MyStor account</p>
           </div>
 
           {error && (

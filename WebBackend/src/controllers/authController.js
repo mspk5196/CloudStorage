@@ -245,14 +245,14 @@ export const verifySecondary = async (req, res) => {
           html: `
             <div style="font-family: Arial, sans-serif; padding: 20px; color: #333;">
               <h2 style="color: #4F46E5;">Verification Successful!</h2>
-              <p>Your secondary email (<strong>${secondaryEmail}</strong>) has been successfully verified for your MSPK Cloud Storage account.</p>
+              <p>Your secondary email (<strong>${secondaryEmail}</strong>) has been successfully verified for your MyStor account.</p>
               <p>You will now receive security notifications and verification codes at this address.</p>
               <br/>
               <p>Best regards,</p>
-              <p>The MSPK Cloud Storage Team</p>
+              <p>The MyStor Team</p>
             </div>
           `,
-          fromName: 'MSPK Cloud Storage'
+          fromName: 'MyStor'
         });
       } catch (mailErr) {
         console.error('Failed to send secondary email verification confirmation:', mailErr);
@@ -343,7 +343,7 @@ export const updateProfile = async (req, res) => {
               html: `
                 <div style="font-family: Arial, sans-serif; padding: 20px; color: #333;">
                   <h2>Verify your secondary email</h2>
-                  <p>You recently added or updated your secondary email on MSPK Cloud Storage.</p>
+                  <p>You recently added or updated your secondary email on MyStor.</p>
                   <p>Please click the button below to verify this email address:</p>
                   <p style="margin: 30px 0;">
                     <a href="${verificationLink}" style="background-color: #4F46E5; color: white; padding: 12px 24px; text-decoration: none; border-radius: 4px; font-weight: bold; display: inline-block;">Verify Email</a>
@@ -352,7 +352,7 @@ export const updateProfile = async (req, res) => {
                   <p style="color: #666; font-size: 14px;">${verificationLink}</p>
                 </div>
               `,
-              fromName: 'MSPK Cloud Storage'
+              fromName: 'MyStor'
             });
           } catch (mailErr) {
             console.error('Failed to send verification email:', mailErr);

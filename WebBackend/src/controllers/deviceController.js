@@ -38,7 +38,7 @@ export const registerDevice = async (req, res) => {
       name: name.trim(),
       osType: osType || 'WINDOWS',
       totalStorageBytes,
-      storagePath: storagePath || 'C:\\MSPK Cloud',
+      storagePath: storagePath || 'C:\\MyStor',
     });
 
     return res.status(201).json({ 

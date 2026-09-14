@@ -1,4 +1,4 @@
-package com.cloudstorageapp
+package in.mspkapps.mystor
 
 import android.app.Application
 import com.facebook.react.PackageList

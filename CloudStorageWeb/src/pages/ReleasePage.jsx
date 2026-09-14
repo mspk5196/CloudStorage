@@ -117,16 +117,14 @@ export default function ReleasePage() {
         zIndex: 100
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <div style={{
-            width: 40, height: 40, borderRadius: 10,
-            background: 'linear-gradient(135deg, #3b82f6, #8b5cf6)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff'
-          }}>
-            <CloudIcon />
-          </div>
+          <img
+            src="/logo.png"
+            alt="MyStor Logo"
+            style={{ width: 40, height: 40, borderRadius: 10, objectFit: 'contain' }}
+          />
           <div>
-            <div style={{ fontWeight: 700, fontSize: '1.125rem', letterSpacing: '-0.02em', display: 'flex', alignItems: 'center', gap: 6 }}>
-              MSPK Cloud Storage
+            <div style={{ fontWeight: 700, fontSize: '1.25rem', letterSpacing: '-0.02em', display: 'flex', alignItems: 'center', gap: 6 }}>
+              MyStor
             </div>
             <a
               href="https://mspkapps.in"
@@ -191,10 +189,10 @@ export default function ReleasePage() {
           </div>
 
           <h1 style={{ fontSize: '2.5rem', fontWeight: 800, marginBottom: 12, letterSpacing: '-0.03em' }}>
-            MSPK Storage Connector
+            MyStor Connector
           </h1>
           <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', maxWidth: 620, margin: '0 auto 28px', lineHeight: 1.6 }}>
-            Connect any local Windows machine or server to your MSPK Cloud Storage workspace.
+            Connect any local Windows machine or server to your MyStor workspace.
             Encrypts files directly at rest on physical drives with end-to-end access control.
           </p>
 
@@ -287,7 +285,7 @@ export default function ReleasePage() {
         color: 'var(--text-secondary)'
       }}>
         <div>
-          © 2026 MSPK Cloud Storage. A product of{' '}
+          © 2026 MyStor. A product of{' '}
           <a
             href="https://mspkapps.in"
             target="_blank"

@@ -18,7 +18,7 @@ var assets embed.FS
 
 func main() {
 	if err := ensureSingleInstance(); err != nil {
-		println("Another instance of MSPK Connector is already running. Please close it first.")
+		println("Another instance of MyStor Connector is already running. Please close it first.")
 		os.Exit(0)
 	}
 
@@ -51,7 +51,7 @@ func main() {
 	app.SetTray(tray)
 
 	err := wails.Run(&options.App{
-		Title:  "MSPK Connector",
+		Title:  "MyStor Connector",
 		Width:  520,
 		Height: 680,
 		AssetServer: &assetserver.Options{

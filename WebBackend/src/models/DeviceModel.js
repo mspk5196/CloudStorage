@@ -54,7 +54,7 @@ export const DeviceModel = {
           INSERT INTO device_storage (device_id, storage_path, total_space)
           VALUES ($1, $2, $3)
           ON CONFLICT (device_id) DO UPDATE SET storage_path = EXCLUDED.storage_path, total_space = EXCLUDED.total_space RETURNING id
-        `, [deviceId, storagePath || 'C:\\MSPK Cloud', totalStorageBytes || 0]);
+        `, [deviceId, storagePath || 'C:\\MyStor', totalStorageBytes || 0]);
 
       } else {
         // Create new device
@@ -72,7 +72,7 @@ export const DeviceModel = {
         await conn.query(`
           INSERT INTO device_storage (device_id, storage_path, total_space)
           VALUES ($1, $2, $3) RETURNING id
-        `, [deviceId, storagePath || 'C:\\MSPK Cloud', totalStorageBytes || 0]);
+        `, [deviceId, storagePath || 'C:\\MyStor', totalStorageBytes || 0]);
       }
 
       await conn.query('COMMIT');

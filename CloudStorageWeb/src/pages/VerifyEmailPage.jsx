@@ -62,10 +62,10 @@ export default function VerifyEmailPage() {
       <div className="auth-container">
         {/* Brand */}
         <div className="auth-brand">
-          <div className="auth-brand-logo">
-            <CloudIcon />
+          <div className="auth-brand-logo" style={{ background: 'transparent', padding: 0 }}>
+            <img src="/logo.png" alt="MyStor Logo" style={{ width: 56, height: 56, borderRadius: 14, objectFit: 'contain' }} />
           </div>
-          <h1>MSPK Cloud</h1>
+          <h1>MyStor</h1>
         </div>
 
         <div className="glass-card" style={{ textAlign: 'center' }}>

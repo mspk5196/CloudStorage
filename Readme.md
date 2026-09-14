@@ -1,4 +1,4 @@
-# MSPK Cloud Storage - Project Documentation
+# MyStor - Project Documentation
 
 **Developed by MSPK Apps™ ([mspkapps.in](https://mspkapps.in))**
 
@@ -6,9 +6,9 @@
 
 ## Overview
 
-**MSPK Cloud Storage** is a secure, self-hosted hybrid cloud storage platform where users store files on their own computers, servers, NAS devices, or external physical drives, while MSPK Apps™ provides authentication, workspace management, real-time connectivity, granular access control, web portal access, and mobile applications.
+**MyStor** is a secure, self-hosted hybrid cloud storage platform where users store files on their own computers, servers, NAS devices, or external physical drives, while MSPK Apps™ provides authentication, workspace management, real-time connectivity, granular access control, web portal access, and mobile applications.
 
-Unlike traditional proprietary cloud providers, MSPK Cloud Storage does not host user files on external data centers. Files remain encrypted at rest on user-owned storage devices.
+Unlike traditional proprietary cloud providers, MyStor does not host user files on external data centers. Files remain encrypted at rest on user-owned storage devices.
 
 ---
 

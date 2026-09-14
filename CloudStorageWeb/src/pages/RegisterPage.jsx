@@ -140,18 +140,18 @@ export default function RegisterPage() {
       <div className="auth-container" style={{ maxWidth: 480 }}>
         {/* Brand */}
         <div className="auth-brand">
-          <div className="auth-brand-logo">
-            <CloudIcon />
+          <div className="auth-brand-logo" style={{ background: 'transparent', padding: 0 }}>
+            <img src="/logo.png" alt="MyStor Logo" style={{ width: 56, height: 56, borderRadius: 14, objectFit: 'contain' }} />
           </div>
-          <h1>MSPK Cloud</h1>
-          <p>Create your free account</p>
+          <h1>MyStor</h1>
+          <p>Create your account</p>
         </div>
 
         {/* Card */}
         <div className="glass-card">
           <div className="card-header">
             <h2>Create account</h2>
-            <p>Join MSPK Cloud Storage today</p>
+            <p>Join MyStor today</p>
           </div>
 
           {error && (

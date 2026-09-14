@@ -34,14 +34,14 @@ class ReleaseModel {
           fileSize = fs.statSync(defaultExeDst).size;
         } else {
           // Fallback dummy executable file if build binary is not found
-          fs.writeFileSync(defaultExeDst, 'MSPK Cloud Storage Connector v1.0.0 Executable');
+          fs.writeFileSync(defaultExeDst, 'MyStor Connector v1.0.0 Executable');
           fileSize = fs.statSync(defaultExeDst).size;
         }
 
         await pool.query(
           `INSERT INTO connector_releases (version, release_notes, file_path, file_size, is_latest)
            VALUES ($1, $2, $3, $4, true)`,
-          ['1.0.0', 'Initial Release of MSPK Cloud Storage Connector for Windows.', defaultExeDst, fileSize]
+          ['1.0.0', 'Initial Release of MyStor Connector for Windows.', defaultExeDst, fileSize]
         );
         console.log('[ReleaseModel] Initialized connector_releases table and seeded v1.0.0 release.');
       }

@@ -105,15 +105,13 @@ function Sidebar({ active }) {
       {/* Brand */}
       <div style={{ padding: '20px 20px 12px', borderBottom: '1px solid var(--border-default)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <div style={{
-            width: 34, height: 34, borderRadius: 8,
-            background: 'var(--gradient-brand)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-          }}>
-            <CloudIcon />
-          </div>
+          <img
+            src="/logo.png"
+            alt="MyStor Logo"
+            style={{ width: 34, height: 34, borderRadius: 8, objectFit: 'contain' }}
+          />
           <div>
-            <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text-primary)' }}>MSPK Cloud</div>
+            <div style={{ fontWeight: 700, fontSize: '1rem', letterSpacing: '-0.02em', color: 'var(--text-primary)' }}>MyStor</div>
             <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Storage Platform</div>
           </div>
         </div>
@@ -248,7 +246,7 @@ export default function DashboardPage() {
             Welcome back, {user?.name?.split(' ')[0] || user?.username || 'there'} 👋
           </h1>
           <p style={{ color: 'var(--text-secondary)' }}>
-            Here's what's happening with your MSPK Cloud Storage.
+            Here's what's happening with your MyStor workspace.
           </p>
         </div>
 

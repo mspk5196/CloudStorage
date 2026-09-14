@@ -10,6 +10,7 @@ import {
     Platform,
     ScrollView,
     Linking,
+    Image,
 } from 'react-native';
 import { GoogleSignin, statusCodes } from '@react-native-google-signin/google-signin';
 import { useAuth } from '../../context/AuthContext';
@@ -117,11 +118,13 @@ export default function LoginPage({ navigation }) {
         >
             <ScrollView contentContainerStyle={styles.scrollContent}>
                 <View style={styles.headerContainer}>
-                    <View style={styles.logoBadge}>
-                        <Text style={styles.logoIcon}>☁️</Text>
-                    </View>
-                    <Text style={styles.title}>MSPK Cloud Storage</Text>
-                    <Text style={styles.subtitle}>Sign in to access your cloud files & workspaces</Text>
+                    <Image
+                        source={require('../../assets/logo.png')}
+                        style={{ width: 72, height: 72, borderRadius: 18, marginBottom: 14 }}
+                        resizeMode="contain"
+                    />
+                    <Text style={styles.title}>MyStor</Text>
+                    <Text style={styles.subtitle}>Sign in to access your files & workspaces</Text>
                 </View>
 
                 <View style={styles.formCard}>

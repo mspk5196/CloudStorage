@@ -77,9 +77,9 @@ android {
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
-    namespace "com.cloudstorageapp"
+    namespace "in.mspkapps.mystor"
     defaultConfig {
-        applicationId "com.cloudstorageapp"
+        applicationId "in.mspkapps.mystor"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1

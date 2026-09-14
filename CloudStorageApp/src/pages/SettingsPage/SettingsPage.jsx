@@ -16,7 +16,7 @@ export default function SettingsPage() {
     const styles = getStyles(themeColors);
 
     const handleLogout = () => {
-        Alert.alert('Sign Out', 'Are you sure you want to sign out of MSPK Cloud?', [
+        Alert.alert('Sign Out', 'Are you sure you want to sign out of MyStor?', [
             { text: 'Cancel', style: 'cancel' },
             { text: 'Sign Out', style: 'destructive', onPress: () => logout() },
         ]);
@@ -35,7 +35,7 @@ export default function SettingsPage() {
                     </Text>
                 </View>
                 <View style={styles.profileDetails}>
-                    <Text style={styles.userName}>{user?.name || 'MSPK Cloud User'}</Text>
+                    <Text style={styles.userName}>{user?.name || 'MyStor User'}</Text>
                     <Text style={styles.userEmail}>{user?.email || 'user@mspkapps.in'}</Text>
                     <Text style={styles.serviceTag}>MSPK Auth Connected</Text>
                 </View>
@@ -109,7 +109,7 @@ export default function SettingsPage() {
                 <Text style={styles.logoutBtnText}>Sign Out</Text>
             </TouchableOpacity>
 
-            <Text style={styles.versionText}>MSPK Cloud Mobile App v1.0.0</Text>
+            <Text style={styles.versionText}>MyStor Mobile App v1.0.0</Text>
         </ScrollView>
     );
 }

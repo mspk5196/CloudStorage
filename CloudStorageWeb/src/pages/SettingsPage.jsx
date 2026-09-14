@@ -237,12 +237,12 @@ export default function SettingsPage() {
             Account Settings
           </h1>
           <p style={{ color: 'var(--text-secondary)' }}>
-            Manage your MSPK Cloud account profile and security.
+            Manage your MyStor account profile and security.
           </p>
         </div>
 
         {/* ── Profile Picture placeholder ─────────────────────────────── */}
-        <SettingsSection title="Profile" description="Your public identity on MSPK Cloud" icon={<UserIcon />}>
+        <SettingsSection title="Profile" description="Your public identity on MyStor" icon={<UserIcon />}>
           {/* Avatar */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 20, marginBottom: 28 }}>
             <div style={{

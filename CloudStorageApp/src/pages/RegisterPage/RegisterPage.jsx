@@ -51,7 +51,7 @@ export default function RegisterPage({ navigation }) {
             <ScrollView contentContainerStyle={styles.scrollContent}>
                 <View style={styles.headerContainer}>
                     <Text style={styles.title}>Create Account</Text>
-                    <Text style={styles.subtitle}>Join MSPK Cloud Storage to manage your workspace</Text>
+                    <Text style={styles.subtitle}>Join MyStor to manage your workspace</Text>
                 </View>
 
                 <View style={styles.formCard}>

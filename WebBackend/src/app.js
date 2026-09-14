@@ -90,7 +90,7 @@ app.get('/api/health', async (req, res) => {
 
   return res.status(healthy ? 200 : 503).json({
     success: healthy,
-    service: 'MSPK Cloud Storage API',
+    service: 'MyStor API',
     timestamp: new Date().toISOString(),
     database: {
       status:  dbStatus,

@@ -61,11 +61,11 @@ func (t *TrayService) onReady() {
 	// For now we use a small hard-coded 1×1 ICO placeholder; replace with
 	// your real icon bytes via go:embed in the final build.
 	systray.SetIcon(trayIconBytes)
-	systray.SetTitle("MSPK Connector")
-	systray.SetTooltip("MSPK Cloud Storage Connector")
+	systray.SetTitle("MyStor")
+	systray.SetTooltip("MyStor Storage Connector")
 
 	// Menu items
-	mOpen := systray.AddMenuItem("Open MSPK Connector", "Show the main window")
+	mOpen := systray.AddMenuItem("Open MyStor Connector", "Show the main window")
 	t.statusItem = systray.AddMenuItem("○ Status: OFFLINE", "")
 	t.statusItem.Disable() // read-only info label
 	systray.AddSeparator()

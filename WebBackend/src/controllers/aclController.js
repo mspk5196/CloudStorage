@@ -57,7 +57,7 @@ async function sendAccessNotification({ toEmail, itemName, itemType, accessLevel
             If the button doesn't work, copy this link: ${shareUrl}
           </p>
         </div>`,
-      fromName: 'MSPK Cloud Storage'
+      fromName: 'MyStor'
     });
   } catch (e) {
     console.error('[ACL] Failed to send access notification:', e.message);

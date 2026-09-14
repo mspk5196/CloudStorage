@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Login, StartGoogleOAuth, GetWorkspaces, RegisterDevice, GetConnectionState, GetHostname, GetDefaultStoragePath, SetStoragePath, Disconnect, GetDiskInfo, CheckForUpdates } from '../wailsjs/go/main/App';
-import mspkLogo from './assets/images/MSPK_APPS_LOGO.png';
+import mystorLogo from './assets/images/mystor-logo.png';
 import './App.css';
 
 // ─── Step constants ───────────────────────────────────────────
@@ -325,9 +325,9 @@ export default function App() {
       {/* Header */}
       <div className="header">
         <div className="brand">
-          <div className="brand-icon"><img src={mspkLogo} alt="MSPK Apps Logo" className="brand-logo-img" /></div>
+          <div className="brand-icon"><img src={mystorLogo} alt="MyStor Logo" className="brand-logo-img" /></div>
           <div>
-            <div className="brand-name">MSPK Connector</div>
+            <div className="brand-name">MyStor Connector</div>
             <div className="brand-sub">Developed by MSPK Apps™ (mspkapps.in)</div>
           </div>
         </div>
@@ -370,7 +370,7 @@ export default function App() {
                   🚀 New Update Available (v{updateInfo.latestVersion})
                 </div>
                 <div style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.7)', marginBottom: 8, whiteSpace: 'pre-wrap' }}>
-                  {updateInfo.releaseNotes || 'A new version of MSPK Storage Connector is available.'}
+                  {updateInfo.releaseNotes || 'A new version of MyStor Connector is available.'}
                 </div>
                 <button
                   type="button"
@@ -444,8 +444,8 @@ export default function App() {
         {/* ── Login ── */}
         {step === STEPS.LOGIN && (
           <div className="screen">
-            <h2 className="screen-title">Sign in to MSPK</h2>
-            <p className="screen-sub">Use your MSPK account credentials.</p>
+            <h2 className="screen-title">Sign in to MyStor</h2>
+            <p className="screen-sub">Use your account credentials.</p>
             <form onSubmit={handleLogin} className="form">
               <div className="field">
                 <label>Email</label>
@@ -562,7 +562,7 @@ export default function App() {
                 <input
                   id="storagePath" type="text" value={storagePath}
                   onChange={e => setStoragePath(e.target.value)}
-                  placeholder="C:\MSPK Cloud"
+                  placeholder="C:\MyStor"
                 />
                 <span className="field-hint">The folder will be created if it doesn't exist.</span>
               </div>

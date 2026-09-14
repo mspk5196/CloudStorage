@@ -290,7 +290,7 @@ func (a *App) StartGoogleOAuth() map[string]interface{} {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write([]byte(`<!DOCTYPE html><html><body style="font-family:system-ui,sans-serif;text-align:center;padding:60px;background:#0f1117;color:#fff">` +
 			`<h2 style="color:#10b981">&#10003; Signed in successfully!</h2>` +
-			`<p style="color:#94a3b8">You can close this tab and return to the MSPK Connector.</p>` +
+			`<p style="color:#94a3b8">You can close this tab and return to MyStor Connector.</p>` +
 			`<script>setTimeout(()=>window.close(),1500)</script></body></html>`))
 		codeCh <- code
 	})
@@ -390,7 +390,7 @@ func (a *App) GetHostname() string {
 func (a *App) RegisterDevice(workspaceId string, workspaceName string, deviceName string) map[string]interface{} {
 	storagePath := a.cfg.StoragePath
 	if storagePath == "" {
-		storagePath = filepath.Join(os.Getenv("USERPROFILE"), "MSPK Cloud")
+		storagePath = filepath.Join(os.Getenv("USERPROFILE"), "MyStor")
 	}
 
 	// Get disk info to send with registration
@@ -529,7 +529,7 @@ func (a *App) UploadLocalFile(sourcePath string, relativeDir string) map[string]
 
 // GetDefaultStoragePath returns the suggested storage path for this OS user.
 func (a *App) GetDefaultStoragePath() string {
-	return filepath.Join(os.Getenv("USERPROFILE"), "MSPK Cloud")
+	return filepath.Join(os.Getenv("USERPROFILE"), "MyStor")
 }
 
 const AppVersion = "1.0.0"
