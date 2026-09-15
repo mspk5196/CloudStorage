@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import axios from 'axios';
+import api from '../api/auth.js';
 import { filesApi } from '../api/files.js';
 
 export default function SharedLinkPage() {
@@ -16,13 +16,6 @@ export default function SharedLinkPage() {
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [downloading, setDownloading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
-
-  // Build axios instance — include token if user is logged in
-  const token = localStorage.getItem('mspk_token');
-  const api = axios.create({
-    baseURL: 'http://localhost:3001/api',
-    headers: token ? { Authorization: `Bearer ${token}` } : {}
-  });
 
   useEffect(() => {
     setLoading(true);

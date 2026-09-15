@@ -589,13 +589,30 @@ export const renameFile = async (req, res) => {
 export const getSharedFiles = async (req, res) => {
   try {
     const authUserId = getAuthUserId(req);
-    const files = await FileModel.getSharedFiles(authUserId);
-    const formatted = (files || []).map(f => ({ ...f, item_type: f.item_type || 'file' }));
+    const userEmail = getUserEmail(req);
+
+    const [files, folders, outboundFiles, outboundFolders] = await Promise.all([
+      FileModel.getSharedFiles(authUserId, userEmail),
+      FolderModel.getSharedFolders(authUserId, userEmail),
+      FileModel.getOutboundSharedFiles(authUserId),
+      FolderModel.getOutboundSharedFolders(authUserId),
+    ]);
+
+    const inbound = [
+      ...(folders || []).map(f => ({ ...f, item_type: 'folder' })),
+      ...(files || []).map(f => ({ ...f, item_type: 'file' })),
+    ];
+
+    const outbound = [
+      ...(outboundFolders || []).map(f => ({ ...f, item_type: 'folder' })),
+      ...(outboundFiles || []).map(f => ({ ...f, item_type: 'file' })),
+    ];
+
     return res.json({ 
       success: true, 
-      data: formatted,
-      inbound: formatted,
-      outbound: []
+      data: inbound,
+      inbound: inbound,
+      outbound: outbound
     });
   } catch (err) {
     console.error('Get shared files error:', err);

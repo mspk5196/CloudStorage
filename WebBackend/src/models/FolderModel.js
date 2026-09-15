@@ -318,6 +318,34 @@ export const FolderModel = {
     };
 
     return await cloneFolder(srcFolder, targetFolderId || null);
+  },
+
+  /** Get folders explicitly shared with a user (inbound) */
+  async getSharedFolders(authUserId, userEmail) {
+    const { rows } = await pool.query(`
+      SELECT fd.*, w.name as workspace_name, fa.access_level
+      FROM folders fd
+      JOIN folder_acl fa ON fa.folder_id = fd.id
+      JOIN workspaces w ON w.id = fd.workspace_id
+      WHERE (fa.auth_user_id = $1 OR (fa.email IS NOT NULL AND lower(fa.email) = lower($2)) OR lower(fa.auth_user_id) = lower($2))
+        AND fd.status != 'DELETED'
+      ORDER BY fd.created_at DESC
+    `, [authUserId || '', userEmail || '']);
+    return rows;
+  },
+
+  /** Get folders shared by this user with others (outbound) */
+  async getOutboundSharedFolders(authUserId) {
+    const { rows } = await pool.query(`
+      SELECT DISTINCT fd.*, w.name as workspace_name, fa.access_level
+      FROM folders fd
+      JOIN folder_acl fa ON fa.folder_id = fd.id
+      JOIN workspaces w ON w.id = fd.workspace_id
+      WHERE (fd.created_by_auth_user_id = $1 OR w.owner_auth_user_id = $1 OR fa.granted_by = $1)
+        AND fd.status != 'DELETED'
+      ORDER BY fd.created_at DESC
+    `, [authUserId || '']);
+    return rows;
   }
 };
 

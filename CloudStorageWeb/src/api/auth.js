@@ -23,6 +23,25 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+// Response interceptor for handling session expiration
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error.response?.status === 401) {
+      const url = error.config?.url || '';
+      const isAuthCheck = url.includes('/auth/verify-token') || url.includes('/auth/login') || url.includes('/shared/');
+      if (!isAuthCheck && (error.response?.data?.code === 'INVALID_TOKEN' || error.response?.data?.message?.includes('token'))) {
+        localStorage.removeItem('mspk_token');
+        localStorage.removeItem('mspk_user');
+        if (!window.location.pathname.startsWith('/login') && !window.location.pathname.startsWith('/shared/')) {
+          window.location.href = `/login?redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+        }
+      }
+    }
+    return Promise.reject(error);
+  }
+);
+
 // ── Auth API ────────────────────────────────────────────────────────────────
 
 export const authApi = {

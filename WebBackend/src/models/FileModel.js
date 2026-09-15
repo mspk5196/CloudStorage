@@ -292,15 +292,31 @@ export const FileModel = {
     return file || null;
   },
 
-  /** Get files explicitly shared with a user */
-  async getSharedFiles(authUserId) {
+  /** Get files explicitly shared with a user (inbound) */
+  async getSharedFiles(authUserId, userEmail) {
     const { rows: rows } = await pool.query(`
       SELECT f.*, w.name as workspace_name, fa.access_level
       FROM files f
       JOIN file_acl fa ON fa.file_id = f.id
       JOIN workspaces w ON w.id = f.workspace_id
-      WHERE fa.auth_user_id = $1 AND f.status = 'ACTIVE'
-    `, [authUserId]);
+      WHERE (fa.auth_user_id = $1 OR (fa.email IS NOT NULL AND lower(fa.email) = lower($2)) OR lower(fa.auth_user_id) = lower($2))
+        AND f.status = 'ACTIVE'
+      ORDER BY f.created_at DESC
+    `, [authUserId || '', userEmail || '']);
+    return rows;
+  },
+
+  /** Get files shared by this user with others (outbound) */
+  async getOutboundSharedFiles(authUserId) {
+    const { rows } = await pool.query(`
+      SELECT DISTINCT f.*, w.name as workspace_name, fa.access_level
+      FROM files f
+      JOIN file_acl fa ON fa.file_id = f.id
+      JOIN workspaces w ON w.id = f.workspace_id
+      WHERE (f.created_by_auth_user_id = $1 OR w.owner_auth_user_id = $1 OR fa.granted_by = $1)
+        AND f.status = 'ACTIVE'
+      ORDER BY f.created_at DESC
+    `, [authUserId || '']);
     return rows;
   },
 

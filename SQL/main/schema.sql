@@ -12,7 +12,7 @@
  Target Server Version : 160015 (160015)
  File Encoding         : 65001
 
- Date: 15/09/2026 14:34:15
+ Date: 15/09/2026 21:40:49
 */
 
 
@@ -377,7 +377,8 @@ CREATE TABLE "public"."file_acl" (
   "auth_user_id" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
   "access_level" varchar(50) COLLATE "pg_catalog"."default" NOT NULL DEFAULT 'READ'::character varying,
   "created_at" timestamp(6) DEFAULT CURRENT_TIMESTAMP,
-  "email" varchar(255) COLLATE "pg_catalog"."default"
+  "email" varchar(255) COLLATE "pg_catalog"."default",
+  "granted_by" varchar(100) COLLATE "pg_catalog"."default"
 )
 ;
 
@@ -406,7 +407,11 @@ CREATE TABLE "public"."files" (
   "link_access_level" varchar(10) COLLATE "pg_catalog"."default",
   "link_enabled" bool DEFAULT false,
   "deleted_by_auth_user_id" varchar(255) COLLATE "pg_catalog"."default",
-  "purge_after" timestamptz(6)
+  "purge_after" timestamptz(6),
+  "link_password_hash" varchar(255) COLLATE "pg_catalog"."default",
+  "link_expires_at" timestamptz(6),
+  "link_max_downloads" int4,
+  "link_download_count" int4 DEFAULT 0
 )
 ;
 
@@ -446,7 +451,11 @@ CREATE TABLE "public"."folders" (
   "link_enabled" bool DEFAULT false,
   "status" varchar(50) COLLATE "pg_catalog"."default" DEFAULT 'ACTIVE'::character varying,
   "deleted_at" timestamptz(6),
-  "deleted_by_auth_user_id" varchar(255) COLLATE "pg_catalog"."default"
+  "deleted_by_auth_user_id" varchar(255) COLLATE "pg_catalog"."default",
+  "link_password_hash" varchar(255) COLLATE "pg_catalog"."default",
+  "link_expires_at" timestamptz(6),
+  "link_max_downloads" int4,
+  "link_download_count" int4 DEFAULT 0
 )
 ;
 
@@ -568,14 +577,14 @@ CREATE TABLE "public"."workspaces" (
 -- ----------------------------
 ALTER SEQUENCE "public"."activity_logs_id_seq"
 OWNED BY "public"."activity_logs"."id";
-SELECT setval('"public"."activity_logs_id_seq"', 6, true);
+SELECT setval('"public"."activity_logs_id_seq"', 7, true);
 
 -- ----------------------------
 -- Alter sequences owned by
 -- ----------------------------
 ALTER SEQUENCE "public"."audit_logs_id_seq"
 OWNED BY "public"."audit_logs"."id";
-SELECT setval('"public"."audit_logs_id_seq"', 83, true);
+SELECT setval('"public"."audit_logs_id_seq"', 94, true);
 
 -- ----------------------------
 -- Alter sequences owned by
@@ -589,21 +598,21 @@ SELECT setval('"public"."connector_releases_id_seq"', 1, true);
 -- ----------------------------
 ALTER SEQUENCE "public"."device_storage_id_seq"
 OWNED BY "public"."device_storage"."id";
-SELECT setval('"public"."device_storage_id_seq"', 8018, true);
+SELECT setval('"public"."device_storage_id_seq"', 8109, true);
 
 -- ----------------------------
 -- Alter sequences owned by
 -- ----------------------------
 ALTER SEQUENCE "public"."device_tasks_id_seq"
 OWNED BY "public"."device_tasks"."id";
-SELECT setval('"public"."device_tasks_id_seq"', 102, true);
+SELECT setval('"public"."device_tasks_id_seq"', 109, true);
 
 -- ----------------------------
 -- Alter sequences owned by
 -- ----------------------------
 ALTER SEQUENCE "public"."devices_id_seq"
 OWNED BY "public"."devices"."id";
-SELECT setval('"public"."devices_id_seq"', 4, true);
+SELECT setval('"public"."devices_id_seq"', 5, true);
 
 -- ----------------------------
 -- Alter sequences owned by
@@ -631,21 +640,21 @@ SELECT setval('"public"."file_acl_id_seq"', 4, true);
 -- ----------------------------
 ALTER SEQUENCE "public"."files_id_seq"
 OWNED BY "public"."files"."id";
-SELECT setval('"public"."files_id_seq"', 83, true);
+SELECT setval('"public"."files_id_seq"', 86, true);
 
 -- ----------------------------
 -- Alter sequences owned by
 -- ----------------------------
 ALTER SEQUENCE "public"."folder_acl_id_seq"
 OWNED BY "public"."folder_acl"."id";
-SELECT setval('"public"."folder_acl_id_seq"', 8, true);
+SELECT setval('"public"."folder_acl_id_seq"', 9, true);
 
 -- ----------------------------
 -- Alter sequences owned by
 -- ----------------------------
 ALTER SEQUENCE "public"."folders_id_seq"
 OWNED BY "public"."folders"."id";
-SELECT setval('"public"."folders_id_seq"', 114, true);
+SELECT setval('"public"."folders_id_seq"', 116, true);
 
 -- ----------------------------
 -- Alter sequences owned by
@@ -659,14 +668,14 @@ SELECT setval('"public"."permissions_id_seq"', 11, true);
 -- ----------------------------
 ALTER SEQUENCE "public"."role_permissions_id_seq"
 OWNED BY "public"."role_permissions"."id";
-SELECT setval('"public"."role_permissions_id_seq"', 72, true);
+SELECT setval('"public"."role_permissions_id_seq"', 83, true);
 
 -- ----------------------------
 -- Alter sequences owned by
 -- ----------------------------
 ALTER SEQUENCE "public"."roles_id_seq"
 OWNED BY "public"."roles"."id";
-SELECT setval('"public"."roles_id_seq"', 10, true);
+SELECT setval('"public"."roles_id_seq"', 11, true);
 
 -- ----------------------------
 -- Alter sequences owned by
@@ -680,14 +689,14 @@ SELECT setval('"public"."workspace_invitations_id_seq"', 1, false);
 -- ----------------------------
 ALTER SEQUENCE "public"."workspace_members_id_seq"
 OWNED BY "public"."workspace_members"."id";
-SELECT setval('"public"."workspace_members_id_seq"', 10, true);
+SELECT setval('"public"."workspace_members_id_seq"', 11, true);
 
 -- ----------------------------
 -- Alter sequences owned by
 -- ----------------------------
 ALTER SEQUENCE "public"."workspaces_id_seq"
 OWNED BY "public"."workspaces"."id";
-SELECT setval('"public"."workspaces_id_seq"', 9, true);
+SELECT setval('"public"."workspaces_id_seq"', 10, true);
 
 -- ----------------------------
 -- Primary Key structure for table activity_logs
@@ -708,6 +717,13 @@ ALTER TABLE "public"."connector_releases" ADD CONSTRAINT "connector_releases_ver
 -- Primary Key structure for table connector_releases
 -- ----------------------------
 ALTER TABLE "public"."connector_releases" ADD CONSTRAINT "connector_releases_pkey" PRIMARY KEY ("id");
+
+-- ----------------------------
+-- Indexes structure for table device_storage
+-- ----------------------------
+CREATE UNIQUE INDEX "idx_device_storage_device_id" ON "public"."device_storage" USING btree (
+  "device_id" "pg_catalog"."int8_ops" ASC NULLS LAST
+);
 
 -- ----------------------------
 -- Uniques structure for table device_storage

@@ -12,7 +12,7 @@
  Target Server Version : 160015 (160015)
  File Encoding         : 65001
 
- Date: 15/09/2026 14:33:59
+ Date: 15/09/2026 21:40:36
 */
 
 
@@ -236,6 +236,7 @@ CREATE TABLE "public"."activity_logs" (
 INSERT INTO "public"."activity_logs" VALUES (4, 7, '718eeda8-6ff1-4791-9f20-5e5594689793', 'CREATE', 'WORKSPACE', 7, NULL, '2026-07-26 18:10:53.520816');
 INSERT INTO "public"."activity_logs" VALUES (5, 8, '718eeda8-6ff1-4791-9f20-5e5594689793', 'CREATE', 'WORKSPACE', 8, NULL, '2026-07-26 18:14:42.011537');
 INSERT INTO "public"."activity_logs" VALUES (6, 9, 'a98c7da7-8919-4752-81b1-6eb52313f629', 'CREATE', 'WORKSPACE', 9, NULL, '2026-08-05 15:31:24.394298');
+INSERT INTO "public"."activity_logs" VALUES (7, 10, 'a98c7da7-8919-4752-81b1-6eb52313f629', 'CREATE', 'WORKSPACE', 10, NULL, '2026-09-15 15:25:14.219772');
 
 -- ----------------------------
 -- Table structure for audit_logs
@@ -317,6 +318,16 @@ INSERT INTO "public"."audit_logs" VALUES (80, 9, 'a98c7da7-8919-4752-81b1-6eb523
 INSERT INTO "public"."audit_logs" VALUES (81, 9, 'a98c7da7-8919-4752-81b1-6eb52313f629', 'Deleted File', 'FILE', 83, 'PRANESH KARTHI M S.pdf', '::1', 200, NULL, '2026-09-14 12:44:21.471167+00', 'ks4606132@gmail.com');
 INSERT INTO "public"."audit_logs" VALUES (82, 9, 'a98c7da7-8919-4752-81b1-6eb52313f629', 'Deleted File', 'FILE', 83, NULL, '::1', 200, NULL, '2026-09-14 12:44:44.13631+00', 'ks4606132@gmail.com');
 INSERT INTO "public"."audit_logs" VALUES (83, 8, '718eeda8-6ff1-4791-9f20-5e5594689793', 'Deleted Workspace', 'WORKSPACE', NULL, NULL, '::1', 200, NULL, '2026-09-14 12:44:57.218111+00', 'praneshkarthims@gmail.com');
+INSERT INTO "public"."audit_logs" VALUES (84, 9, 'a98c7da7-8919-4752-81b1-6eb52313f629', 'Uploaded File', 'FILE', NULL, 'Uploaded File(s)', '::ffff:172.21.0.3', 200, NULL, '2026-09-15 09:06:01.926866+00', 'ks4606132@gmail.com');
+INSERT INTO "public"."audit_logs" VALUES (85, 9, 'a98c7da7-8919-4752-81b1-6eb52313f629', 'Created Folder', 'FOLDER', NULL, NULL, '::ffff:172.21.0.3', 201, NULL, '2026-09-15 09:06:06.711757+00', 'ks4606132@gmail.com');
+INSERT INTO "public"."audit_logs" VALUES (87, 9, 'a98c7da7-8919-4752-81b1-6eb52313f629', 'Deleted File', 'FILE', 84, 'PRANESH KARTHI M S.pdf', '::ffff:172.21.0.4', 200, NULL, '2026-09-15 14:20:11.410402+00', 'ks4606132@gmail.com');
+INSERT INTO "public"."audit_logs" VALUES (88, 10, 'a98c7da7-8919-4752-81b1-6eb52313f629', 'Created Item', 'WORKSPACE', NULL, NULL, '::ffff:172.21.0.1', 201, NULL, '2026-09-15 15:25:39.09391+00', 'ks4606132@gmail.com');
+INSERT INTO "public"."audit_logs" VALUES (89, 10, 'a98c7da7-8919-4752-81b1-6eb52313f629', 'Uploaded File', 'FILE', NULL, 'Uploaded File(s)', '::ffff:172.21.0.4', 200, NULL, '2026-09-15 15:26:19.818193+00', 'ks4606132@gmail.com');
+INSERT INTO "public"."audit_logs" VALUES (90, 10, 'a98c7da7-8919-4752-81b1-6eb52313f629', 'Created Folder', 'FOLDER', NULL, NULL, '::ffff:172.21.0.4', 201, NULL, '2026-09-15 15:26:32.117584+00', 'ks4606132@gmail.com');
+INSERT INTO "public"."audit_logs" VALUES (91, 10, 'a98c7da7-8919-4752-81b1-6eb52313f629', 'Created Item', 'ACCESS_CONTROL', 116, NULL, '::ffff:172.21.0.4', 200, NULL, '2026-09-15 15:26:54.394709+00', 'ks4606132@gmail.com');
+INSERT INTO "public"."audit_logs" VALUES (92, 10, 'a98c7da7-8919-4752-81b1-6eb52313f629', 'Uploaded File', 'FILE', NULL, 'Uploaded File(s)', '::ffff:172.21.0.4', 200, NULL, '2026-09-15 15:44:43.863152+00', 'ks4606132@gmail.com');
+INSERT INTO "public"."audit_logs" VALUES (93, 10, 'a98c7da7-8919-4752-81b1-6eb52313f629', 'Created Item', 'ACCESS_CONTROL', 116, NULL, '::ffff:172.21.0.4', 200, NULL, '2026-09-15 15:45:19.988005+00', 'ks4606132@gmail.com');
+INSERT INTO "public"."audit_logs" VALUES (94, 10, 'a98c7da7-8919-4752-81b1-6eb52313f629', 'Created Share Link', 'ACCESS_CONTROL', 116, NULL, '::ffff:172.21.0.4', 200, NULL, '2026-09-15 15:45:55.925428+00', 'ks4606132@gmail.com');
 
 -- ----------------------------
 -- Table structure for connector_releases
@@ -360,6 +371,7 @@ CREATE TABLE "public"."device_storage" (
 -- ----------------------------
 INSERT INTO "public"."device_storage" VALUES (4380, 3, 'T:\', 21473783808, 84934656, 21388849152, '2026-08-05 15:31:13.936', '2026-07-26 18:15:06.231913', '2026-07-26 18:15:06.231913');
 INSERT INTO "public"."device_storage" VALUES (5955, 4, 'T:\', 21473783808, 84955136, 21388828672, '2026-09-14 19:05:26.013', '2026-08-05 15:32:01.260206', '2026-08-05 15:32:01.260206');
+INSERT INTO "public"."device_storage" VALUES (8019, 5, 'T:\', 21473783808, 85811200, 21387972608, '2026-09-15 16:10:38.615', '2026-09-15 15:25:39.065521', '2026-09-15 15:25:39.065521');
 
 -- ----------------------------
 -- Table structure for device_tasks
@@ -414,6 +426,13 @@ INSERT INTO "public"."device_tasks" VALUES (99, 4, 'DELETE_FILE', '{"path": "PRA
 INSERT INTO "public"."device_tasks" VALUES (100, 4, 'DOWNLOAD_FILE', '{"size": 124548, "tempPath": "C:\\Users\\prane\\AppData\\Local\\Temp\\cloudstorage_uploads\\8e2f9beec8c3cd345ec8bfe2ad6905ab", "targetPath": "PRANESH KARTHI M S.pdf"}', 'COMPLETED', '2026-09-14 18:14:05.629178', '2026-09-14 18:14:13.220425', NULL, '2026-09-14 12:44:13.511682+00', 100, 124548, 124548);
 INSERT INTO "public"."device_tasks" VALUES (101, 4, 'DELETE_FILE', '{"path": "PRANESH KARTHI M S.pdf"}', 'COMPLETED', '2026-09-14 18:14:44.128354', '2026-09-14 18:14:44.128354', NULL, '2026-09-14 12:44:46.496589+00', 0, 0, 0);
 INSERT INTO "public"."device_tasks" VALUES (102, 3, 'WIPE_DEVICE', '{}', 'PENDING', '2026-09-14 18:14:57.203739', '2026-09-14 18:14:57.203739', NULL, NULL, 0, 0, 0);
+INSERT INTO "public"."device_tasks" VALUES (103, 4, 'DOWNLOAD_FILE', '{"size": 124548, "tempPath": "/tmp/cloudstorage_uploads/e5c23c218984d3fdf61df4961c611b3e", "targetPath": "PRANESH KARTHI M S.pdf"}', 'PENDING', '2026-09-15 09:06:01.914381', '2026-09-15 09:06:01.914381', NULL, NULL, 0, 0, 0);
+INSERT INTO "public"."device_tasks" VALUES (104, 4, 'CREATE_FOLDER', '{"path": "test"}', 'PENDING', '2026-09-15 09:06:06.702793', '2026-09-15 09:06:06.702793', NULL, NULL, 0, 0, 0);
+INSERT INTO "public"."device_tasks" VALUES (105, 4, 'DELETE_FOLDER', '{"path": "test"}', 'PENDING', '2026-09-15 15:23:28.654792', '2026-09-15 15:23:28.654792', NULL, NULL, 0, 0, 0);
+INSERT INTO "public"."device_tasks" VALUES (106, 5, 'DOWNLOAD_FILE', '{"size": 124548, "tempPath": "/tmp/cloudstorage_uploads/aac3dd6104f806a78ffdb5f5706a188a", "targetPath": "PRANESH KARTHI M S.pdf"}', 'COMPLETED', '2026-09-15 15:26:19.792715', '2026-09-15 15:26:23.913121', NULL, '2026-09-15 15:26:23.992158+00', 100, 124548, 124548);
+INSERT INTO "public"."device_tasks" VALUES (107, 5, 'CREATE_FOLDER', '{"path": "test"}', 'COMPLETED', '2026-09-15 15:26:32.110779', '2026-09-15 15:26:32.110779', NULL, '2026-09-15 15:26:33.540281+00', 0, 0, 0);
+INSERT INTO "public"."device_tasks" VALUES (108, 5, 'DOWNLOAD_FILE', '{"size": 76237, "tempPath": "/tmp/cloudstorage_uploads/f939c821d52791e6e5daa9b89536130b", "targetPath": "test/sem2.pdf"}', 'COMPLETED', '2026-09-15 15:44:43.826722', '2026-09-15 15:44:47.008273', NULL, '2026-09-15 15:44:47.050012+00', 100, 76237, 76237);
+INSERT INTO "public"."device_tasks" VALUES (109, 5, 'UPLOAD_FILE', '{"tempPath": "/tmp/cloudstorage_shared_dl_1789487102225_86", "sourcePath": "test/sem2.pdf"}', 'COMPLETED', '2026-09-15 15:45:02.227668', '2026-09-15 15:45:03.383091', NULL, '2026-09-15 15:45:03.40792+00', 100, 76237, 76237);
 
 -- ----------------------------
 -- Table structure for devices
@@ -439,6 +458,7 @@ CREATE TABLE "public"."devices" (
 -- ----------------------------
 INSERT INTO "public"."devices" VALUES (4, 'b97131a1-9a23-4bb9-b475-1857d0a27fab', 9, 'a98c7da7-8919-4752-81b1-6eb52313f629', 'MSPK', 'WINDOWS', 'ONLINE', '2026-09-14 19:05:25.997787', 'dt_4baed2d8480bf7335a1c5df675e04931ba4c55fbceb3d8349bce0494147a965b', '2026-08-05 15:32:01.260206', '2026-08-05 15:32:01.260206');
 INSERT INTO "public"."devices" VALUES (3, '2ef919cd-02ad-4b09-be1e-3547ccd575ab', 8, '718eeda8-6ff1-4791-9f20-5e5594689793', 'MSPK', 'WINDOWS', 'DELETED', '2026-08-05 15:31:13.877337', 'dt_1ae7402e5ff8412c16a980354b5a92ff89945bcf0f7060a70d724c5dc101a4f6', '2026-07-26 18:15:06.231913', '2026-07-26 18:15:06.231913');
+INSERT INTO "public"."devices" VALUES (5, '4b6c9f6a-6ba3-484a-a536-7c8932a61ba0', 10, 'a98c7da7-8919-4752-81b1-6eb52313f629', 'MSPK1', 'WINDOWS', 'ONLINE', '2026-09-15 16:10:38.601925', 'dt_47be9b32f383500350d166a4fa62285915648c423a1a48354e2609e5b42809b7', '2026-09-15 15:25:39.065521', '2026-09-15 15:25:39.065521');
 
 -- ----------------------------
 -- Table structure for feedback_ticket_messages
@@ -504,7 +524,8 @@ CREATE TABLE "public"."file_acl" (
   "auth_user_id" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
   "access_level" varchar(50) COLLATE "pg_catalog"."default" NOT NULL DEFAULT 'READ'::character varying,
   "created_at" timestamp(6) DEFAULT CURRENT_TIMESTAMP,
-  "email" varchar(255) COLLATE "pg_catalog"."default"
+  "email" varchar(255) COLLATE "pg_catalog"."default",
+  "granted_by" varchar(100) COLLATE "pg_catalog"."default"
 )
 ;
 
@@ -537,13 +558,20 @@ CREATE TABLE "public"."files" (
   "link_access_level" varchar(10) COLLATE "pg_catalog"."default",
   "link_enabled" bool DEFAULT false,
   "deleted_by_auth_user_id" varchar(255) COLLATE "pg_catalog"."default",
-  "purge_after" timestamptz(6)
+  "purge_after" timestamptz(6),
+  "link_password_hash" varchar(255) COLLATE "pg_catalog"."default",
+  "link_expires_at" timestamptz(6),
+  "link_max_downloads" int4,
+  "link_download_count" int4 DEFAULT 0
 )
 ;
 
 -- ----------------------------
 -- Records of files
 -- ----------------------------
+INSERT INTO "public"."files" VALUES (84, 9, NULL, 4, 'PRANESH KARTHI M S.pdf', '.pdf', 'application/pdf', 124548, NULL, 'PRANESH KARTHI M S.pdf', 'DELETED', '2026-09-15 09:06:01.914', '2026-09-15 15:23:28.665237', 'a98c7da7-8919-4752-81b1-6eb52313f629', '2026-09-15 09:06:01.9237', '2026-09-15 09:06:01.9237', NULL, NULL, 'f', 'a98c7da7-8919-4752-81b1-6eb52313f629', NULL, NULL, NULL, NULL, 0);
+INSERT INTO "public"."files" VALUES (85, 10, NULL, 5, 'PRANESH KARTHI M S.pdf', '.pdf', 'application/pdf', 124548, NULL, 'PRANESH KARTHI M S.pdf', 'ACTIVE', '2026-09-15 15:26:19.792', NULL, 'a98c7da7-8919-4752-81b1-6eb52313f629', '2026-09-15 15:26:19.811851', '2026-09-15 15:26:19.811851', NULL, NULL, 'f', NULL, NULL, NULL, NULL, NULL, 0);
+INSERT INTO "public"."files" VALUES (86, 10, 116, 5, 'sem2.pdf', '.pdf', 'application/pdf', 76237, NULL, 'test/sem2.pdf', 'ACTIVE', '2026-09-15 15:44:43.825', NULL, 'a98c7da7-8919-4752-81b1-6eb52313f629', '2026-09-15 15:44:43.8513', '2026-09-15 15:44:43.8513', NULL, NULL, 'f', NULL, NULL, NULL, NULL, NULL, 0);
 
 -- ----------------------------
 -- Table structure for folder_acl
@@ -566,6 +594,7 @@ CREATE TABLE "public"."folder_acl" (
 -- ----------------------------
 -- Records of folder_acl
 -- ----------------------------
+INSERT INTO "public"."folder_acl" VALUES (9, 116, 10, 'praneshkarthims@gmail.com', 'READ', NULL, 'a98c7da7-8919-4752-81b1-6eb52313f629', '2026-09-15 15:45:54.851458', '2026-09-15 15:45:54.851458', 'praneshkarthims@gmail.com');
 
 -- ----------------------------
 -- Table structure for folders
@@ -585,16 +614,21 @@ CREATE TABLE "public"."folders" (
   "link_enabled" bool DEFAULT false,
   "status" varchar(50) COLLATE "pg_catalog"."default" DEFAULT 'ACTIVE'::character varying,
   "deleted_at" timestamptz(6),
-  "deleted_by_auth_user_id" varchar(255) COLLATE "pg_catalog"."default"
+  "deleted_by_auth_user_id" varchar(255) COLLATE "pg_catalog"."default",
+  "link_password_hash" varchar(255) COLLATE "pg_catalog"."default",
+  "link_expires_at" timestamptz(6),
+  "link_max_downloads" int4,
+  "link_download_count" int4 DEFAULT 0
 )
 ;
 
 -- ----------------------------
 -- Records of folders
 -- ----------------------------
-INSERT INTO "public"."folders" VALUES (111, 7, NULL, NULL, '__test_delete_folder__', NULL, '2026-09-13 21:30:16.349413', '2026-09-13 21:30:16.349413', NULL, NULL, 'f', 'ACTIVE', NULL, NULL);
-INSERT INTO "public"."folders" VALUES (112, 7, NULL, NULL, '__test_delete_folder__', NULL, '2026-09-13 21:31:14.527944', '2026-09-13 21:31:14.527944', NULL, NULL, 'f', 'ACTIVE', NULL, NULL);
-INSERT INTO "public"."folders" VALUES (113, 7, NULL, NULL, '__test_delete_folder__', NULL, '2026-09-13 21:31:39.756389', '2026-09-13 21:31:39.756389', NULL, NULL, 'f', 'ACTIVE', NULL, NULL);
+INSERT INTO "public"."folders" VALUES (111, 7, NULL, NULL, '__test_delete_folder__', NULL, '2026-09-13 21:30:16.349413', '2026-09-13 21:30:16.349413', NULL, NULL, 'f', 'ACTIVE', NULL, NULL, NULL, NULL, NULL, 0);
+INSERT INTO "public"."folders" VALUES (112, 7, NULL, NULL, '__test_delete_folder__', NULL, '2026-09-13 21:31:14.527944', '2026-09-13 21:31:14.527944', NULL, NULL, 'f', 'ACTIVE', NULL, NULL, NULL, NULL, NULL, 0);
+INSERT INTO "public"."folders" VALUES (113, 7, NULL, NULL, '__test_delete_folder__', NULL, '2026-09-13 21:31:39.756389', '2026-09-13 21:31:39.756389', NULL, NULL, 'f', 'ACTIVE', NULL, NULL, NULL, NULL, NULL, 0);
+INSERT INTO "public"."folders" VALUES (116, 10, 5, NULL, 'test', 'a98c7da7-8919-4752-81b1-6eb52313f629', '2026-09-15 15:26:32.088303', '2026-09-15 15:26:32.088303', '4eb47516-ad2b-4fc0-9ee0-1d5f0bfad4f7', 'READ', 'f', 'ACTIVE', NULL, NULL, NULL, NULL, NULL, 1);
 
 -- ----------------------------
 -- Table structure for permissions
@@ -672,6 +706,17 @@ INSERT INTO "public"."role_permissions" VALUES (69, 10, 8, '2026-08-05 15:31:24.
 INSERT INTO "public"."role_permissions" VALUES (70, 10, 9, '2026-08-05 15:31:24.394298');
 INSERT INTO "public"."role_permissions" VALUES (71, 10, 10, '2026-08-05 15:31:24.394298');
 INSERT INTO "public"."role_permissions" VALUES (72, 10, 11, '2026-08-05 15:31:24.394298');
+INSERT INTO "public"."role_permissions" VALUES (73, 11, 1, '2026-09-15 15:25:14.219772');
+INSERT INTO "public"."role_permissions" VALUES (74, 11, 2, '2026-09-15 15:25:14.219772');
+INSERT INTO "public"."role_permissions" VALUES (75, 11, 3, '2026-09-15 15:25:14.219772');
+INSERT INTO "public"."role_permissions" VALUES (76, 11, 4, '2026-09-15 15:25:14.219772');
+INSERT INTO "public"."role_permissions" VALUES (77, 11, 5, '2026-09-15 15:25:14.219772');
+INSERT INTO "public"."role_permissions" VALUES (78, 11, 6, '2026-09-15 15:25:14.219772');
+INSERT INTO "public"."role_permissions" VALUES (79, 11, 7, '2026-09-15 15:25:14.219772');
+INSERT INTO "public"."role_permissions" VALUES (80, 11, 8, '2026-09-15 15:25:14.219772');
+INSERT INTO "public"."role_permissions" VALUES (81, 11, 9, '2026-09-15 15:25:14.219772');
+INSERT INTO "public"."role_permissions" VALUES (82, 11, 10, '2026-09-15 15:25:14.219772');
+INSERT INTO "public"."role_permissions" VALUES (83, 11, 11, '2026-09-15 15:25:14.219772');
 
 -- ----------------------------
 -- Table structure for roles
@@ -695,6 +740,7 @@ CREATE TABLE "public"."roles" (
 INSERT INTO "public"."roles" VALUES (8, 7, 'Owner', 'Full workspace control', 'f', '718eeda8-6ff1-4791-9f20-5e5594689793', '2026-07-26 18:10:53.520816', '2026-07-26 18:10:53.520816');
 INSERT INTO "public"."roles" VALUES (9, 8, 'Owner', 'Full workspace control', 'f', '718eeda8-6ff1-4791-9f20-5e5594689793', '2026-07-26 18:14:42.011537', '2026-07-26 18:14:42.011537');
 INSERT INTO "public"."roles" VALUES (10, 9, 'Owner', 'Full workspace control', 'f', 'a98c7da7-8919-4752-81b1-6eb52313f629', '2026-08-05 15:31:24.394298', '2026-08-05 15:31:24.394298');
+INSERT INTO "public"."roles" VALUES (11, 10, 'Owner', 'Full workspace control', 'f', 'a98c7da7-8919-4752-81b1-6eb52313f629', '2026-09-15 15:25:14.219772', '2026-09-15 15:25:14.219772');
 
 -- ----------------------------
 -- Table structure for user_profiles
@@ -763,6 +809,7 @@ CREATE TABLE "public"."workspace_members" (
 -- Records of workspace_members
 -- ----------------------------
 INSERT INTO "public"."workspace_members" VALUES (10, 9, 'a98c7da7-8919-4752-81b1-6eb52313f629', 10, '2026-08-05 15:31:24.394298', '2026-08-05 15:31:24.394298', '2026-08-05 15:31:24.394298', 'mspk', 'ks4606132@gmail.com', 'ACTIVE', NULL, NULL, NULL);
+INSERT INTO "public"."workspace_members" VALUES (11, 10, 'a98c7da7-8919-4752-81b1-6eb52313f629', 11, '2026-09-15 15:25:14.219772', '2026-09-15 15:25:14.219772', '2026-09-15 15:25:14.219772', NULL, NULL, 'ACTIVE', NULL, NULL, NULL);
 INSERT INTO "public"."workspace_members" VALUES (8, 7, '718eeda8-6ff1-4791-9f20-5e5594689793', 8, '2026-07-26 18:10:53.520816', '2026-07-26 18:10:53.520816', '2026-07-26 18:10:53.520816', 'PRANESH KARTHI M S', 'praneshkarthims@gmail.com', 'ACTIVE', NULL, NULL, NULL);
 INSERT INTO "public"."workspace_members" VALUES (9, 8, '718eeda8-6ff1-4791-9f20-5e5594689793', 9, '2026-07-26 18:14:42.011537', '2026-07-26 18:14:42.011537', '2026-07-26 18:14:42.011537', 'PRANESH KARTHI M S', 'praneshkarthims@gmail.com', 'ACTIVE', NULL, NULL, NULL);
 
@@ -788,22 +835,23 @@ CREATE TABLE "public"."workspaces" (
 -- Records of workspaces
 -- ----------------------------
 INSERT INTO "public"."workspaces" VALUES (7, '27b20c8c-9f33-44fa-afb2-6adc9a6e12f3', 'MSPK', NULL, '718eeda8-6ff1-4791-9f20-5e5594689793', 'DELETED', '2026-07-26 18:10:53.520816', '2026-07-26 18:10:53.520816', NULL, NULL);
-INSERT INTO "public"."workspaces" VALUES (9, '2e914bbe-056a-4936-8e0f-b482432196a6', 'MyHome', NULL, 'a98c7da7-8919-4752-81b1-6eb52313f629', 'ACTIVE', '2026-08-05 15:31:24.394298', '2026-08-05 15:31:24.394298', NULL, NULL);
 INSERT INTO "public"."workspaces" VALUES (8, '7eefdd13-db8f-431b-a795-55d08c3778ce', 'MSPK', NULL, '718eeda8-6ff1-4791-9f20-5e5594689793', 'ACTIVE', '2026-07-26 18:14:42.011537', '2026-07-26 18:14:42.011537', '342437', '2026-09-14 12:49:50.014+00');
+INSERT INTO "public"."workspaces" VALUES (9, '2e914bbe-056a-4936-8e0f-b482432196a6', 'MyHome', NULL, 'a98c7da7-8919-4752-81b1-6eb52313f629', 'DELETED', '2026-08-05 15:31:24.394298', '2026-08-05 15:31:24.394298', NULL, NULL);
+INSERT INTO "public"."workspaces" VALUES (10, 'a9bf832a-dfab-475e-95a0-9beb41c49b59', 'test', NULL, 'a98c7da7-8919-4752-81b1-6eb52313f629', 'ACTIVE', '2026-09-15 15:25:14.219772', '2026-09-15 15:25:14.219772', NULL, NULL);
 
 -- ----------------------------
 -- Alter sequences owned by
 -- ----------------------------
 ALTER SEQUENCE "public"."activity_logs_id_seq"
 OWNED BY "public"."activity_logs"."id";
-SELECT setval('"public"."activity_logs_id_seq"', 6, true);
+SELECT setval('"public"."activity_logs_id_seq"', 7, true);
 
 -- ----------------------------
 -- Alter sequences owned by
 -- ----------------------------
 ALTER SEQUENCE "public"."audit_logs_id_seq"
 OWNED BY "public"."audit_logs"."id";
-SELECT setval('"public"."audit_logs_id_seq"', 83, true);
+SELECT setval('"public"."audit_logs_id_seq"', 94, true);
 
 -- ----------------------------
 -- Alter sequences owned by
@@ -817,21 +865,21 @@ SELECT setval('"public"."connector_releases_id_seq"', 1, true);
 -- ----------------------------
 ALTER SEQUENCE "public"."device_storage_id_seq"
 OWNED BY "public"."device_storage"."id";
-SELECT setval('"public"."device_storage_id_seq"', 8018, true);
+SELECT setval('"public"."device_storage_id_seq"', 8109, true);
 
 -- ----------------------------
 -- Alter sequences owned by
 -- ----------------------------
 ALTER SEQUENCE "public"."device_tasks_id_seq"
 OWNED BY "public"."device_tasks"."id";
-SELECT setval('"public"."device_tasks_id_seq"', 102, true);
+SELECT setval('"public"."device_tasks_id_seq"', 109, true);
 
 -- ----------------------------
 -- Alter sequences owned by
 -- ----------------------------
 ALTER SEQUENCE "public"."devices_id_seq"
 OWNED BY "public"."devices"."id";
-SELECT setval('"public"."devices_id_seq"', 4, true);
+SELECT setval('"public"."devices_id_seq"', 5, true);
 
 -- ----------------------------
 -- Alter sequences owned by
@@ -859,21 +907,21 @@ SELECT setval('"public"."file_acl_id_seq"', 4, true);
 -- ----------------------------
 ALTER SEQUENCE "public"."files_id_seq"
 OWNED BY "public"."files"."id";
-SELECT setval('"public"."files_id_seq"', 83, true);
+SELECT setval('"public"."files_id_seq"', 86, true);
 
 -- ----------------------------
 -- Alter sequences owned by
 -- ----------------------------
 ALTER SEQUENCE "public"."folder_acl_id_seq"
 OWNED BY "public"."folder_acl"."id";
-SELECT setval('"public"."folder_acl_id_seq"', 8, true);
+SELECT setval('"public"."folder_acl_id_seq"', 9, true);
 
 -- ----------------------------
 -- Alter sequences owned by
 -- ----------------------------
 ALTER SEQUENCE "public"."folders_id_seq"
 OWNED BY "public"."folders"."id";
-SELECT setval('"public"."folders_id_seq"', 114, true);
+SELECT setval('"public"."folders_id_seq"', 116, true);
 
 -- ----------------------------
 -- Alter sequences owned by
@@ -887,14 +935,14 @@ SELECT setval('"public"."permissions_id_seq"', 11, true);
 -- ----------------------------
 ALTER SEQUENCE "public"."role_permissions_id_seq"
 OWNED BY "public"."role_permissions"."id";
-SELECT setval('"public"."role_permissions_id_seq"', 72, true);
+SELECT setval('"public"."role_permissions_id_seq"', 83, true);
 
 -- ----------------------------
 -- Alter sequences owned by
 -- ----------------------------
 ALTER SEQUENCE "public"."roles_id_seq"
 OWNED BY "public"."roles"."id";
-SELECT setval('"public"."roles_id_seq"', 10, true);
+SELECT setval('"public"."roles_id_seq"', 11, true);
 
 -- ----------------------------
 -- Alter sequences owned by
@@ -908,14 +956,14 @@ SELECT setval('"public"."workspace_invitations_id_seq"', 1, false);
 -- ----------------------------
 ALTER SEQUENCE "public"."workspace_members_id_seq"
 OWNED BY "public"."workspace_members"."id";
-SELECT setval('"public"."workspace_members_id_seq"', 10, true);
+SELECT setval('"public"."workspace_members_id_seq"', 11, true);
 
 -- ----------------------------
 -- Alter sequences owned by
 -- ----------------------------
 ALTER SEQUENCE "public"."workspaces_id_seq"
 OWNED BY "public"."workspaces"."id";
-SELECT setval('"public"."workspaces_id_seq"', 9, true);
+SELECT setval('"public"."workspaces_id_seq"', 10, true);
 
 -- ----------------------------
 -- Primary Key structure for table activity_logs
@@ -936,6 +984,13 @@ ALTER TABLE "public"."connector_releases" ADD CONSTRAINT "connector_releases_ver
 -- Primary Key structure for table connector_releases
 -- ----------------------------
 ALTER TABLE "public"."connector_releases" ADD CONSTRAINT "connector_releases_pkey" PRIMARY KEY ("id");
+
+-- ----------------------------
+-- Indexes structure for table device_storage
+-- ----------------------------
+CREATE UNIQUE INDEX "idx_device_storage_device_id" ON "public"."device_storage" USING btree (
+  "device_id" "pg_catalog"."int8_ops" ASC NULLS LAST
+);
 
 -- ----------------------------
 -- Uniques structure for table device_storage

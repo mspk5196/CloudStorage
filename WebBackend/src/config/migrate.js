@@ -58,10 +58,12 @@ export async function autoMigrate() {
       ADD COLUMN IF NOT EXISTS link_download_count INT DEFAULT 0;
 
       ALTER TABLE file_acl 
-      ADD COLUMN IF NOT EXISTS email VARCHAR(255);
+      ADD COLUMN IF NOT EXISTS email VARCHAR(255),
+      ADD COLUMN IF NOT EXISTS granted_by VARCHAR(100);
 
       ALTER TABLE folder_acl 
       ADD COLUMN IF NOT EXISTS email VARCHAR(255),
+      ADD COLUMN IF NOT EXISTS granted_by VARCHAR(100),
       ADD COLUMN IF NOT EXISTS storage_limit_bytes BIGINT;
 
       CREATE UNIQUE INDEX IF NOT EXISTS idx_device_storage_device_id ON device_storage (device_id);

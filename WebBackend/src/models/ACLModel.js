@@ -9,7 +9,7 @@ export const ACLModel = {
    */
   async getForFolder(folderId) {
     const { rows: rows } = await pool.query(`
-      SELECT fa.*
+      SELECT fa.*, COALESCE(fa.email, fa.auth_user_id) as grantee_email
       FROM folder_acl fa
       WHERE fa.folder_id = $1
       ORDER BY fa.created_at ASC
@@ -49,7 +49,7 @@ export const ACLModel = {
   // ---------------- FILE ACL ---------------- //
   async getForFile(fileId) {
     const { rows } = await pool.query(`
-      SELECT fa.*
+      SELECT fa.*, COALESCE(fa.email, fa.auth_user_id) as grantee_email
       FROM file_acl fa
       WHERE fa.file_id = $1
       ORDER BY fa.created_at ASC

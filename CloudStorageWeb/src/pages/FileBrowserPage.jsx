@@ -283,30 +283,45 @@ function ACLDrawer({ workspaceId, item, itemType, onClose, currentUserEmail }) {
             <div className="text-center py-6 text-xs text-slate-400">Only workspace members have access.</div>
           ) : (
             <div className="space-y-2">
-              {entries.map(e => (
-                <div key={e.id} className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <div className="min-w-0">
-                    <div className="font-semibold text-xs text-slate-900 dark:text-slate-100 truncate">{e.grantee_email}</div>
-                    <div className="text-[11px] text-slate-400">{e.access_level === 'READ' ? 'Viewer' : 'Editor'}</div>
+              {entries.map(e => {
+                const displayEmail = e.email || e.grantee_email || e.auth_user_id || 'User';
+                const initial = (displayEmail[0] || 'U').toUpperCase();
+                return (
+                  <div key={e.id} className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-full bg-blue-600/10 text-blue-600 dark:text-blue-400 font-bold text-xs flex items-center justify-center shrink-0">
+                        {initial}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-semibold text-xs text-slate-900 dark:text-slate-100 truncate" title={displayEmail}>
+                          {displayEmail}
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          {e.access_level === 'READ' ? 'Viewer' : (e.access_level === 'WRITE' ? 'Editor' : e.access_level)}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={e.access_level}
+                        onChange={ev => handleUpdateLevel(e, ev.target.value)}
+                        className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 focus:outline-none"
+                      >
+                        <option value="READ">Viewer</option>
+                        <option value="WRITE">Editor</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => handleRevokeById(e.id)}
+                        className="p-1.5 text-slate-400 hover:text-rose-500 rounded-lg hover:bg-rose-500/10 transition-colors cursor-pointer"
+                        title="Remove Access"
+                      >
+                        <TrashIcon />
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <select
-                      value={e.access_level}
-                      onChange={ev => handleUpdateLevel(e, ev.target.value)}
-                      className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200"
-                    >
-                      <option value="READ">Viewer</option>
-                      <option value="WRITE">Editor</option>
-                    </select>
-                    <button
-                      onClick={() => handleRevokeById(e.id)}
-                      className="p-1 text-slate-400 hover:text-rose-500 transition-colors cursor-pointer"
-                    >
-                      <TrashIcon />
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -476,7 +491,11 @@ export default function FileBrowserPage() {
         parentFolderId: selectedFolder?.id || null,
       });
       setNewFolderName(''); setShowCreate(false);
-      await loadFolders();
+      try {
+        await loadFolders();
+      } catch (loadErr) {
+        console.warn('Folder created, but background reload failed:', loadErr);
+      }
     } catch (e) {
       alert(e.response?.data?.message || 'Failed to create folder');
     } finally { setCreating(false); }

@@ -19,21 +19,49 @@ import { auditMiddleware } from './middleware/auditMiddleware.js';
 import { apiLimiter } from './middleware/rateLimiters.js';
 
 const app = express();
+app.set('trust proxy', 1);
 
 // ---------------------------------------------------------------------------
 // Middleware
 // ---------------------------------------------------------------------------
-// CORS: allow-list from env (comma-separated), falling back to local dev ports.
-const allowedOrigins = (process.env.CORS_ORIGINS || '')
+const defaultOrigins = [
+  'http://localhost:4004',
+  'http://localhost:5173',
+  'http://localhost:5174',
+  'http://localhost:3000',
+  'http://localhost:3001',
+  'http://127.0.0.1:4004',
+  'http://127.0.0.1:5173',
+  'http://127.0.0.1:5174',
+  'http://127.0.0.1:3000',
+  'http://127.0.0.1:3001',
+  'https://cloud.mspk.in',
+  'https://cloudstorage.mspkapps.in',
+  'https://cloudbackend.mspk.in',
+];
+
+if (process.env.WEB_ORIGIN) {
+  defaultOrigins.push(process.env.WEB_ORIGIN.trim());
+}
+
+const envOrigins = (process.env.CORS_ORIGINS || '')
   .split(',')
   .map((o) => o.trim())
   .filter(Boolean);
 
+const allowedOrigins = Array.from(new Set([...defaultOrigins, ...envOrigins]));
+
 const corsOptions = {
   origin(origin, callback) {
-    // Allow non-browser requests (no Origin header) and any configured origin.
-    if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
-    return callback(null, false); // silently deny: no CORS headers sent
+    // Allow non-browser requests (no Origin header) and any configured origin or localhost/127.0.0.1
+    if (!origin) return callback(null, true);
+    if (
+      allowedOrigins.includes(origin) ||
+      /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
+    ) {
+      return callback(null, true);
+    }
+    return callback(null, false);
   },
   credentials: true,
   exposedHeaders: ['Content-Disposition'],
