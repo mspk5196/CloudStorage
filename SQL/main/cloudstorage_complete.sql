@@ -54,6 +54,12 @@ CREATE TABLE IF NOT EXISTS workspace_members (
     workspace_id BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
     auth_user_id VARCHAR(100) NOT NULL,
     role_id BIGINT NOT NULL REFERENCES roles(id) ON DELETE RESTRICT,
+    name VARCHAR(255) NULL,
+    email VARCHAR(255) NULL,
+    status VARCHAR(50) DEFAULT 'ACTIVE',
+    invite_token VARCHAR(255) NULL UNIQUE,
+    invite_token_expires_at TIMESTAMP WITH TIME ZONE NULL,
+    storage_limit_bytes BIGINT DEFAULT NULL,
     joined_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
@@ -105,6 +111,11 @@ CREATE TABLE IF NOT EXISTS device_tasks (
     action VARCHAR(50) NOT NULL,
     payload JSONB NOT NULL,
     status VARCHAR(50) NOT NULL DEFAULT 'PENDING',
+    error_message TEXT,
+    completed_at TIMESTAMP WITH TIME ZONE,
+    progress_percent INTEGER DEFAULT 0,
+    transferred_bytes BIGINT DEFAULT 0,
+    total_bytes BIGINT DEFAULT 0,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
@@ -113,7 +124,7 @@ CREATE INDEX IF NOT EXISTS idx_task_device_status ON device_tasks (device_id, st
 -- 8. DEVICE STORAGE STATS TABLE
 CREATE TABLE IF NOT EXISTS device_storage (
     id BIGSERIAL PRIMARY KEY,
-    device_id BIGINT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+    device_id BIGINT NOT NULL UNIQUE REFERENCES devices(id) ON DELETE CASCADE,
     storage_path TEXT NOT NULL,
     total_space BIGINT NOT NULL DEFAULT 0,
     used_space BIGINT NOT NULL DEFAULT 0,
@@ -131,6 +142,15 @@ CREATE TABLE IF NOT EXISTS folders (
     parent_folder_id BIGINT NULL REFERENCES folders(id) ON DELETE CASCADE,
     name VARCHAR(255) NOT NULL,
     created_by_auth_user_id VARCHAR(100) NOT NULL,
+    status VARCHAR(50) DEFAULT 'ACTIVE',
+    deleted_at TIMESTAMP WITH TIME ZONE NULL,
+    link_share_id VARCHAR(255),
+    link_enabled BOOLEAN DEFAULT FALSE,
+    link_access_level VARCHAR(50) DEFAULT 'READ',
+    link_password_hash VARCHAR(255),
+    link_expires_at TIMESTAMP WITH TIME ZONE,
+    link_max_downloads INT,
+    link_download_count INT DEFAULT 0,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
@@ -150,6 +170,13 @@ CREATE TABLE IF NOT EXISTS files (
     status VARCHAR(50) DEFAULT 'ACTIVE',
     last_modified_at TIMESTAMP WITH TIME ZONE NULL,
     deleted_at TIMESTAMP WITH TIME ZONE NULL,
+    link_share_id VARCHAR(255),
+    link_enabled BOOLEAN DEFAULT FALSE,
+    link_access_level VARCHAR(50) DEFAULT 'READ',
+    link_password_hash VARCHAR(255),
+    link_expires_at TIMESTAMP WITH TIME ZONE,
+    link_max_downloads INT,
+    link_download_count INT DEFAULT 0,
     created_by_auth_user_id VARCHAR(100) NOT NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
@@ -157,6 +184,8 @@ CREATE TABLE IF NOT EXISTS files (
 CREATE INDEX IF NOT EXISTS idx_file_workspace ON files (workspace_id);
 CREATE INDEX IF NOT EXISTS idx_file_folder ON files (folder_id);
 CREATE INDEX IF NOT EXISTS idx_file_status ON files (status);
+CREATE INDEX IF NOT EXISTS idx_files_link_share ON files (link_share_id);
+CREATE INDEX IF NOT EXISTS idx_folders_link_share ON folders (link_share_id);
 
 -- 11. FOLDER & FILE ACCESS CONTROL (ACL) TABLES
 CREATE TABLE IF NOT EXISTS folder_acl (
@@ -164,6 +193,7 @@ CREATE TABLE IF NOT EXISTS folder_acl (
     folder_id BIGINT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
     workspace_id BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
     auth_user_id VARCHAR(100) NOT NULL,
+    email VARCHAR(255),
     access_level VARCHAR(20) NOT NULL DEFAULT 'READ',
     storage_limit_bytes BIGINT NULL,
     granted_by VARCHAR(100) NOT NULL,

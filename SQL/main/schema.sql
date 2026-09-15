@@ -12,7 +12,7 @@
  Target Server Version : 160015 (160015)
  File Encoding         : 65001
 
- Date: 14/09/2026 20:34:26
+ Date: 15/09/2026 14:34:15
 */
 
 
@@ -24,6 +24,17 @@ CREATE SEQUENCE "public"."activity_logs_id_seq"
 INCREMENT 1
 MINVALUE  1
 MAXVALUE 9223372036854775807
+START 1
+CACHE 1;
+
+-- ----------------------------
+-- Sequence structure for audit_logs_id_seq
+-- ----------------------------
+DROP SEQUENCE IF EXISTS "public"."audit_logs_id_seq";
+CREATE SEQUENCE "public"."audit_logs_id_seq" 
+INCREMENT 1
+MINVALUE  1
+MAXVALUE 2147483647
 START 1
 CACHE 1;
 
@@ -215,7 +226,27 @@ CREATE TABLE "public"."activity_logs" (
   "entity_type" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
   "entity_id" int8,
   "metadata" jsonb,
-  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
+  "created_at" timestamp(6) DEFAULT CURRENT_TIMESTAMP
+)
+;
+
+-- ----------------------------
+-- Table structure for audit_logs
+-- ----------------------------
+DROP TABLE IF EXISTS "public"."audit_logs";
+CREATE TABLE "public"."audit_logs" (
+  "id" int4 NOT NULL DEFAULT nextval('audit_logs_id_seq'::regclass),
+  "workspace_id" int4,
+  "auth_user_id" varchar(255) COLLATE "pg_catalog"."default" NOT NULL,
+  "action" varchar(255) COLLATE "pg_catalog"."default" NOT NULL,
+  "item_type" varchar(50) COLLATE "pg_catalog"."default",
+  "item_id" int4,
+  "item_name" varchar(255) COLLATE "pg_catalog"."default",
+  "ip_address" varchar(255) COLLATE "pg_catalog"."default",
+  "status_code" int4,
+  "details" jsonb,
+  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP,
+  "user_email" varchar(255) COLLATE "pg_catalog"."default"
 )
 ;
 
@@ -245,9 +276,9 @@ CREATE TABLE "public"."device_storage" (
   "total_space" int8 NOT NULL DEFAULT 0,
   "used_space" int8 NOT NULL DEFAULT 0,
   "free_space" int8 NOT NULL DEFAULT 0,
-  "last_scan_at" timestamptz(6),
-  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP,
-  "updated_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
+  "last_scan_at" timestamp(6),
+  "created_at" timestamp(6) DEFAULT CURRENT_TIMESTAMP,
+  "updated_at" timestamp(6) DEFAULT CURRENT_TIMESTAMP
 )
 ;
 
@@ -261,8 +292,13 @@ CREATE TABLE "public"."device_tasks" (
   "action" varchar(50) COLLATE "pg_catalog"."default" NOT NULL,
   "payload" jsonb NOT NULL,
   "status" varchar(50) COLLATE "pg_catalog"."default" NOT NULL DEFAULT 'PENDING'::character varying,
-  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP,
-  "updated_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
+  "created_at" timestamp(6) DEFAULT CURRENT_TIMESTAMP,
+  "updated_at" timestamp(6) DEFAULT CURRENT_TIMESTAMP,
+  "error_message" text COLLATE "pg_catalog"."default",
+  "completed_at" timestamptz(6),
+  "progress_percent" int4 DEFAULT 0,
+  "transferred_bytes" int8 DEFAULT 0,
+  "total_bytes" int8 DEFAULT 0
 )
 ;
 
@@ -278,13 +314,10 @@ CREATE TABLE "public"."devices" (
   "device_name" varchar(255) COLLATE "pg_catalog"."default" NOT NULL,
   "os_type" varchar(50) COLLATE "pg_catalog"."default" NOT NULL,
   "status" varchar(50) COLLATE "pg_catalog"."default" DEFAULT 'OFFLINE'::character varying,
-  "last_seen" timestamptz(6),
+  "last_seen" timestamp(6),
   "device_token" varchar(255) COLLATE "pg_catalog"."default",
-  "storage_path" text COLLATE "pg_catalog"."default",
-  "total_storage_bytes" int8 DEFAULT 0,
-  "used_space" int8 DEFAULT 0,
-  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP,
-  "updated_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
+  "created_at" timestamp(6) DEFAULT CURRENT_TIMESTAMP,
+  "updated_at" timestamp(6) DEFAULT CURRENT_TIMESTAMP
 )
 ;
 
@@ -315,7 +348,7 @@ CREATE TABLE "public"."feedback_tickets" (
   "auth_user_id" varchar(255) COLLATE "pg_catalog"."default" NOT NULL,
   "user_email" varchar(255) COLLATE "pg_catalog"."default",
   "user_name" varchar(255) COLLATE "pg_catalog"."default",
-  "category" varchar(50) COLLATE "pg_catalog"."default" NOT NULL DEFAULT 'GENERAL'::character varying,
+  "category" varchar(50) COLLATE "pg_catalog"."default" NOT NULL,
   "priority" varchar(20) COLLATE "pg_catalog"."default" DEFAULT 'NORMAL'::character varying,
   "subject" varchar(255) COLLATE "pg_catalog"."default" NOT NULL,
   "description" text COLLATE "pg_catalog"."default" NOT NULL,
@@ -326,9 +359,9 @@ CREATE TABLE "public"."feedback_tickets" (
   "attachment_mime" varchar(100) COLLATE "pg_catalog"."default",
   "system_info" jsonb,
   "status" varchar(50) COLLATE "pg_catalog"."default" DEFAULT 'OPEN'::character varying,
+  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP,
   "ref_id" varchar(50) COLLATE "pg_catalog"."default",
   "thread_id" varchar(100) COLLATE "pg_catalog"."default",
-  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP,
   "updated_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
 )
 ;
@@ -342,10 +375,9 @@ CREATE TABLE "public"."file_acl" (
   "file_id" int8 NOT NULL,
   "workspace_id" int8 NOT NULL,
   "auth_user_id" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
-  "access_level" varchar(20) COLLATE "pg_catalog"."default" NOT NULL DEFAULT 'READ'::character varying,
-  "granted_by" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
-  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP,
-  "updated_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
+  "access_level" varchar(50) COLLATE "pg_catalog"."default" NOT NULL DEFAULT 'READ'::character varying,
+  "created_at" timestamp(6) DEFAULT CURRENT_TIMESTAMP,
+  "email" varchar(255) COLLATE "pg_catalog"."default"
 )
 ;
 
@@ -365,11 +397,16 @@ CREATE TABLE "public"."files" (
   "file_hash" varchar(255) COLLATE "pg_catalog"."default",
   "relative_path" text COLLATE "pg_catalog"."default" NOT NULL,
   "status" varchar(50) COLLATE "pg_catalog"."default" DEFAULT 'ACTIVE'::character varying,
-  "last_modified_at" timestamptz(6),
-  "deleted_at" timestamptz(6),
+  "last_modified_at" timestamp(6),
+  "deleted_at" timestamp(6),
   "created_by_auth_user_id" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
-  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP,
-  "updated_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
+  "created_at" timestamp(6) DEFAULT CURRENT_TIMESTAMP,
+  "updated_at" timestamp(6) DEFAULT CURRENT_TIMESTAMP,
+  "link_share_id" uuid,
+  "link_access_level" varchar(10) COLLATE "pg_catalog"."default",
+  "link_enabled" bool DEFAULT false,
+  "deleted_by_auth_user_id" varchar(255) COLLATE "pg_catalog"."default",
+  "purge_after" timestamptz(6)
 )
 ;
 
@@ -382,11 +419,12 @@ CREATE TABLE "public"."folder_acl" (
   "folder_id" int8 NOT NULL,
   "workspace_id" int8 NOT NULL,
   "auth_user_id" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
-  "access_level" varchar(20) COLLATE "pg_catalog"."default" NOT NULL DEFAULT 'READ'::character varying,
+  "access_level" varchar(20) COLLATE "pg_catalog"."default" NOT NULL,
   "storage_limit_bytes" int8,
   "granted_by" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
-  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP,
-  "updated_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
+  "created_at" timestamp(6) DEFAULT CURRENT_TIMESTAMP,
+  "updated_at" timestamp(6) DEFAULT CURRENT_TIMESTAMP,
+  "email" varchar(255) COLLATE "pg_catalog"."default"
 )
 ;
 
@@ -400,9 +438,15 @@ CREATE TABLE "public"."folders" (
   "device_id" int8,
   "parent_folder_id" int8,
   "name" varchar(255) COLLATE "pg_catalog"."default" NOT NULL,
-  "created_by_auth_user_id" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
-  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP,
-  "updated_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
+  "created_by_auth_user_id" varchar(100) COLLATE "pg_catalog"."default",
+  "created_at" timestamp(6) DEFAULT CURRENT_TIMESTAMP,
+  "updated_at" timestamp(6) DEFAULT CURRENT_TIMESTAMP,
+  "link_share_id" uuid,
+  "link_access_level" varchar(10) COLLATE "pg_catalog"."default",
+  "link_enabled" bool DEFAULT false,
+  "status" varchar(50) COLLATE "pg_catalog"."default" DEFAULT 'ACTIVE'::character varying,
+  "deleted_at" timestamptz(6),
+  "deleted_by_auth_user_id" varchar(255) COLLATE "pg_catalog"."default"
 )
 ;
 
@@ -415,7 +459,7 @@ CREATE TABLE "public"."permissions" (
   "code" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
   "name" varchar(255) COLLATE "pg_catalog"."default" NOT NULL,
   "description" text COLLATE "pg_catalog"."default",
-  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
+  "created_at" timestamp(6) DEFAULT CURRENT_TIMESTAMP
 )
 ;
 
@@ -427,7 +471,7 @@ CREATE TABLE "public"."role_permissions" (
   "id" int8 NOT NULL DEFAULT nextval('role_permissions_id_seq'::regclass),
   "role_id" int8 NOT NULL,
   "permission_id" int8 NOT NULL,
-  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
+  "created_at" timestamp(6) DEFAULT CURRENT_TIMESTAMP
 )
 ;
 
@@ -442,8 +486,8 @@ CREATE TABLE "public"."roles" (
   "description" text COLLATE "pg_catalog"."default",
   "is_default" bool DEFAULT false,
   "created_by_auth_user_id" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
-  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP,
-  "updated_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
+  "created_at" timestamp(6) DEFAULT CURRENT_TIMESTAMP,
+  "updated_at" timestamp(6) DEFAULT CURRENT_TIMESTAMP
 )
 ;
 
@@ -471,12 +515,12 @@ CREATE TABLE "public"."workspace_invitations" (
   "role_id" int8 NOT NULL,
   "token" varchar(255) COLLATE "pg_catalog"."default" NOT NULL,
   "status" varchar(50) COLLATE "pg_catalog"."default" DEFAULT 'PENDING'::character varying,
-  "expires_at" timestamptz(6) NOT NULL,
-  "accepted_at" timestamptz(6),
+  "expires_at" timestamp(6) NOT NULL,
+  "accepted_at" timestamp(6),
   "accepted_by_auth_user_id" varchar(100) COLLATE "pg_catalog"."default",
   "created_by_auth_user_id" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
-  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP,
-  "updated_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
+  "created_at" timestamp(6) DEFAULT CURRENT_TIMESTAMP,
+  "updated_at" timestamp(6) DEFAULT CURRENT_TIMESTAMP
 )
 ;
 
@@ -489,9 +533,15 @@ CREATE TABLE "public"."workspace_members" (
   "workspace_id" int8 NOT NULL,
   "auth_user_id" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
   "role_id" int8 NOT NULL,
-  "joined_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP,
-  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP,
-  "updated_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
+  "joined_at" timestamp(6) DEFAULT CURRENT_TIMESTAMP,
+  "created_at" timestamp(6) DEFAULT CURRENT_TIMESTAMP,
+  "updated_at" timestamp(6) DEFAULT CURRENT_TIMESTAMP,
+  "name" varchar(255) COLLATE "pg_catalog"."default",
+  "email" varchar(255) COLLATE "pg_catalog"."default",
+  "status" varchar(50) COLLATE "pg_catalog"."default" DEFAULT 'INACTIVE'::character varying,
+  "invite_token" varchar(255) COLLATE "pg_catalog"."default",
+  "invite_token_expires_at" timestamptz(6),
+  "storage_limit_bytes" int8
 )
 ;
 
@@ -506,8 +556,10 @@ CREATE TABLE "public"."workspaces" (
   "description" text COLLATE "pg_catalog"."default",
   "owner_auth_user_id" varchar(100) COLLATE "pg_catalog"."default" NOT NULL,
   "status" varchar(50) COLLATE "pg_catalog"."default" DEFAULT 'ACTIVE'::character varying,
-  "created_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP,
-  "updated_at" timestamptz(6) DEFAULT CURRENT_TIMESTAMP
+  "created_at" timestamp(6) DEFAULT CURRENT_TIMESTAMP,
+  "updated_at" timestamp(6) DEFAULT CURRENT_TIMESTAMP,
+  "delete_security_code" varchar(6) COLLATE "pg_catalog"."default",
+  "delete_security_code_expires_at" timestamptz(6)
 )
 ;
 
@@ -516,35 +568,42 @@ CREATE TABLE "public"."workspaces" (
 -- ----------------------------
 ALTER SEQUENCE "public"."activity_logs_id_seq"
 OWNED BY "public"."activity_logs"."id";
-SELECT setval('"public"."activity_logs_id_seq"', 1, false);
+SELECT setval('"public"."activity_logs_id_seq"', 6, true);
+
+-- ----------------------------
+-- Alter sequences owned by
+-- ----------------------------
+ALTER SEQUENCE "public"."audit_logs_id_seq"
+OWNED BY "public"."audit_logs"."id";
+SELECT setval('"public"."audit_logs_id_seq"', 83, true);
 
 -- ----------------------------
 -- Alter sequences owned by
 -- ----------------------------
 ALTER SEQUENCE "public"."connector_releases_id_seq"
 OWNED BY "public"."connector_releases"."id";
-SELECT setval('"public"."connector_releases_id_seq"', 1, false);
+SELECT setval('"public"."connector_releases_id_seq"', 1, true);
 
 -- ----------------------------
 -- Alter sequences owned by
 -- ----------------------------
 ALTER SEQUENCE "public"."device_storage_id_seq"
 OWNED BY "public"."device_storage"."id";
-SELECT setval('"public"."device_storage_id_seq"', 1, false);
+SELECT setval('"public"."device_storage_id_seq"', 8018, true);
 
 -- ----------------------------
 -- Alter sequences owned by
 -- ----------------------------
 ALTER SEQUENCE "public"."device_tasks_id_seq"
 OWNED BY "public"."device_tasks"."id";
-SELECT setval('"public"."device_tasks_id_seq"', 1, false);
+SELECT setval('"public"."device_tasks_id_seq"', 102, true);
 
 -- ----------------------------
 -- Alter sequences owned by
 -- ----------------------------
 ALTER SEQUENCE "public"."devices_id_seq"
 OWNED BY "public"."devices"."id";
-SELECT setval('"public"."devices_id_seq"', 1, false);
+SELECT setval('"public"."devices_id_seq"', 4, true);
 
 -- ----------------------------
 -- Alter sequences owned by
@@ -558,35 +617,35 @@ SELECT setval('"public"."feedback_ticket_messages_id_seq"', 1, false);
 -- ----------------------------
 ALTER SEQUENCE "public"."feedback_tickets_id_seq"
 OWNED BY "public"."feedback_tickets"."id";
-SELECT setval('"public"."feedback_tickets_id_seq"', 3, true);
+SELECT setval('"public"."feedback_tickets_id_seq"', 1, false);
 
 -- ----------------------------
 -- Alter sequences owned by
 -- ----------------------------
 ALTER SEQUENCE "public"."file_acl_id_seq"
 OWNED BY "public"."file_acl"."id";
-SELECT setval('"public"."file_acl_id_seq"', 1, false);
+SELECT setval('"public"."file_acl_id_seq"', 4, true);
 
 -- ----------------------------
 -- Alter sequences owned by
 -- ----------------------------
 ALTER SEQUENCE "public"."files_id_seq"
 OWNED BY "public"."files"."id";
-SELECT setval('"public"."files_id_seq"', 1, false);
+SELECT setval('"public"."files_id_seq"', 83, true);
 
 -- ----------------------------
 -- Alter sequences owned by
 -- ----------------------------
 ALTER SEQUENCE "public"."folder_acl_id_seq"
 OWNED BY "public"."folder_acl"."id";
-SELECT setval('"public"."folder_acl_id_seq"', 1, false);
+SELECT setval('"public"."folder_acl_id_seq"', 8, true);
 
 -- ----------------------------
 -- Alter sequences owned by
 -- ----------------------------
 ALTER SEQUENCE "public"."folders_id_seq"
 OWNED BY "public"."folders"."id";
-SELECT setval('"public"."folders_id_seq"', 1, false);
+SELECT setval('"public"."folders_id_seq"', 114, true);
 
 -- ----------------------------
 -- Alter sequences owned by
@@ -600,14 +659,14 @@ SELECT setval('"public"."permissions_id_seq"', 11, true);
 -- ----------------------------
 ALTER SEQUENCE "public"."role_permissions_id_seq"
 OWNED BY "public"."role_permissions"."id";
-SELECT setval('"public"."role_permissions_id_seq"', 1, false);
+SELECT setval('"public"."role_permissions_id_seq"', 72, true);
 
 -- ----------------------------
 -- Alter sequences owned by
 -- ----------------------------
 ALTER SEQUENCE "public"."roles_id_seq"
 OWNED BY "public"."roles"."id";
-SELECT setval('"public"."roles_id_seq"', 1, false);
+SELECT setval('"public"."roles_id_seq"', 10, true);
 
 -- ----------------------------
 -- Alter sequences owned by
@@ -621,19 +680,24 @@ SELECT setval('"public"."workspace_invitations_id_seq"', 1, false);
 -- ----------------------------
 ALTER SEQUENCE "public"."workspace_members_id_seq"
 OWNED BY "public"."workspace_members"."id";
-SELECT setval('"public"."workspace_members_id_seq"', 1, false);
+SELECT setval('"public"."workspace_members_id_seq"', 10, true);
 
 -- ----------------------------
 -- Alter sequences owned by
 -- ----------------------------
 ALTER SEQUENCE "public"."workspaces_id_seq"
 OWNED BY "public"."workspaces"."id";
-SELECT setval('"public"."workspaces_id_seq"', 1, false);
+SELECT setval('"public"."workspaces_id_seq"', 9, true);
 
 -- ----------------------------
 -- Primary Key structure for table activity_logs
 -- ----------------------------
 ALTER TABLE "public"."activity_logs" ADD CONSTRAINT "activity_logs_pkey" PRIMARY KEY ("id");
+
+-- ----------------------------
+-- Primary Key structure for table audit_logs
+-- ----------------------------
+ALTER TABLE "public"."audit_logs" ADD CONSTRAINT "audit_logs_pkey" PRIMARY KEY ("id");
 
 -- ----------------------------
 -- Uniques structure for table connector_releases
@@ -644,6 +708,11 @@ ALTER TABLE "public"."connector_releases" ADD CONSTRAINT "connector_releases_ver
 -- Primary Key structure for table connector_releases
 -- ----------------------------
 ALTER TABLE "public"."connector_releases" ADD CONSTRAINT "connector_releases_pkey" PRIMARY KEY ("id");
+
+-- ----------------------------
+-- Uniques structure for table device_storage
+-- ----------------------------
+ALTER TABLE "public"."device_storage" ADD CONSTRAINT "unique_device_id" UNIQUE ("device_id");
 
 -- ----------------------------
 -- Primary Key structure for table device_storage
@@ -715,11 +784,6 @@ CREATE INDEX "idx_feedback_tickets_status" ON "public"."feedback_tickets" USING 
 ALTER TABLE "public"."feedback_tickets" ADD CONSTRAINT "feedback_tickets_pkey" PRIMARY KEY ("id");
 
 -- ----------------------------
--- Uniques structure for table file_acl
--- ----------------------------
-ALTER TABLE "public"."file_acl" ADD CONSTRAINT "file_acl_file_id_auth_user_id_key" UNIQUE ("file_id", "auth_user_id");
-
--- ----------------------------
 -- Primary Key structure for table file_acl
 -- ----------------------------
 ALTER TABLE "public"."file_acl" ADD CONSTRAINT "file_acl_pkey" PRIMARY KEY ("id");
@@ -738,19 +802,24 @@ CREATE INDEX "idx_file_workspace" ON "public"."files" USING btree (
 );
 
 -- ----------------------------
+-- Uniques structure for table files
+-- ----------------------------
+ALTER TABLE "public"."files" ADD CONSTRAINT "files_link_share_id_key" UNIQUE ("link_share_id");
+
+-- ----------------------------
 -- Primary Key structure for table files
 -- ----------------------------
 ALTER TABLE "public"."files" ADD CONSTRAINT "files_pkey" PRIMARY KEY ("id");
 
 -- ----------------------------
--- Uniques structure for table folder_acl
--- ----------------------------
-ALTER TABLE "public"."folder_acl" ADD CONSTRAINT "folder_acl_folder_id_auth_user_id_key" UNIQUE ("folder_id", "auth_user_id");
-
--- ----------------------------
 -- Primary Key structure for table folder_acl
 -- ----------------------------
 ALTER TABLE "public"."folder_acl" ADD CONSTRAINT "folder_acl_pkey" PRIMARY KEY ("id");
+
+-- ----------------------------
+-- Uniques structure for table folders
+-- ----------------------------
+ALTER TABLE "public"."folders" ADD CONSTRAINT "folders_link_share_id_key" UNIQUE ("link_share_id");
 
 -- ----------------------------
 -- Primary Key structure for table folders
@@ -806,6 +875,7 @@ ALTER TABLE "public"."workspace_invitations" ADD CONSTRAINT "workspace_invitatio
 -- Uniques structure for table workspace_members
 -- ----------------------------
 ALTER TABLE "public"."workspace_members" ADD CONSTRAINT "workspace_members_workspace_id_auth_user_id_key" UNIQUE ("workspace_id", "auth_user_id");
+ALTER TABLE "public"."workspace_members" ADD CONSTRAINT "workspace_members_invite_token_key" UNIQUE ("invite_token");
 
 -- ----------------------------
 -- Primary Key structure for table workspace_members
@@ -836,6 +906,11 @@ ALTER TABLE "public"."workspaces" ADD CONSTRAINT "workspaces_pkey" PRIMARY KEY (
 -- Foreign Keys structure for table activity_logs
 -- ----------------------------
 ALTER TABLE "public"."activity_logs" ADD CONSTRAINT "activity_logs_workspace_id_fkey" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces" ("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+
+-- ----------------------------
+-- Foreign Keys structure for table audit_logs
+-- ----------------------------
+ALTER TABLE "public"."audit_logs" ADD CONSTRAINT "audit_logs_workspace_id_fkey" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces" ("id") ON DELETE CASCADE ON UPDATE NO ACTION;
 
 -- ----------------------------
 -- Foreign Keys structure for table device_storage

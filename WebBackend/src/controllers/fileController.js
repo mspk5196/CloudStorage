@@ -80,19 +80,28 @@ function getUserEmail(req) {
 }
 
 async function verifyWorkspaceAccess(workspaceId, authUserId) {
+  if (!workspaceId || workspaceId === 'undefined' || workspaceId === 'null') {
+    const error = new Error('Workspace not found');
+    error.statusCode = 404;
+    throw error;
+  }
   const ws = await WorkspaceModel.checkExists(workspaceId);
-  if (!ws) throw new Error('Workspace not found');
+  if (!ws) {
+    const error = new Error('Workspace not found');
+    error.statusCode = 404;
+    throw error;
+  }
   return ws;
 }
 
 export const getFiles = async (req, res) => {
   try {
     const authUserId = getAuthUserId(req);
-    await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
+    const ws = await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
 
     const { folderId, limit = 100, offset = 0 } = req.query;
 
-    const files = await FileModel.getByWorkspace(req.params.workspaceId, {
+    const files = await FileModel.getByWorkspace(ws.id, {
       folderId: (folderId && folderId !== 'null' && folderId !== 'root' && folderId !== 'undefined') ? parseInt(folderId) : null,
       limit:    parseInt(limit),
       offset:   parseInt(offset),
@@ -101,9 +110,9 @@ export const getFiles = async (req, res) => {
     const userEmail = getUserEmail(req);
     const enrichedFiles = [];
     for (const f of files) {
-      const hasFull = await ACLModel.checkFileInheritedAccess(f.id, f.folder_id, req.params.workspaceId, authUserId, userEmail, 'FULL');
-      const hasWrite = hasFull ? true : await ACLModel.checkFileInheritedAccess(f.id, f.folder_id, req.params.workspaceId, authUserId, userEmail, 'WRITE');
-      const hasRead = hasWrite ? true : await ACLModel.checkFileInheritedAccess(f.id, f.folder_id, req.params.workspaceId, authUserId, userEmail, 'READ');
+      const hasFull = await ACLModel.checkFileInheritedAccess(f.id, f.folder_id, ws.id, authUserId, userEmail, 'FULL');
+      const hasWrite = hasFull ? true : await ACLModel.checkFileInheritedAccess(f.id, f.folder_id, ws.id, authUserId, userEmail, 'WRITE');
+      const hasRead = hasWrite ? true : await ACLModel.checkFileInheritedAccess(f.id, f.folder_id, ws.id, authUserId, userEmail, 'READ');
       
       enrichedFiles.push({
         ...f,
@@ -113,8 +122,11 @@ export const getFiles = async (req, res) => {
 
     return res.json({ success: true, data: enrichedFiles });
   } catch (err) {
+    if (err.statusCode === 404 || err.message?.includes('not found')) {
+      return res.status(404).json({ success: false, message: 'Workspace not found' });
+    }
     console.error('Get files error:', err);
-    return res.status(err.message.includes('not found') ? 404 : 500).json({ success: false, message: err.message || 'Failed to fetch files' });
+    return res.status(500).json({ success: false, message: err.message || 'Failed to fetch files' });
   }
 };
 

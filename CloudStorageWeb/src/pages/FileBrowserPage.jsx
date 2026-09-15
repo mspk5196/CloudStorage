@@ -180,7 +180,7 @@ function ACLDrawer({ workspaceId, item, itemType, onClose, currentUserEmail }) {
   async function handleRevokeById(aclId) {
     try {
       const revokeFn = itemType === 'folder' ? aclApi.revokeFolder : aclApi.revokeFile;
-      await revokeFn(workspaceId, aclId);
+      await revokeFn(workspaceId, item.id, aclId);
       setEntries(prev => prev.filter(e => e.id !== aclId));
     } catch (e) {
       setError(e.response?.data?.message || 'Failed to revoke access');
@@ -189,8 +189,8 @@ function ACLDrawer({ workspaceId, item, itemType, onClose, currentUserEmail }) {
 
   async function handleUpdateLevel(entry, newLevel) {
     try {
-      const shareFn = itemType === 'folder' ? aclApi.shareFolder : aclApi.shareFile;
-      await shareFn(workspaceId, item.id, entry.grantee_email, newLevel);
+      const updateFn = itemType === 'folder' ? aclApi.updateFolderEntry : aclApi.updateFileEntry;
+      await updateFn(workspaceId, item.id, entry.id, newLevel);
       setEntries(prev => prev.map(e => e.id === entry.id ? { ...e, access_level: newLevel } : e));
     } catch (e) {
       setError(e.response?.data?.message || 'Failed to update access level');
@@ -199,6 +199,7 @@ function ACLDrawer({ workspaceId, item, itemType, onClose, currentUserEmail }) {
 
   async function handleLinkUpdate(enabled, level) {
     setLinkSaving(true);
+    setError('');
     try {
       const res = await aclApi.updateLinkAccess(workspaceId, itemType, item.id, enabled, level);
       setLinkEnabled(enabled);
@@ -207,8 +208,10 @@ function ACLDrawer({ workspaceId, item, itemType, onClose, currentUserEmail }) {
         setLinkShareId(res.data.linkShareId);
         item.link_share_id = res.data.linkShareId;
       }
+      item.link_enabled = enabled;
+      item.link_access_level = level;
     } catch (e) {
-      setError(e.response?.data?.message || 'Failed to update link sharing');
+      setError(e.response?.data?.message || e.message || 'Failed to update link sharing');
     } finally {
       setLinkSaving(false);
     }

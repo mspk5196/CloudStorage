@@ -12,7 +12,7 @@ export default defineConfig({
     port: 5174,
     proxy: {
       '/api': {
-        target: 'https://cloudbackend.mspk.in',
+        target: 'http://localhost:3001',
         changeOrigin: true,
       },
     },

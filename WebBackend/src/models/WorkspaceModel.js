@@ -22,22 +22,30 @@ export const WorkspaceModel = {
 
   /** Get single workspace (with ownership/membership check) */
   async getById(id, authUserId) {
+    if (!id || id === 'undefined' || id === 'null') return null;
+    const isNum = /^\d+$/.test(String(id).trim());
+    const whereMatch = isNum ? 'w.id = $2' : 'w.uuid = $2';
     const { rows: [row] } = await pool.query(`
       SELECT w.*,
         (w.owner_auth_user_id = $1) AS is_owner
       FROM workspaces w
-      WHERE w.id = $2 AND w.status IS DISTINCT FROM 'DELETED'
+      WHERE ${whereMatch} AND w.status IS DISTINCT FROM 'DELETED'
         AND (w.owner_auth_user_id = $3 OR EXISTS (
           SELECT 1 FROM workspace_members wm
           WHERE wm.workspace_id = w.id AND wm.auth_user_id = $4
         ))
-    `, [authUserId, id, authUserId, authUserId]);
+    `, [authUserId, isNum ? Number(id) : String(id).trim(), authUserId, authUserId]);
     return row || null;
   },
 
   /** Check if workspace exists (bypassing member checks for ACL fallback) */
   async checkExists(id) {
-    const { rows: [row] } = await pool.query('SELECT id FROM workspaces WHERE id = $1', [id]);
+    if (!id || id === 'undefined' || id === 'null') return null;
+    const isNum = /^\d+$/.test(String(id).trim());
+    const query = isNum 
+      ? 'SELECT * FROM workspaces WHERE id = $1' 
+      : 'SELECT * FROM workspaces WHERE uuid = $1';
+    const { rows: [row] } = await pool.query(query, [isNum ? Number(id) : String(id).trim()]);
     return row || null;
   },
 
@@ -70,10 +78,22 @@ export const WorkspaceModel = {
       `, [ownerRoleId]);
 
       // 4. Add owner as workspace member
-      await conn.query(`
-        INSERT INTO workspace_members (workspace_id, auth_user_id, role_id, status)
-        VALUES ($1, $2, $3, 'ACTIVE') RETURNING id
-      `, [workspaceId, authUserId, ownerRoleId]);
+      try {
+        await conn.query(`
+          INSERT INTO workspace_members (workspace_id, auth_user_id, role_id, status)
+          VALUES ($1, $2, $3, 'ACTIVE') RETURNING id
+        `, [workspaceId, authUserId, ownerRoleId]);
+      } catch (insertErr) {
+        if (insertErr.code === '42703') {
+          await conn.query(`
+            ALTER TABLE workspace_members ADD COLUMN IF NOT EXISTS status VARCHAR(50) DEFAULT 'ACTIVE';
+            INSERT INTO workspace_members (workspace_id, auth_user_id, role_id, status)
+            VALUES ($1, $2, $3, 'ACTIVE');
+          `, [workspaceId, authUserId, ownerRoleId]);
+        } else {
+          throw insertErr;
+        }
+      }
 
       // 5. Log activity
       await conn.query(`

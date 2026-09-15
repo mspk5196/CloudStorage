@@ -76,4 +76,10 @@ export const aclApi = {
   /** Configure link sharing for a file */
   setFileLinkSharing: (workspaceId, fileId, enabled, accessLevel) =>
     api.post(`/workspaces/${workspaceId}/acl/file/${fileId}/link`, { enabled, accessLevel }),
+
+  /** Configure link sharing helper for either folder or file */
+  updateLinkAccess: (workspaceId, itemType, itemId, enabled, accessLevel) =>
+    itemType === 'folder'
+      ? api.post(`/workspaces/${workspaceId}/acl/${itemId}/link`, { enabled, accessLevel })
+      : api.post(`/workspaces/${workspaceId}/acl/file/${itemId}/link`, { enabled, accessLevel }),
 };

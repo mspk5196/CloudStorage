@@ -95,10 +95,29 @@ export function auditMiddleware(req, res, next) {
       const statusCode = res.statusCode;
       const userEmail = u.email || u.user?.email || null;
 
-      await pool.query(`
-        INSERT INTO audit_logs (workspace_id, auth_user_id, user_email, action, item_type, item_id, item_name, ip_address, status_code)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-      `, [workspaceId, authUserId, userEmail, action, itemType, itemId, itemName, ipAddress, statusCode]);
+      try {
+        await pool.query(`
+          INSERT INTO audit_logs (workspace_id, auth_user_id, user_email, action, item_type, item_id, item_name, ip_address, status_code)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        `, [workspaceId, authUserId, userEmail, action, itemType, itemId, itemName, ipAddress, statusCode]);
+      } catch (insertErr) {
+        if (insertErr.code === '42703') {
+          try {
+            await pool.query('ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS user_email VARCHAR(255);');
+            await pool.query(`
+              INSERT INTO audit_logs (workspace_id, auth_user_id, user_email, action, item_type, item_id, item_name, ip_address, status_code)
+              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+            `, [workspaceId, authUserId, userEmail, action, itemType, itemId, itemName, ipAddress, statusCode]);
+          } catch {
+            await pool.query(`
+              INSERT INTO audit_logs (workspace_id, auth_user_id, action, item_type, item_id, item_name, ip_address, status_code)
+              VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            `, [workspaceId, authUserId, action, itemType, itemId, itemName, ipAddress, statusCode]);
+          }
+        } else {
+          throw insertErr;
+        }
+      }
     } catch (err) {
       console.error('[Audit Log Error]', err);
     }

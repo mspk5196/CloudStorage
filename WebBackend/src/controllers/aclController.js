@@ -194,7 +194,7 @@ export const updateFileLinkSharing = async (req, res) => {
       opts.maxDownloads = n;
     }
 
-    const linkShareId = await FileModel.setLinkSharing(req.params.fileId, req.params.workspaceId, enabled, accessLevel || 'READ', opts);
+    const linkShareId = await FileModel.setLinkSharing(req.params.fileId, ctx.ws.id, enabled, accessLevel || 'READ', opts);
     return res.json({ success: true, linkShareId });
   } catch (err) {
     console.error('[ACL] File link error:', err);
@@ -378,7 +378,7 @@ export const updateFolderLinkSharing = async (req, res) => {
       opts.maxDownloads = n;
     }
 
-    const linkShareId = await FolderModel.setLinkSharing(req.params.folderId, req.params.workspaceId, enabled, accessLevel || 'READ', opts);
+    const linkShareId = await FolderModel.setLinkSharing(req.params.folderId, ctx.ws.id, enabled, accessLevel || 'READ', opts);
     return res.json({ success: true, linkShareId });
   } catch (err) {
     console.error('[ACL] Folder link error:', err);

@@ -14,8 +14,8 @@ services:
       # Port 5435 avoids conflict with Host PG (5432), Auth Server (5433), Admin Panel (5434)
       - "5435:5432"
     volumes:
-      - ../SQL/main/cloudstorage_complete.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
-      - ../SQL/main/20260914_support_threads.sql:/docker-entrypoint-initdb.d/02-support-threads.sql:ro
+      # - ../SQL/main/cloudstorage_complete.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      # - ../SQL/main/20260914_support_threads.sql:/docker-entrypoint-initdb.d/02-support-threads.sql:ro
       - cloudstorage_local_pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d cloudstorage"]
