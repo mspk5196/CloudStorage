@@ -6,6 +6,7 @@ import authclient from '../auth/authClient.js';
 import pool from '../config/db.js';
 import { v4 as uuidv4 } from 'uuid';
 import { hashLinkPassword } from '../utils/linkPassword.js';
+import emailClient from '../services/emailClient.js';
 
 function getAuthUserId(req) {
   const u = req.user;
@@ -41,23 +42,13 @@ async function lookupUserByEmail(email) {
 /** Send access notification email */
 async function sendAccessNotification({ toEmail, itemName, itemType, accessLevel, shareUrl, grantedBy }) {
   try {
-    await authclient.sendMail({
-      to: toEmail,
-      subject: `${grantedBy} shared "${itemName}" with you`,
-      html: `
-        <div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;">
-          <h2 style="color:#2563eb;">You have access to a ${itemType}</h2>
-          <p><strong>${grantedBy}</strong> has shared the ${itemType} <strong>"${itemName}"</strong> with you.</p>
-          <p>Access level: <strong>${accessLevel}</strong></p>
-          <p>Click the link below to access it:</p>
-          <a href="${shareUrl}" style="display:inline-block;padding:12px 24px;background:#2563eb;color:white;border-radius:8px;text-decoration:none;font-weight:bold;">
-            Open ${itemType}
-          </a>
-          <p style="margin-top:20px;color:#6b7280;font-size:0.875rem;">
-            If the button doesn't work, copy this link: ${shareUrl}
-          </p>
-        </div>`,
-      fromName: 'MyStor'
+    await emailClient.sendAccessNotification({
+      toEmail,
+      itemName,
+      itemType,
+      accessLevel,
+      shareUrl,
+      grantedBy
     });
   } catch (e) {
     console.error('[ACL] Failed to send access notification:', e.message);

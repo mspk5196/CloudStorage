@@ -4,6 +4,7 @@ import { WorkspaceMemberModel } from '../models/WorkspaceMemberModel.js';
 import { v4 as uuidv4 } from 'uuid';
 import authclient from '@mspkapps/auth-client';
 import pool from '../config/db.js';
+import emailClient from '../services/emailClient.js';
 
 function getAuthUserId(req) {
   const u = req.user;
@@ -115,15 +116,11 @@ export const requestWorkspaceDeletion = async (req, res) => {
 
     await WorkspaceModel.setDeleteSecurityCode(req.params.id, authUserId, code, expiresAt);
 
-    // Send email with security code
-    await authclient.sendMail({
+    // Send email with security code via Central Email Service
+    await emailClient.sendWorkspaceDeletionCode({
       to: email,
-      subject: 'Workspace Deletion Security Code',
-      html: `<p>You requested to delete the workspace: <strong>${ws.name}</strong>.</p>
-             <p>Your 6-digit security verification code is:</p>
-             <h2 style="letter-spacing: 4px; color: #ef4444;">${code}</h2>
-             <p>This code is valid for 15 minutes. If you did not make this request, please secure your account immediately.</p>`,
-      fromName: 'Cloud Storage'
+      workspaceName: ws.name,
+      code
     });
 
     return res.json({ success: true, message: 'Security code sent to email' });
@@ -280,13 +277,11 @@ export const inviteMember = async (req, res) => {
     const acceptLink = `http://localhost:5173/workspaces/invite?token=${token}`;
     
     try {
-      await authclient.sendMail({
+      await emailClient.sendWorkspaceInvitation({
         to: email,
-        subject: `You've been invited to join ${ws.name}`,
-        html: `<p>You have been invited to join the workspace <strong>${ws.name}</strong>.</p>
-               <p>Click the link below to accept the invitation:</p>
-               <a href="${acceptLink}">${acceptLink}</a>`,
-        fromName: 'Cloud Storage'
+        inviterName: ws.name ? `Workspace "${ws.name}"` : 'MSPK Cloud Storage',
+        workspaceName: ws.name,
+        inviteLink: acceptLink
       });
     } catch (mailErr) {
       console.error('Failed to send invite email:', mailErr);

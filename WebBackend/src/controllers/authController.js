@@ -3,6 +3,7 @@ import { WorkspaceMemberModel } from '../models/WorkspaceMemberModel.js';
 import { AuthError } from '@mspkapps/auth-client';
 import pool from '../config/db.js';
 import crypto from 'crypto';
+import emailClient from '../services/emailClient.js';
 
 /**
  * Proxies profile requests using the authclient npm package's authed() helper.
@@ -239,20 +240,8 @@ export const verifySecondary = async (req, res) => {
 
     if (secondaryEmail) {
       try {
-        await authclient.sendMail({
-          to: secondaryEmail,
-          subject: 'Secondary Email Verified Successfully',
-          html: `
-            <div style="font-family: Arial, sans-serif; padding: 20px; color: #333;">
-              <h2 style="color: #4F46E5;">Verification Successful!</h2>
-              <p>Your secondary email (<strong>${secondaryEmail}</strong>) has been successfully verified for your MyStor account.</p>
-              <p>You will now receive security notifications and verification codes at this address.</p>
-              <br/>
-              <p>Best regards,</p>
-              <p>The MyStor Team</p>
-            </div>
-          `,
-          fromName: 'MyStor'
+        await emailClient.sendSecondaryEmailVerifiedAck({
+          toEmail: secondaryEmail
         });
       } catch (mailErr) {
         console.error('Failed to send secondary email verification confirmation:', mailErr);
@@ -334,25 +323,12 @@ export const updateProfile = async (req, res) => {
         `, [authUserId, secondaryEmail || null, secondaryEmail ? token : null]);
 
         if (secondaryEmail) {
-          // Send verification email using authclient.sendMail
+          // Send verification email via Central Email Service
           const verificationLink = `${req.protocol}://${req.get('host')}/api/auth/verify-secondary?token=${token}`;
           try {
-            await authclient.sendMail({
-              to: secondaryEmail,
-              subject: 'Verify your secondary email',
-              html: `
-                <div style="font-family: Arial, sans-serif; padding: 20px; color: #333;">
-                  <h2>Verify your secondary email</h2>
-                  <p>You recently added or updated your secondary email on MyStor.</p>
-                  <p>Please click the button below to verify this email address:</p>
-                  <p style="margin: 30px 0;">
-                    <a href="${verificationLink}" style="background-color: #4F46E5; color: white; padding: 12px 24px; text-decoration: none; border-radius: 4px; font-weight: bold; display: inline-block;">Verify Email</a>
-                  </p>
-                  <p>Or copy and paste this link into your browser:</p>
-                  <p style="color: #666; font-size: 14px;">${verificationLink}</p>
-                </div>
-              `,
-              fromName: 'MyStor'
+            await emailClient.sendSecondaryEmailVerification({
+              toEmail: secondaryEmail,
+              verificationLink
             });
           } catch (mailErr) {
             console.error('Failed to send verification email:', mailErr);

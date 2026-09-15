@@ -43,7 +43,7 @@ services:
       DB_PASS: Pranesh82
       DB_NAME: cloudstorage
       WEB_ORIGIN: http://localhost:4004
-      MSPK_EMAIL_SERVICE_URL: http://host.docker.internal:8000/api/email-service
+      MSPK_EMAIL_SERVICE_URL: http://admin-backend:8000/api/email-service
     ports:
       - "3001:3001"
     extra_hosts:

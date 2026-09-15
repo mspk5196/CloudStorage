@@ -1,33 +1,33 @@
 import crypto from 'crypto';
 
 /**
- * MSPK Email Client for Cloud Storage
- * Dispatches emails via Central Email Service with HMAC-SHA256 signing.
+ * MSPK Email Client for Cloud Storage (MyStor)
+ * Dispatches all product emails via MSPK Central Email Service with HMAC-SHA256 signing.
  * No external email libraries or direct DB couplings required.
  */
 class EmailClient {
   constructor(config = {}) {
-    this.baseUrl = config.baseUrl || process.env.MSPK_EMAIL_SERVICE_URL || 'http://localhost:8000/api/email-service';
-    this.serviceKeyId = config.serviceKeyId || process.env.MSPK_EMAIL_SERVICE_KEY_ID || '';
-    this.serviceKeySecret = config.serviceKeySecret || process.env.MSPK_EMAIL_SERVICE_KEY_SECRET || '';
-    this.supportEmail = config.supportEmail || process.env.PRODUCT_SUPPORT_EMAIL || 'support.cloudstorage@mspkapps.in';
+    this.baseUrl = config.baseUrl || process.env.MSPK_EMAIL_SERVICE_URL || 'http://admin-backend:8000/api/email-service';
+    this.serviceKeyId = config.serviceKeyId || process.env.MSPK_EMAIL_SERVICE_KEY_ID || process.env.MSPK_EMAIL_KEY_ID || 'esk_af1db0333837968b70a78e25da563a40';
+    this.serviceKeySecret = config.serviceKeySecret || process.env.MSPK_EMAIL_SERVICE_KEY_SECRET || process.env.MSPK_EMAIL_KEY_SECRET || 'esks_b692efb4240c859225ddad571a3416624b0be4b6434be7d9aef03571f1ca8a41';
+    this.supportEmail = config.supportEmail || process.env.PRODUCT_SUPPORT_EMAIL || 'mystor@mspkapps.in';
   }
 
   /**
-   * Generates HMAC-SHA256 signature and sends authenticated request
+   * Generates HMAC-SHA256 signature and sends authenticated request to Central Email Service
    */
   async send({
     to,
     subject,
     html,
     fromName = 'MSPK Cloud Storage',
-    smtpProfileName = 'support',
+    smtpProfileName = 'default',
     parentRefId = null,
     threadId = null,
     metadata = {}
   }) {
     if (!this.serviceKeyId || !this.serviceKeySecret) {
-      console.warn('[EmailClient] MSPK_EMAIL_SERVICE_KEY_ID or SECRET not set in environment.');
+      console.warn('[EmailClient] MSPK_EMAIL_SERVICE_KEY_ID or SECRET not set.');
       return { success: false, message: 'Email Service credentials not configured' };
     }
 
@@ -98,7 +98,8 @@ class EmailClient {
       to: this.supportEmail,
       subject,
       html,
-      smtpProfileName: 'support',
+      fromName: 'MSPK Cloud Storage',
+      smtpProfileName: 'default',
       metadata: { ticketId: ticket.id, authUserId: ticket.auth_user_id, event: 'new_ticket_admin_alert' }
     });
   }
@@ -140,7 +141,8 @@ class EmailClient {
       to: ticket.user_email,
       subject,
       html,
-      smtpProfileName: 'support',
+      fromName: 'MSPK Cloud Storage',
+      smtpProfileName: 'default',
       parentRefId: refId,
       threadId: threadId,
       metadata: { ticketId: ticket.id, authUserId: ticket.auth_user_id, event: 'user_ticket_ack' }
@@ -151,16 +153,18 @@ class EmailClient {
    * Workspace Member Invitation
    */
   async sendWorkspaceInvitation({ to, inviterName, workspaceName, inviteLink }) {
-    const subject = `${inviterName} invited you to collaborate on "${workspaceName}"`;
+    const subject = `${inviterName ? `${inviterName} invited you to join` : 'Workspace Invitation:'} ${workspaceName}`;
     const html = `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b;">
         <h2 style="color: #0284c7;">Workspace Invitation</h2>
-        <p style="font-size: 15px;"><strong>${inviterName}</strong> has invited you to join the workspace <strong>"${workspaceName}"</strong> on MSPK Cloud Storage.</p>
+        <p style="font-size: 15px;">You have been invited to join the workspace <strong>"${workspaceName}"</strong> on MSPK Cloud Storage.</p>
+        <p style="font-size: 14px; color: #64748b;">Click the link below to verify your email and activate your workspace access:</p>
         <div style="margin: 28px 0;">
-          <a href="${inviteLink}" style="background-color: #0284c7; color: white; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 14px;">
+          <a href="${inviteLink}" style="background-color: #0284c7; color: white; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 14px; display: inline-block;">
             Accept Invitation &rarr;
           </a>
         </div>
+        <p style="font-size: 13px; color: #94a3b8;">Or copy and paste this link: ${inviteLink}</p>
       </div>
     `;
 
@@ -168,12 +172,122 @@ class EmailClient {
       to,
       subject,
       html,
-      smtpProfileName: 'support',
+      fromName: 'MSPK Cloud Storage',
+      smtpProfileName: 'default',
       metadata: { workspaceName, event: 'workspace_invite' }
+    });
+  }
+
+  /**
+   * Workspace Deletion Security Code
+   */
+  async sendWorkspaceDeletionCode({ to, workspaceName, code }) {
+    const subject = `Security Code: Workspace Deletion Request for "${workspaceName}"`;
+    const html = `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b;">
+        <h2 style="color: #ef4444;">Workspace Deletion Security Code</h2>
+        <p style="font-size: 14px;">You requested to delete the workspace: <strong>${workspaceName}</strong>.</p>
+        <p style="font-size: 14px;">Your 6-digit security verification code is:</p>
+        <div style="background-color: #fef2f2; border: 1px solid #fecaca; padding: 16px; border-radius: 8px; margin: 16px 0; text-align: center;">
+          <h1 style="letter-spacing: 6px; color: #ef4444; margin: 0;">${code}</h1>
+        </div>
+        <p style="font-size: 13px; color: #64748b;">This code is valid for 15 minutes. If you did not make this request, please secure your account immediately.</p>
+      </div>
+    `;
+
+    return this.send({
+      to,
+      subject,
+      html,
+      fromName: 'MSPK Cloud Storage',
+      smtpProfileName: 'default',
+      metadata: { workspaceName, event: 'workspace_deletion_code' }
+    });
+  }
+
+  /**
+   * File / Folder Share Access Notification
+   */
+  async sendAccessNotification({ toEmail, itemName, itemType, accessLevel, shareUrl, grantedBy }) {
+    const subject = `${grantedBy || 'Someone'} shared "${itemName}" with you on Cloud Storage`;
+    const html = `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b;">
+        <h2 style="color: #0284c7;">You have access to a ${itemType}</h2>
+        <p style="font-size: 14px;"><strong>${grantedBy || 'A user'}</strong> has shared the ${itemType} <strong>"${itemName}"</strong> with you.</p>
+        <p style="font-size: 14px;">Access level: <strong>${accessLevel}</strong></p>
+        <div style="margin: 24px 0;">
+          <a href="${shareUrl}" style="display:inline-block;padding:12px 24px;background:#0284c7;color:white;border-radius:8px;text-decoration:none;font-weight:bold;font-size:14px;">
+            Open ${itemType} &rarr;
+          </a>
+        </div>
+        <p style="margin-top:20px;color:#94a3b8;font-size:12px;">
+          If the button doesn't work, copy this link: ${shareUrl}
+        </p>
+      </div>
+    `;
+
+    return this.send({
+      to: toEmail,
+      subject,
+      html,
+      fromName: 'MSPK Cloud Storage',
+      smtpProfileName: 'default',
+      metadata: { itemName, itemType, accessLevel, event: 'share_access_notification' }
+    });
+  }
+
+  /**
+   * Secondary Email OTP / Verification
+   */
+  async sendSecondaryEmailVerification({ toEmail, verificationLink }) {
+    const subject = 'Verify your secondary email for MSPK Cloud Storage';
+    const html = `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; padding: 20px; color: #1e293b; max-width: 600px; margin: 0 auto;">
+        <h2 style="color: #0284c7;">Verify Your Secondary Email</h2>
+        <p style="font-size: 14px;">You recently added or updated your secondary email on MSPK Cloud Storage.</p>
+        <p style="font-size: 14px;">Please click the button below to verify this email address:</p>
+        <div style="margin: 28px 0;">
+          <a href="${verificationLink}" style="background-color: #0284c7; color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block;">
+            Verify Email &rarr;
+          </a>
+        </div>
+        <p style="color: #94a3b8; font-size: 12px;">Or copy and paste this link into your browser: ${verificationLink}</p>
+      </div>
+    `;
+
+    return this.send({
+      to: toEmail,
+      subject,
+      html,
+      fromName: 'MSPK Cloud Storage',
+      smtpProfileName: 'default',
+      metadata: { event: 'secondary_email_verification' }
+    });
+  }
+
+  /**
+   * Secondary Email Verified Acknowledgment
+   */
+  async sendSecondaryEmailVerifiedAck({ toEmail }) {
+    const subject = 'Secondary Email Verified Successfully — MSPK Cloud Storage';
+    const html = `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; padding: 20px; color: #1e293b; max-width: 600px; margin: 0 auto;">
+        <h2 style="color: #10b981;">Verification Successful!</h2>
+        <p style="font-size: 14px;">Your secondary email (<strong>${toEmail}</strong>) has been successfully verified for your MSPK Cloud Storage account.</p>
+        <p style="font-size: 14px;">You will now receive security notifications and verification codes at this address.</p>
+      </div>
+    `;
+
+    return this.send({
+      to: toEmail,
+      subject,
+      html,
+      fromName: 'MSPK Cloud Storage',
+      smtpProfileName: 'default',
+      metadata: { event: 'secondary_email_verified' }
     });
   }
 }
 
 export const emailClient = new EmailClient();
 export default emailClient;
-

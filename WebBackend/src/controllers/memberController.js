@@ -3,6 +3,7 @@ import { WorkspaceMemberModel } from '../models/WorkspaceMemberModel.js';
 import authclient from '../auth/authClient.js';
 import pool from '../config/db.js';
 import crypto from 'crypto';
+import emailClient from '../services/emailClient.js';
 
 function getAuthUserId(req) {
   const u = req.user;
@@ -116,17 +117,15 @@ export const addMember = async (req, res) => {
       storageLimitBytes ? parseInt(storageLimitBytes) : null
     );
 
-    // Send verification email
+    // Send verification email via Central Email Service
     const origin = process.env.WEB_ORIGIN || 'http://localhost:5173';
     const acceptLink = `${origin}/workspaces/verify-invite?token=${inviteToken}`;
     try {
-      await authclient.sendMail({
+      await emailClient.sendWorkspaceInvitation({
         to: targetEmail,
-        subject: `Workspace Invitation: Join ${ctx.ws.name}`,
-        html: `<p>You have been added to the workspace <strong>${ctx.ws.name}</strong> as a member.</p>
-               <p>Please click the link below to verify your email and activate your workspace access:</p>
-               <a href="${acceptLink}">${acceptLink}</a>`,
-        fromName: 'Cloud Storage'
+        inviterName: ctx.ws.name ? `Workspace "${ctx.ws.name}"` : 'MSPK Cloud Storage',
+        workspaceName: ctx.ws.name,
+        inviteLink: acceptLink
       });
     } catch (mailErr) {
       console.error('[Members] Failed to send invite email:', mailErr);
