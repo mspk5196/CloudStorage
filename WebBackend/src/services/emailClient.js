@@ -1,20 +1,45 @@
-import crypto from 'crypto';
+import { EmailClient as MspkEmailClient } from '@mspkapps/email-client';
 
 /**
  * MSPK Email Client for Cloud Storage (MyStor)
- * Dispatches all product emails via MSPK Central Email Service with HMAC-SHA256 signing.
- * No external email libraries or direct DB couplings required.
+ * Built on top of the official @mspkapps/email-client SDK.
  */
 class EmailClient {
   constructor(config = {}) {
-    this.baseUrl = config.baseUrl || process.env.MSPK_EMAIL_SERVICE_URL || 'http://admin-backend:8000/api/email-service';
-    this.serviceKeyId = config.serviceKeyId || process.env.MSPK_EMAIL_SERVICE_KEY_ID || process.env.MSPK_EMAIL_KEY_ID || 'esk_af1db0333837968b70a78e25da563a40';
-    this.serviceKeySecret = config.serviceKeySecret || process.env.MSPK_EMAIL_SERVICE_KEY_SECRET || process.env.MSPK_EMAIL_KEY_SECRET || 'esks_b692efb4240c859225ddad571a3416624b0be4b6434be7d9aef03571f1ca8a41';
-    this.supportEmail = config.supportEmail || process.env.PRODUCT_SUPPORT_EMAIL || 'mystor@mspkapps.in';
+    this.baseUrl =
+      (config.baseUrl ||
+        process.env.MSPK_EMAIL_SERVICE_URL ||
+        process.env.MSPK_EMAIL_API_URL ||
+        'http://admin-backend:8000').replace(/\/api\/email-service\/?$/, '').replace(/\/+$/, '');
+    this.serviceKeyId =
+      config.serviceKeyId ||
+      process.env.MSPK_EMAIL_SERVICE_KEY_ID ||
+      process.env.MSPK_EMAIL_KEY_ID ||
+      'esk_af1db0333837968b70a78e25da563a40';
+    this.serviceKeySecret =
+      config.serviceKeySecret ||
+      process.env.MSPK_EMAIL_SERVICE_KEY_SECRET ||
+      process.env.MSPK_EMAIL_KEY_SECRET ||
+      'esks_b692efb4240c859225ddad571a3416624b0be4b6434be7d9aef03571f1ca8a41';
+    this.supportEmail =
+      config.supportEmail ||
+      process.env.PRODUCT_SUPPORT_EMAIL ||
+      'mystor@mspkapps.in';
+
+    try {
+      this.client = new MspkEmailClient({
+        baseUrl: this.baseUrl,
+        serviceKeyId: this.serviceKeyId,
+        serviceKeySecret: this.serviceKeySecret
+      });
+    } catch (err) {
+      console.warn('[EmailClient] @mspkapps/email-client init warning:', err.message);
+      this.client = null;
+    }
   }
 
   /**
-   * Generates HMAC-SHA256 signature and sends authenticated request to Central Email Service
+   * Send authenticated request via @mspkapps/email-client SDK
    */
   async send({
     to,
@@ -26,15 +51,14 @@ class EmailClient {
     threadId = null,
     metadata = {}
   }) {
-    if (!this.serviceKeyId || !this.serviceKeySecret) {
-      console.warn('[EmailClient] MSPK_EMAIL_SERVICE_KEY_ID or SECRET not set.');
-      return { success: false, message: 'Email Service credentials not configured' };
+    if (!this.client) {
+      console.warn('[EmailClient] @mspkapps/email-client is not initialized.');
+      return { success: false, message: 'Email client not initialized' };
     }
 
     try {
-      const timestamp = Math.floor(Date.now() / 1000).toString();
-      const payload = {
-        to,
+      const resp = await this.client.send({
+        to: Array.isArray(to) ? to : [to],
         subject,
         html,
         fromName,
@@ -42,31 +66,17 @@ class EmailClient {
         parentRefId,
         threadId,
         metadata
-      };
-
-      const bodyStr = JSON.stringify(payload);
-      const bodyHash = crypto.createHash('sha256').update(bodyStr).digest('hex');
-      const pathname = '/api/email-service/send';
-      const message = `POST:${pathname}:${timestamp}:${bodyHash}`;
-      const signature = crypto.createHmac('sha256', this.serviceKeySecret).update(message).digest('hex');
-
-      const endpoint = `${this.baseUrl.replace(/\/+$/, '')}/send`;
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Service-Key': this.serviceKeyId,
-          'X-Timestamp': timestamp,
-          'X-Signature': signature
-        },
-        body: bodyStr
       });
 
-      const data = await res.json();
-      return data;
+      return {
+        success: resp?.success !== false,
+        data: resp,
+        refId: resp?.refId,
+        threadId: resp?.threadId
+      };
     } catch (err) {
-      console.error('[EmailClient] Send email error:', err);
-      return { success: false, message: err.message };
+      console.error('[EmailClient] Send email error:', err.message || err);
+      return { success: false, message: err.message || err };
     }
   }
 

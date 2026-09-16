@@ -69,21 +69,7 @@ export async function autoMigrate() {
       CREATE UNIQUE INDEX IF NOT EXISTS idx_device_storage_device_id ON device_storage (device_id);
     `);
 
-    // 3. user_profiles table & columns
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS user_profiles (
-        auth_user_id VARCHAR(255) PRIMARY KEY,
-        secondary_email VARCHAR(255),
-        secondary_email_token VARCHAR(255),
-        secondary_mail_verified BOOLEAN DEFAULT FALSE
-      );
-
-      ALTER TABLE user_profiles 
-      ADD COLUMN IF NOT EXISTS secondary_email_token VARCHAR(255),
-      ADD COLUMN IF NOT EXISTS secondary_mail_verified BOOLEAN DEFAULT FALSE;
-    `);
-
-    // 4. audit_logs table
+    // 3. audit_logs table
     await pool.query(`
       CREATE TABLE IF NOT EXISTS audit_logs (
         id SERIAL PRIMARY KEY,

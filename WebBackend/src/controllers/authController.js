@@ -1,8 +1,6 @@
 import authclient from '../auth/authClient.js';
 import { WorkspaceMemberModel } from '../models/WorkspaceMemberModel.js';
 import { AuthError } from '@mspkapps/auth-client';
-import pool from '../config/db.js';
-import crypto from 'crypto';
 import emailClient from '../services/emailClient.js';
 
 /**
@@ -216,41 +214,79 @@ export const requestPasswordReset = async (req, res) => {
   }
 };
 
+import crypto from 'crypto';
+
+function getPublicApiUrl(req) {
+  if (process.env.PUBLIC_API_URL) return process.env.PUBLIC_API_URL.replace(/\/$/, '');
+  if (process.env.BACKEND_URL) return process.env.BACKEND_URL.replace(/\/$/, '');
+  const host = req.get('x-forwarded-host') || req.get('host') || 'localhost:3001';
+  const proto = req.get('x-forwarded-proto') || req.protocol || 'http';
+  const finalHost = (host === 'localhost' || host === '127.0.0.1')
+    ? (process.env.PORT ? `localhost:${process.env.PORT}` : 'localhost:3001')
+    : host;
+  return `${proto}://${finalHost}`;
+}
+
+function createSecondaryVerificationToken(authUserId, email) {
+  const secret = process.env.MSPK_AUTH_API_SECRET || 'mystor_secret_key';
+  const payload = {
+    uid: authUserId,
+    email: (email || '').toLowerCase().trim(),
+    nonce: crypto.randomBytes(16).toString('hex'),
+    iat: Date.now()
+  };
+  const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const sig = crypto.createHmac('sha256', secret).update(encoded).digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+function parseAndVerifySecondaryToken(tokenStr) {
+  if (!tokenStr || typeof tokenStr !== 'string' || !tokenStr.includes('.')) return null;
+  const [encoded, sig] = tokenStr.split('.');
+  const secret = process.env.MSPK_AUTH_API_SECRET || 'mystor_secret_key';
+  const expectedSig = crypto.createHmac('sha256', secret).update(encoded).digest('base64url');
+  if (sig !== expectedSig) return null;
+  try {
+    const data = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+    if (!data.uid || !data.email) return null;
+    // Expiration check: 24 hours
+    if (Date.now() - data.iat > 24 * 60 * 60 * 1000) return null;
+    return data;
+  } catch (e) {
+    return null;
+  }
+}
+
 export const verifySecondary = async (req, res) => {
   try {
     const { token } = req.query;
-    if (!token) {
-      return res.status(400).send('<h1>Invalid Verification Link</h1>');
+    const tokenData = parseAndVerifySecondaryToken(token);
+
+    if (!tokenData) {
+      return res.status(400).send(`
+        <!DOCTYPE html>
+        <html>
+        <head><title>Verification Link Expired</title><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+        <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background-color: #0f172a; color: #f8fafc;">
+          <div style="max-width: 480px; padding: 32px; background-color: #1e293b; border-radius: 16px; border: 1px solid #334155; text-align: center; box-shadow: 0 10px 25px rgba(0,0,0,0.5);">
+            <div style="width: 56px; height: 56px; margin: 0 auto 16px; border-radius: 50%; background-color: rgba(239, 68, 68, 0.15); display: flex; align-items: center; justify-content: center; color: #ef4444; font-size: 28px; line-height: 1;">✕</div>
+            <h2 style="font-size: 20px; font-weight: 700; margin: 0 0 8px;">Verification Link Expired or Invalid</h2>
+            <p style="color: #94a3b8; font-size: 14px; line-height: 1.5; margin: 0 0 24px;">This verification link is invalid or has expired because a new secondary email was requested.</p>
+            <a href="/settings" style="display: inline-block; padding: 10px 20px; background-color: #0284c7; color: white; text-decoration: none; border-radius: 8px; font-weight: 600; font-size: 14px;">Go to Settings</a>
+          </div>
+        </body>
+        </html>
+      `);
     }
 
-    // Verify token in local database
-    const { rows } = await pool.query(`
-      UPDATE user_profiles 
-      SET secondary_mail_verified = true, secondary_email_token = null 
-      WHERE secondary_email_token = $1 
-      RETURNING *
-    `, [token]);
-
-    if (rows.length === 0) {
-      return res.status(400).send('<h1>Invalid or Expired Verification Link</h1>');
+    if (tokenData.email) {
+      emailClient.sendSecondaryEmailVerifiedAck({
+        toEmail: tokenData.email
+      }).catch(err => console.error('[VERIFY SECONDARY] Failed to send verification confirmation email:', err));
     }
 
-    const verifiedUser = rows[0];
-    const secondaryEmail = verifiedUser.secondary_email;
-
-    if (secondaryEmail) {
-      try {
-        await emailClient.sendSecondaryEmailVerifiedAck({
-          toEmail: secondaryEmail
-        });
-      } catch (mailErr) {
-        console.error('Failed to send secondary email verification confirmation:', mailErr);
-      }
-    }
-
-    // Redirect to frontend settings page
     const frontendUrl = process.env.WEB_ORIGIN || 'http://localhost:5174';
-    return res.redirect(`${frontendUrl}/settings?secondary_verified=true`);
+    return res.redirect(`${frontendUrl}/settings?secondary_verified=true&email=${encodeURIComponent(tokenData.email)}`);
   } catch (err) {
     console.error('Verify secondary error:', err);
     return res.status(500).send('<h1>Internal Server Error</h1>');
@@ -259,18 +295,8 @@ export const verifySecondary = async (req, res) => {
 
 export const getProfile = async (req, res) => {
   try {
-    const authUserId = getAuthUserId(req);
     const data = await mspkFetch('user/profile', req.token);
     if (!data.success) return res.status(400).json(data);
-
-    // Fetch local user profile info (secondary email and verification status)
-    const { rows } = await pool.query(
-      'SELECT secondary_email, secondary_mail_verified FROM user_profiles WHERE auth_user_id = $1',
-      [authUserId]
-    );
-    const profileRow = rows[0] || {};
-    const localSecEmail = profileRow.secondary_email || null;
-    const localSecVerified = profileRow.secondary_mail_verified || false;
 
     if (data.data) {
       const u = data.data;
@@ -279,13 +305,10 @@ export const getProfile = async (req, res) => {
       const mail = u.email;
       WorkspaceMemberModel.syncProfile(id, name, mail).catch(e => console.error(e));
 
-      // Inject local secondary email
-      if (localSecEmail) {
-        if (!u.extra) u.extra = {};
-        u.extra.secondary_email = localSecEmail;
-        u.extra.secondary_mail = localSecEmail;
-        u.extra.secondary_mail_verified = localSecVerified;
-        u.extra.secondary_email_verified = localSecVerified;
+      // Normalize extra aliases
+      if (u.extra) {
+        u.extra.secondary_email = u.extra.secondary_mail || null;
+        u.extra.secondary_email_verified = u.extra.secondary_mail_verified ?? false;
       }
     }
 
@@ -300,75 +323,62 @@ export const updateProfile = async (req, res) => {
   try {
     const authUserId = getAuthUserId(req);
     const body = { ...req.body };
-    const secondaryEmail = body.secondary_email || body.secondary_mail;
+    const secondaryEmail = body.secondary_mail !== undefined
+      ? body.secondary_mail
+      : (body.secondary_email !== undefined ? body.secondary_email : body.extra?.secondary_mail);
 
     if (secondaryEmail !== undefined) {
-      // Check if it's already existing and verified
-      const { rows: [existing] } = await pool.query(
-        'SELECT secondary_email, secondary_mail_verified FROM user_profiles WHERE auth_user_id = $1',
-        [authUserId]
-      );
-
-      const isDifferent = !existing || existing.secondary_email !== secondaryEmail;
-      
-      if (isDifferent) {
-        const token = crypto.randomBytes(32).toString('hex');
-        await pool.query(`
-          INSERT INTO user_profiles (auth_user_id, secondary_email, secondary_email_token, secondary_mail_verified)
-          VALUES ($1, $2, $3, false)
-          ON CONFLICT (auth_user_id) DO UPDATE SET 
-            secondary_email = EXCLUDED.secondary_email,
-            secondary_email_token = EXCLUDED.secondary_email_token,
-            secondary_mail_verified = false
-        `, [authUserId, secondaryEmail || null, secondaryEmail ? token : null]);
-
-        if (secondaryEmail) {
-          // Send verification email via Central Email Service
-          const verificationLink = `${req.protocol}://${req.get('host')}/api/auth/verify-secondary?token=${token}`;
-          try {
-            await emailClient.sendSecondaryEmailVerification({
-              toEmail: secondaryEmail,
-              verificationLink
-            });
-          } catch (mailErr) {
-            console.error('Failed to send verification email:', mailErr);
-          }
-        }
+      if (!body.extra || typeof body.extra !== 'object') {
+        body.extra = {};
+      } else {
+        body.extra = { ...body.extra };
       }
+
+      const cleanSecEmail = (secondaryEmail || '').trim();
+
+      if (cleanSecEmail) {
+        // Generate new cryptographic verification token (invalidating any older link)
+        const token = createSecondaryVerificationToken(authUserId, cleanSecEmail);
+        body.extra.secondary_mail = cleanSecEmail;
+        body.extra.secondary_mail_verified = false;
+        body.extra.secondary_email_token = token;
+
+        // Send verification email with fresh link
+        const verificationLink = `${getPublicApiUrl(req)}/api/auth/verify-secondary?token=${encodeURIComponent(token)}`;
+        emailClient.sendSecondaryEmailVerification({
+          toEmail: cleanSecEmail,
+          verificationLink
+        }).catch(err => console.error('[UPDATE PROFILE] Failed to send verification email:', err));
+      } else {
+        // Clearing secondary email
+        body.extra.secondary_mail = null;
+        body.extra.secondary_mail_verified = false;
+        body.extra.secondary_email_token = null;
+      }
+
       delete body.secondary_email;
       delete body.secondary_mail;
     }
 
-    let data;
-    if (Object.keys(body).length > 0) {
-      console.log('[UPDATE PROFILE] calling MSPK with body:', body);
-      data = await mspkFetch('user/profile', req.token, {
-        method: 'PATCH',
-        body: JSON.stringify(body),
-      });
-      console.log('[UPDATE PROFILE] MSPK response:', JSON.stringify(data));
-    } else {
-      // Only secondary email was updated, just fetch profile to return current state
-      data = await mspkFetch('user/profile', req.token);
-    }
+    const data = await mspkFetch('user/profile', req.token, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
 
     if (!data.success) return res.status(400).json(data);
 
-    // Fetch latest local secondary email and verification status
-    const { rows } = await pool.query(
-      'SELECT secondary_email, secondary_mail_verified FROM user_profiles WHERE auth_user_id = $1',
-      [authUserId]
-    );
-    const profileRow = rows[0] || {};
-    const localSecEmail = profileRow.secondary_email || null;
-    const localSecVerified = profileRow.secondary_mail_verified || false;
-
     if (data.data) {
-      if (!data.data.extra) data.data.extra = {};
-      data.data.extra.secondary_email = localSecEmail;
-      data.data.extra.secondary_mail = localSecEmail;
-      data.data.extra.secondary_mail_verified = localSecVerified;
-      data.data.extra.secondary_email_verified = localSecVerified;
+      const u = data.data.user || data.data;
+      const id = u.id || u.user_id || u.userId || u.sub;
+      const name = u.name || u.username;
+      const mail = u.email;
+      if (id) {
+        WorkspaceMemberModel.syncProfile(id, name, mail).catch(e => console.error(e));
+      }
+      if (u.extra) {
+        u.extra.secondary_email = u.extra.secondary_mail || null;
+        u.extra.secondary_email_verified = u.extra.secondary_mail_verified ?? false;
+      }
     }
 
     return res.json(data);

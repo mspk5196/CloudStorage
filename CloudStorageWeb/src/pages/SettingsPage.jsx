@@ -128,7 +128,18 @@ export default function SettingsPage() {
     // Check if redirected from verification success
     const params = new URLSearchParams(window.location.search);
     if (params.get('secondary_verified') === 'true') {
+      const verifiedEmail = params.get('email');
       setProfileMsg({ type: 'success', text: 'Secondary email verified successfully!' });
+      setIsSecondaryVerified(true);
+      if (verifiedEmail) {
+        setProfile(prev => ({ ...prev, secondaryEmail: verifiedEmail }));
+      }
+      userApi.updateProfile({
+        extra: {
+          secondary_mail_verified: true,
+          secondary_email_token: null
+        }
+      }).catch(() => {});
       window.history.replaceState({}, document.title, window.location.pathname);
     }
 
