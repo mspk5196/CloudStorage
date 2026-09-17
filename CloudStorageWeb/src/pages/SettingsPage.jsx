@@ -115,6 +115,11 @@ export default function SettingsPage() {
     username:       user?.username || '',
     secondaryEmail: user?.extra?.secondary_mail || '',
   });
+  const [initialProfile, setInitialProfile] = useState({
+    name:           user?.name     || '',
+    username:       user?.username || '',
+    secondaryEmail: user?.extra?.secondary_mail || '',
+  });
   const [isSecondaryVerified, setIsSecondaryVerified] = useState(user?.extra?.secondary_mail_verified || false);
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileMsg, setProfileMsg]         = useState(null); // { type: 'success'|'error', text }
@@ -125,50 +130,77 @@ export default function SettingsPage() {
 
   // Load fresh profile on mount
   useEffect(() => {
-    // Check if redirected from verification success
     const params = new URLSearchParams(window.location.search);
-    if (params.get('secondary_verified') === 'true') {
-      const verifiedEmail = params.get('email');
+    const isVerifiedRedirect = params.get('secondary_verified') === 'true';
+    const verifiedEmail = params.get('email');
+
+    if (isVerifiedRedirect) {
       setProfileMsg({ type: 'success', text: 'Secondary email verified successfully!' });
       setIsSecondaryVerified(true);
-      if (verifiedEmail) {
-        setProfile(prev => ({ ...prev, secondaryEmail: verifiedEmail }));
-      }
-      userApi.updateProfile({
-        extra: {
-          secondary_mail_verified: true,
-          secondary_email_token: null
-        }
-      }).catch(() => {});
       window.history.replaceState({}, document.title, window.location.pathname);
     }
 
-    userApi.getProfile()
-      .then(res => {
+    const loadProfile = async () => {
+      try {
+        if (isVerifiedRedirect) {
+          // Explicitly persist verified flag to backend
+          await userApi.updateProfile({
+            extra: {
+              secondary_mail_verified: true,
+              secondary_email_token: null,
+              ...(verifiedEmail ? { secondary_mail: verifiedEmail } : {})
+            }
+          }).catch(() => {});
+        }
+
+        const res = await userApi.getProfile();
         const data = res.data?.data ?? res.data;
         if (data) {
+          const loadedName = data.name || '';
+          const loadedUsername = data.username || '';
+          const loadedSecEmail = data.extra?.secondary_mail || data.extra?.secondary_email || '';
+          const loadedSecVerified = isVerifiedRedirect ? true : (data.extra?.secondary_mail_verified || false);
+
           setProfile({
-            name:           data.name     || user?.name     || '',
-            username:       data.username || user?.username || '',
-            secondaryEmail: data.extra?.secondary_mail || user?.extra?.secondary_mail || '',
+            name:           loadedName,
+            username:       loadedUsername,
+            secondaryEmail: loadedSecEmail,
           });
-          setIsSecondaryVerified(data.extra?.secondary_mail_verified || false);
+          setInitialProfile({
+            name:           loadedName,
+            username:       loadedUsername,
+            secondaryEmail: loadedSecEmail,
+          });
+          setIsSecondaryVerified(loadedSecVerified);
+          setUser(prev => ({ ...prev, ...data }));
         }
-      })
-      .catch(() => {/* use context data */});
+      } catch (err) {
+        console.error('Failed to load profile:', err);
+      }
+    };
+
+    loadProfile();
   }, []);
 
-  // ── Save profile (name + username) ─────────────────────────────────────
+  // ── Save profile (name + username + secondary email) ───────────────────
   const handleProfileSave = async (e) => {
     e.preventDefault();
     setProfileLoading(true);
     setProfileMsg(null);
 
     const updates = {};
-    if (profile.name.trim()     !== (user?.name     || '')) updates.name     = profile.name.trim();
-    if (profile.username.trim() !== (user?.username || '')) updates.username = profile.username.trim();
-    if (profile.secondaryEmail.trim() !== (user?.extra?.secondary_mail || '')) {
-      updates.secondary_mail = profile.secondaryEmail.trim();
+    const currentName = profile.name.trim();
+    const currentUsername = profile.username.trim();
+    const currentSecondaryEmail = profile.secondaryEmail.trim();
+
+    if (currentName !== (initialProfile.name || '')) {
+      updates.name = currentName;
+    }
+    if (currentUsername !== (initialProfile.username || '')) {
+      updates.username = currentUsername;
+    }
+    if (currentSecondaryEmail !== (initialProfile.secondaryEmail || '')) {
+      updates.secondary_mail = currentSecondaryEmail;
     }
 
     if (!Object.keys(updates).length) {
@@ -180,15 +212,34 @@ export default function SettingsPage() {
     try {
       const res = await userApi.updateProfile(updates);
       const updated = res.data?.data?.user ?? res.data?.data ?? updates;
-      // Update context user
+      
       setUser(prev => ({ ...prev, ...updated }));
-      setIsSecondaryVerified(updated.extra?.secondary_mail_verified || false);
-      // Update localStorage
+      
+      const newSecEmail = updated.extra?.secondary_mail !== undefined ? (updated.extra?.secondary_mail || '') : currentSecondaryEmail;
+      const newSecVerified = updated.extra?.secondary_mail_verified || false;
+
+      setInitialProfile({
+        name: updated.name || currentName,
+        username: updated.username || currentUsername,
+        secondaryEmail: newSecEmail,
+      });
+      setProfile({
+        name: updated.name || currentName,
+        username: updated.username || currentUsername,
+        secondaryEmail: newSecEmail,
+      });
+      setIsSecondaryVerified(newSecVerified);
+
       try {
         const stored = JSON.parse(localStorage.getItem('mspk_user') || '{}');
         localStorage.setItem('mspk_user', JSON.stringify({ ...stored, ...updated }));
       } catch { /* ok */ }
-      setProfileMsg({ type: 'success', text: 'Profile updated successfully.' });
+
+      if (updates.secondary_mail && !newSecVerified) {
+        setProfileMsg({ type: 'success', text: 'Profile updated. A verification link has been sent to your new secondary email.' });
+      } else {
+        setProfileMsg({ type: 'success', text: 'Profile updated successfully.' });
+      }
     } catch (err) {
       setProfileMsg({ type: 'error', text: err.response?.data?.message || 'Update failed. Please try again.' });
     } finally {
