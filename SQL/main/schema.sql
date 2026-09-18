@@ -12,7 +12,7 @@
  Target Server Version : 160015 (160015)
  File Encoding         : 65001
 
- Date: 15/09/2026 21:40:49
+ Date: 17/09/2026 15:38:06
 */
 
 
@@ -501,18 +501,6 @@ CREATE TABLE "public"."roles" (
 ;
 
 -- ----------------------------
--- Table structure for user_profiles
--- ----------------------------
-DROP TABLE IF EXISTS "public"."user_profiles";
-CREATE TABLE "public"."user_profiles" (
-  "auth_user_id" varchar(255) COLLATE "pg_catalog"."default" NOT NULL,
-  "secondary_email" varchar(255) COLLATE "pg_catalog"."default",
-  "secondary_email_token" varchar(255) COLLATE "pg_catalog"."default",
-  "secondary_mail_verified" bool DEFAULT false
-)
-;
-
--- ----------------------------
 -- Table structure for workspace_invitations
 -- ----------------------------
 DROP TABLE IF EXISTS "public"."workspace_invitations";
@@ -584,7 +572,7 @@ SELECT setval('"public"."activity_logs_id_seq"', 7, true);
 -- ----------------------------
 ALTER SEQUENCE "public"."audit_logs_id_seq"
 OWNED BY "public"."audit_logs"."id";
-SELECT setval('"public"."audit_logs_id_seq"', 94, true);
+SELECT setval('"public"."audit_logs_id_seq"', 95, true);
 
 -- ----------------------------
 -- Alter sequences owned by
@@ -598,7 +586,7 @@ SELECT setval('"public"."connector_releases_id_seq"', 1, true);
 -- ----------------------------
 ALTER SEQUENCE "public"."device_storage_id_seq"
 OWNED BY "public"."device_storage"."id";
-SELECT setval('"public"."device_storage_id_seq"', 8109, true);
+SELECT setval('"public"."device_storage_id_seq"', 8652, true);
 
 -- ----------------------------
 -- Alter sequences owned by
@@ -871,11 +859,6 @@ ALTER TABLE "public"."roles" ADD CONSTRAINT "roles_workspace_id_name_key" UNIQUE
 -- Primary Key structure for table roles
 -- ----------------------------
 ALTER TABLE "public"."roles" ADD CONSTRAINT "roles_pkey" PRIMARY KEY ("id");
-
--- ----------------------------
--- Primary Key structure for table user_profiles
--- ----------------------------
-ALTER TABLE "public"."user_profiles" ADD CONSTRAINT "user_profiles_pkey" PRIMARY KEY ("auth_user_id");
 
 -- ----------------------------
 -- Uniques structure for table workspace_invitations

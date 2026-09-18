@@ -12,7 +12,7 @@
  Target Server Version : 160015 (160015)
  File Encoding         : 65001
 
- Date: 15/09/2026 21:40:36
+ Date: 17/09/2026 15:37:09
 */
 
 
@@ -328,6 +328,7 @@ INSERT INTO "public"."audit_logs" VALUES (91, 10, 'a98c7da7-8919-4752-81b1-6eb52
 INSERT INTO "public"."audit_logs" VALUES (92, 10, 'a98c7da7-8919-4752-81b1-6eb52313f629', 'Uploaded File', 'FILE', NULL, 'Uploaded File(s)', '::ffff:172.21.0.4', 200, NULL, '2026-09-15 15:44:43.863152+00', 'ks4606132@gmail.com');
 INSERT INTO "public"."audit_logs" VALUES (93, 10, 'a98c7da7-8919-4752-81b1-6eb52313f629', 'Created Item', 'ACCESS_CONTROL', 116, NULL, '::ffff:172.21.0.4', 200, NULL, '2026-09-15 15:45:19.988005+00', 'ks4606132@gmail.com');
 INSERT INTO "public"."audit_logs" VALUES (94, 10, 'a98c7da7-8919-4752-81b1-6eb52313f629', 'Created Share Link', 'ACCESS_CONTROL', 116, NULL, '::ffff:172.21.0.4', 200, NULL, '2026-09-15 15:45:55.925428+00', 'ks4606132@gmail.com');
+INSERT INTO "public"."audit_logs" VALUES (95, 10, 'a98c7da7-8919-4752-81b1-6eb52313f629', 'Deleted Item', 'ACCESS_CONTROL', 116, NULL, '172.21.0.1', 200, NULL, '2026-09-15 16:12:54.326176+00', 'ks4606132@gmail.com');
 
 -- ----------------------------
 -- Table structure for connector_releases
@@ -371,7 +372,7 @@ CREATE TABLE "public"."device_storage" (
 -- ----------------------------
 INSERT INTO "public"."device_storage" VALUES (4380, 3, 'T:\', 21473783808, 84934656, 21388849152, '2026-08-05 15:31:13.936', '2026-07-26 18:15:06.231913', '2026-07-26 18:15:06.231913');
 INSERT INTO "public"."device_storage" VALUES (5955, 4, 'T:\', 21473783808, 84955136, 21388828672, '2026-09-14 19:05:26.013', '2026-08-05 15:32:01.260206', '2026-08-05 15:32:01.260206');
-INSERT INTO "public"."device_storage" VALUES (8019, 5, 'T:\', 21473783808, 85811200, 21387972608, '2026-09-15 16:10:38.615', '2026-09-15 15:25:39.065521', '2026-09-15 15:25:39.065521');
+INSERT INTO "public"."device_storage" VALUES (8019, 5, 'T:\', 21473783808, 85811200, 21387972608, '2026-09-17 10:07:17.553', '2026-09-15 15:25:39.065521', '2026-09-15 15:25:39.065521');
 
 -- ----------------------------
 -- Table structure for device_tasks
@@ -458,7 +459,7 @@ CREATE TABLE "public"."devices" (
 -- ----------------------------
 INSERT INTO "public"."devices" VALUES (4, 'b97131a1-9a23-4bb9-b475-1857d0a27fab', 9, 'a98c7da7-8919-4752-81b1-6eb52313f629', 'MSPK', 'WINDOWS', 'ONLINE', '2026-09-14 19:05:25.997787', 'dt_4baed2d8480bf7335a1c5df675e04931ba4c55fbceb3d8349bce0494147a965b', '2026-08-05 15:32:01.260206', '2026-08-05 15:32:01.260206');
 INSERT INTO "public"."devices" VALUES (3, '2ef919cd-02ad-4b09-be1e-3547ccd575ab', 8, '718eeda8-6ff1-4791-9f20-5e5594689793', 'MSPK', 'WINDOWS', 'DELETED', '2026-08-05 15:31:13.877337', 'dt_1ae7402e5ff8412c16a980354b5a92ff89945bcf0f7060a70d724c5dc101a4f6', '2026-07-26 18:15:06.231913', '2026-07-26 18:15:06.231913');
-INSERT INTO "public"."devices" VALUES (5, '4b6c9f6a-6ba3-484a-a536-7c8932a61ba0', 10, 'a98c7da7-8919-4752-81b1-6eb52313f629', 'MSPK1', 'WINDOWS', 'ONLINE', '2026-09-15 16:10:38.601925', 'dt_47be9b32f383500350d166a4fa62285915648c423a1a48354e2609e5b42809b7', '2026-09-15 15:25:39.065521', '2026-09-15 15:25:39.065521');
+INSERT INTO "public"."devices" VALUES (5, '4b6c9f6a-6ba3-484a-a536-7c8932a61ba0', 10, 'a98c7da7-8919-4752-81b1-6eb52313f629', 'MSPK1', 'WINDOWS', 'ONLINE', '2026-09-17 10:07:17.537027', 'dt_47be9b32f383500350d166a4fa62285915648c423a1a48354e2609e5b42809b7', '2026-09-15 15:25:39.065521', '2026-09-15 15:25:39.065521');
 
 -- ----------------------------
 -- Table structure for feedback_ticket_messages
@@ -594,7 +595,6 @@ CREATE TABLE "public"."folder_acl" (
 -- ----------------------------
 -- Records of folder_acl
 -- ----------------------------
-INSERT INTO "public"."folder_acl" VALUES (9, 116, 10, 'praneshkarthims@gmail.com', 'READ', NULL, 'a98c7da7-8919-4752-81b1-6eb52313f629', '2026-09-15 15:45:54.851458', '2026-09-15 15:45:54.851458', 'praneshkarthims@gmail.com');
 
 -- ----------------------------
 -- Table structure for folders
@@ -743,23 +743,6 @@ INSERT INTO "public"."roles" VALUES (10, 9, 'Owner', 'Full workspace control', '
 INSERT INTO "public"."roles" VALUES (11, 10, 'Owner', 'Full workspace control', 'f', 'a98c7da7-8919-4752-81b1-6eb52313f629', '2026-09-15 15:25:14.219772', '2026-09-15 15:25:14.219772');
 
 -- ----------------------------
--- Table structure for user_profiles
--- ----------------------------
-DROP TABLE IF EXISTS "public"."user_profiles";
-CREATE TABLE "public"."user_profiles" (
-  "auth_user_id" varchar(255) COLLATE "pg_catalog"."default" NOT NULL,
-  "secondary_email" varchar(255) COLLATE "pg_catalog"."default",
-  "secondary_email_token" varchar(255) COLLATE "pg_catalog"."default",
-  "secondary_mail_verified" bool DEFAULT false
-)
-;
-
--- ----------------------------
--- Records of user_profiles
--- ----------------------------
-INSERT INTO "public"."user_profiles" VALUES ('a98c7da7-8919-4752-81b1-6eb52313f629', 'tsvirtual216@gmail.com', NULL, 't');
-
--- ----------------------------
 -- Table structure for workspace_invitations
 -- ----------------------------
 DROP TABLE IF EXISTS "public"."workspace_invitations";
@@ -809,7 +792,7 @@ CREATE TABLE "public"."workspace_members" (
 -- Records of workspace_members
 -- ----------------------------
 INSERT INTO "public"."workspace_members" VALUES (10, 9, 'a98c7da7-8919-4752-81b1-6eb52313f629', 10, '2026-08-05 15:31:24.394298', '2026-08-05 15:31:24.394298', '2026-08-05 15:31:24.394298', 'mspk', 'ks4606132@gmail.com', 'ACTIVE', NULL, NULL, NULL);
-INSERT INTO "public"."workspace_members" VALUES (11, 10, 'a98c7da7-8919-4752-81b1-6eb52313f629', 11, '2026-09-15 15:25:14.219772', '2026-09-15 15:25:14.219772', '2026-09-15 15:25:14.219772', NULL, NULL, 'ACTIVE', NULL, NULL, NULL);
+INSERT INTO "public"."workspace_members" VALUES (11, 10, 'a98c7da7-8919-4752-81b1-6eb52313f629', 11, '2026-09-15 15:25:14.219772', '2026-09-15 15:25:14.219772', '2026-09-15 15:25:14.219772', 'mspk', 'ks4606132@gmail.com', 'ACTIVE', NULL, NULL, NULL);
 INSERT INTO "public"."workspace_members" VALUES (8, 7, '718eeda8-6ff1-4791-9f20-5e5594689793', 8, '2026-07-26 18:10:53.520816', '2026-07-26 18:10:53.520816', '2026-07-26 18:10:53.520816', 'PRANESH KARTHI M S', 'praneshkarthims@gmail.com', 'ACTIVE', NULL, NULL, NULL);
 INSERT INTO "public"."workspace_members" VALUES (9, 8, '718eeda8-6ff1-4791-9f20-5e5594689793', 9, '2026-07-26 18:14:42.011537', '2026-07-26 18:14:42.011537', '2026-07-26 18:14:42.011537', 'PRANESH KARTHI M S', 'praneshkarthims@gmail.com', 'ACTIVE', NULL, NULL, NULL);
 
@@ -835,9 +818,9 @@ CREATE TABLE "public"."workspaces" (
 -- Records of workspaces
 -- ----------------------------
 INSERT INTO "public"."workspaces" VALUES (7, '27b20c8c-9f33-44fa-afb2-6adc9a6e12f3', 'MSPK', NULL, '718eeda8-6ff1-4791-9f20-5e5594689793', 'DELETED', '2026-07-26 18:10:53.520816', '2026-07-26 18:10:53.520816', NULL, NULL);
-INSERT INTO "public"."workspaces" VALUES (8, '7eefdd13-db8f-431b-a795-55d08c3778ce', 'MSPK', NULL, '718eeda8-6ff1-4791-9f20-5e5594689793', 'ACTIVE', '2026-07-26 18:14:42.011537', '2026-07-26 18:14:42.011537', '342437', '2026-09-14 12:49:50.014+00');
 INSERT INTO "public"."workspaces" VALUES (9, '2e914bbe-056a-4936-8e0f-b482432196a6', 'MyHome', NULL, 'a98c7da7-8919-4752-81b1-6eb52313f629', 'DELETED', '2026-08-05 15:31:24.394298', '2026-08-05 15:31:24.394298', NULL, NULL);
-INSERT INTO "public"."workspaces" VALUES (10, 'a9bf832a-dfab-475e-95a0-9beb41c49b59', 'test', NULL, 'a98c7da7-8919-4752-81b1-6eb52313f629', 'ACTIVE', '2026-09-15 15:25:14.219772', '2026-09-15 15:25:14.219772', NULL, NULL);
+INSERT INTO "public"."workspaces" VALUES (8, '7eefdd13-db8f-431b-a795-55d08c3778ce', 'MSPK', NULL, '718eeda8-6ff1-4791-9f20-5e5594689793', 'DELETED', '2026-07-26 18:14:42.011537', '2026-07-26 18:14:42.011537', NULL, NULL);
+INSERT INTO "public"."workspaces" VALUES (10, 'a9bf832a-dfab-475e-95a0-9beb41c49b59', 'test', NULL, 'a98c7da7-8919-4752-81b1-6eb52313f629', 'ACTIVE', '2026-09-15 15:25:14.219772', '2026-09-15 15:25:14.219772', '778376', '2026-09-15 16:45:21.826+00');
 
 -- ----------------------------
 -- Alter sequences owned by
@@ -851,7 +834,7 @@ SELECT setval('"public"."activity_logs_id_seq"', 7, true);
 -- ----------------------------
 ALTER SEQUENCE "public"."audit_logs_id_seq"
 OWNED BY "public"."audit_logs"."id";
-SELECT setval('"public"."audit_logs_id_seq"', 94, true);
+SELECT setval('"public"."audit_logs_id_seq"', 95, true);
 
 -- ----------------------------
 -- Alter sequences owned by
@@ -865,7 +848,7 @@ SELECT setval('"public"."connector_releases_id_seq"', 1, true);
 -- ----------------------------
 ALTER SEQUENCE "public"."device_storage_id_seq"
 OWNED BY "public"."device_storage"."id";
-SELECT setval('"public"."device_storage_id_seq"', 8109, true);
+SELECT setval('"public"."device_storage_id_seq"', 8650, true);
 
 -- ----------------------------
 -- Alter sequences owned by
@@ -1138,11 +1121,6 @@ ALTER TABLE "public"."roles" ADD CONSTRAINT "roles_workspace_id_name_key" UNIQUE
 -- Primary Key structure for table roles
 -- ----------------------------
 ALTER TABLE "public"."roles" ADD CONSTRAINT "roles_pkey" PRIMARY KEY ("id");
-
--- ----------------------------
--- Primary Key structure for table user_profiles
--- ----------------------------
-ALTER TABLE "public"."user_profiles" ADD CONSTRAINT "user_profiles_pkey" PRIMARY KEY ("auth_user_id");
 
 -- ----------------------------
 -- Uniques structure for table workspace_invitations
