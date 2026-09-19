@@ -323,32 +323,58 @@ export const updateProfile = async (req, res) => {
   try {
     const authUserId = getAuthUserId(req);
     const body = { ...req.body };
-    const secondaryEmail = body.secondary_mail !== undefined
-      ? body.secondary_mail
-      : (body.secondary_email !== undefined ? body.secondary_email : body.extra?.secondary_mail);
+    const hasExplicitSecondaryMail = body.secondary_mail !== undefined || body.secondary_email !== undefined;
+    const secondaryEmail = hasExplicitSecondaryMail
+      ? (body.secondary_mail ?? body.secondary_email)
+      : undefined;
 
-    if (secondaryEmail !== undefined) {
+    // Check if client is explicitly setting verification flags (e.g. after verification link redirect)
+    const isExplicitlyMarkingVerified = body.extra?.secondary_mail_verified === true;
+
+    if (secondaryEmail !== undefined && !isExplicitlyMarkingVerified) {
       if (!body.extra || typeof body.extra !== 'object') {
         body.extra = {};
       } else {
         body.extra = { ...body.extra };
       }
 
-      const cleanSecEmail = (secondaryEmail || '').trim();
+      const cleanSecEmail = (secondaryEmail || '').trim().toLowerCase();
 
       if (cleanSecEmail) {
-        // Generate new cryptographic verification token (invalidating any older link)
-        const token = createSecondaryVerificationToken(authUserId, cleanSecEmail);
-        body.extra.secondary_mail = cleanSecEmail;
-        body.extra.secondary_mail_verified = false;
-        body.extra.secondary_email_token = token;
+        // Fetch current profile to check if email actually changed
+        let existingSecEmail = null;
+        let existingSecVerified = false;
+        try {
+          const currentProfile = await mspkFetch('user/profile', req.token);
+          if (currentProfile?.data?.extra) {
+            existingSecEmail = (currentProfile.data.extra.secondary_mail || '').toLowerCase().trim();
+            existingSecVerified = currentProfile.data.extra.secondary_mail_verified === true;
+          }
+        } catch (e) {
+          // Continue if fetch fails
+        }
 
-        // Send verification email with fresh link
-        const verificationLink = `${getPublicApiUrl(req)}/api/auth/verify-secondary?token=${encodeURIComponent(token)}`;
-        emailClient.sendSecondaryEmailVerification({
-          toEmail: cleanSecEmail,
-          verificationLink
-        }).catch(err => console.error('[UPDATE PROFILE] Failed to send verification email:', err));
+        const isEmailChanged = cleanSecEmail !== existingSecEmail;
+
+        if (isEmailChanged || !existingSecVerified) {
+          // Generate new cryptographic verification token (invalidating any older link)
+          const token = createSecondaryVerificationToken(authUserId, cleanSecEmail);
+          body.extra.secondary_mail = cleanSecEmail;
+          body.extra.secondary_mail_verified = false;
+          body.extra.secondary_email_token = token;
+
+          // Send verification email with fresh link
+          const verificationLink = `${getPublicApiUrl(req)}/api/auth/verify-secondary?token=${encodeURIComponent(token)}`;
+          emailClient.sendSecondaryEmailVerification({
+            toEmail: cleanSecEmail,
+            verificationLink
+          }).catch(err => console.error('[UPDATE PROFILE] Failed to send verification email:', err));
+        } else {
+          // Email did not change and is already verified
+          body.extra.secondary_mail = cleanSecEmail;
+          body.extra.secondary_mail_verified = true;
+          body.extra.secondary_email_token = null;
+        }
       } else {
         // Clearing secondary email
         body.extra.secondary_mail = null;
