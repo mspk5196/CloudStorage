@@ -15,6 +15,7 @@ if (process.env.ENABLE_DEBUG_LOGIN === 'true') {
   router.post('/debug-login', authController.debugLogin);
 }
 router.post('/verify-token', authController.verifyToken);
+router.post('/refresh-token', authController.refreshToken);
 router.post('/resend-verification', authController.resendVerification);
 router.post('/request-password-reset', authController.requestPasswordReset);
 router.get('/verify-secondary', authController.verifySecondary);

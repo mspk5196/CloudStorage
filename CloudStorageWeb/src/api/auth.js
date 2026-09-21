@@ -23,21 +23,93 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-// Response interceptor for handling session expiration
+// Response interceptor with transparent refresh token support
+let isRefreshing = false;
+let failedQueue = [];
+
+const processQueue = (error, token = null) => {
+  failedQueue.forEach((prom) => {
+    if (error) {
+      prom.reject(error);
+    } else {
+      prom.resolve(token);
+    }
+  });
+  failedQueue = [];
+};
+
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
-    if (error.response?.status === 401) {
-      const url = error.config?.url || '';
-      const isAuthCheck = url.includes('/auth/verify-token') || url.includes('/auth/login') || url.includes('/shared/');
-      if (!isAuthCheck && (error.response?.data?.code === 'INVALID_TOKEN' || error.response?.data?.message?.includes('token'))) {
+  async (error) => {
+    const originalRequest = error.config;
+    const status = error.response?.status;
+    const url = originalRequest?.url || '';
+
+    // Ignore public auth checks from triggering refresh loops
+    const isAuthPath = url.includes('/auth/login') ||
+                       url.includes('/auth/register') ||
+                       url.includes('/auth/refresh-token') ||
+                       url.includes('/shared/');
+
+    if (status === 401 && !isAuthPath && !originalRequest._retry) {
+      const refreshToken = localStorage.getItem('mspk_refresh_token');
+
+      if (!refreshToken) {
         localStorage.removeItem('mspk_token');
+        localStorage.removeItem('mspk_refresh_token');
         localStorage.removeItem('mspk_user');
         if (!window.location.pathname.startsWith('/login') && !window.location.pathname.startsWith('/shared/')) {
           window.location.href = `/login?redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`;
         }
+        return Promise.reject(error);
+      }
+
+      if (isRefreshing) {
+        return new Promise((resolve, reject) => {
+          failedQueue.push({ resolve, reject });
+        })
+          .then((token) => {
+            originalRequest.headers.Authorization = `Bearer ${token}`;
+            return api(originalRequest);
+          })
+          .catch((err) => Promise.reject(err));
+      }
+
+      originalRequest._retry = true;
+      isRefreshing = true;
+
+      try {
+        const res = await axios.post('/api/auth/refresh-token', { refreshToken });
+        const data = res.data?.data || res.data;
+        const newAccessToken = data?.access_token || data?.accessToken;
+        const newRefreshToken = data?.refresh_token || data?.refreshToken;
+
+        if (!newAccessToken) {
+          throw new Error('No access token in refresh response');
+        }
+
+        localStorage.setItem('mspk_token', newAccessToken);
+        if (newRefreshToken) {
+          localStorage.setItem('mspk_refresh_token', newRefreshToken);
+        }
+
+        originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
+        processQueue(null, newAccessToken);
+        return api(originalRequest);
+      } catch (refreshErr) {
+        processQueue(refreshErr, null);
+        localStorage.removeItem('mspk_token');
+        localStorage.removeItem('mspk_refresh_token');
+        localStorage.removeItem('mspk_user');
+        if (!window.location.pathname.startsWith('/login') && !window.location.pathname.startsWith('/shared/')) {
+          window.location.href = `/login?redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+        }
+        return Promise.reject(refreshErr);
+      } finally {
+        isRefreshing = false;
       }
     }
+
     return Promise.reject(error);
   }
 );
@@ -50,6 +122,7 @@ export const authApi = {
   /** Google login: sends id_token to backend, which calls authclient.googleAuth() internally */
   googleLogin:         (idToken) => api.post('/auth/google', { id_token: idToken }),
   verifyToken:         (t)      => api.post('/auth/verify-token', { accessToken: t }),
+  refreshToken:        (t)      => api.post('/auth/refresh-token', { refreshToken: t }),
   resendVerification:  (e)      => api.post('/auth/resend-verification', { email: e }),
   requestPasswordReset:(e)      => api.post('/auth/request-password-reset', { email: e }),
 };

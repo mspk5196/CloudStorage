@@ -113,12 +113,15 @@ export default function LoginPage() {
       // Extract token (MSPK returns nested under data.data or data)
       const token = payload?.data?.user_token
                  ?? payload?.data?.access_token
-                 ?? payload?.data?.accessToken
                  ?? payload?.user_token
                  ?? payload?.access_token;
+      const refreshToken = payload?.data?.refresh_token
+                        ?? payload?.data?.refreshToken
+                        ?? payload?.refresh_token
+                        ?? payload?.refreshToken;
       const user  = payload?.data?.user ?? payload?.user ?? {};
       if (!token) throw new Error(payload?.message || 'Google login returned no token');
-      await login({ token, user });
+      await login({ token, user, refreshToken });
     } catch (err) {
       setError(err.response?.data?.message || err.message || 'Google Login failed');
     } finally {

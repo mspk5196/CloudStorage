@@ -194,6 +194,19 @@ export const verifyToken = async (req, res) => {
   }
 };
 
+export const refreshToken = async (req, res) => {
+  try {
+    const refreshToken = req.body?.refreshToken || req.body?.refresh_token;
+    if (!refreshToken) {
+      return res.status(400).json({ success: false, message: 'refreshToken is required' });
+    }
+    const resp = await authclient.refreshToken({ refreshToken });
+    return res.json(resp);
+  } catch (err) {
+    return handleError(res, err, 'Token refresh failed');
+  }
+};
+
 export const resendVerification = async (req, res) => {
   try {
     const { email, purpose } = req.body;

@@ -124,10 +124,14 @@ export default function RegisterPage() {
                  ?? payload?.data?.accessToken
                  ?? payload?.user_token
                  ?? payload?.access_token;
+      const refreshToken = payload?.data?.refresh_token
+                        ?? payload?.data?.refreshToken
+                        ?? payload?.refresh_token
+                        ?? payload?.refreshToken;
       const user  = payload?.data?.user ?? payload?.user ?? {};
       if (!token) throw new Error(payload?.message || 'Google login returned no token');
       // Google sign-in doubles as registration — save session directly
-      await login({ token, user });
+      await login({ token, user, refreshToken });
     } catch (err) {
       setError(err.response?.data?.message || err.message || 'Google Registration failed');
     } finally {
