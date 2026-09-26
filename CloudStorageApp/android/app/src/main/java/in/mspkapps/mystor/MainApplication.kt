@@ -1,4 +1,4 @@
-package in.mspkapps.mystor
+package `in`.mspkapps.mystor
 
 import android.app.Application
 import com.facebook.react.PackageList

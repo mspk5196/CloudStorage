@@ -1,4 +1,4 @@
-package in.mspkapps.mystor
+package `in`.mspkapps.mystor
 
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
