@@ -48,7 +48,7 @@ export const filesApi = {
 
   /** Fetch the raw blob for a file (useful for viewing inline) */
   async getFileBlob(workspaceId, fileId) {
-    const res = await api.get(`/files/workspace/${workspaceId}/${fileId}/download`, { responseType: 'blob' });
+    const res = await api.get(`/files/workspace/${workspaceId}/${fileId}/download?inline=true`, { responseType: 'blob' });
     return res.data;
   },
 
@@ -61,8 +61,8 @@ export const filesApi = {
         downloadName = `${downloadName}.${extStr}`;
       }
     }
-    const blob = await this.getFileBlob(workspaceId, fileId);
-    const url = window.URL.createObjectURL(blob);
+    const res = await api.get(`/files/workspace/${workspaceId}/${fileId}/download`, { responseType: 'blob' });
+    const url = window.URL.createObjectURL(res.data);
     const link = document.createElement('a');
     link.href = url;
     link.setAttribute('download', downloadName);

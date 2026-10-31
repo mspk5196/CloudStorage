@@ -6,15 +6,26 @@ const HIDE_DELAY_MS = 4000; // Show completed state for 4s then auto-hide
 
 export default function TransferWidget() {
   const location = useLocation();
-  const [tasks, setTasks]     = useState([]);   // merged active + recently completed
-  const [localTasks, setLocalTasks] = useState([]); // local browser uploads
-  const [isOpen, setIsOpen]   = useState(false);
-  const [isVisible, setIsVisible] = useState(false);
-  const hideTimerRef           = useRef(null);
-  const prevTaskIdsRef         = useRef(new Set());
+  const [tasks, setTasks]           = useState([]);   // merged active + recently completed backend tasks
+  const [localTasks, setLocalTasks] = useState([]);   // local browser uploads
+  const [isOpen, setIsOpen]         = useState(false);
+  const [isVisible, setIsVisible]   = useState(false);
+  const hideTimerRef                = useRef(null);
+  const prevTaskIdsRef              = useRef(new Set());
+  const sessionStartTimeRef         = useRef(Date.now() - 30000); // Only track transfers from this session (allow 30s buffer)
 
   const workspaceMatch = location.pathname.match(/\/workspaces\/([^\/]+)/);
   const workspaceId    = workspaceMatch ? workspaceMatch[1] : null;
+
+  const handleDismiss = () => {
+    if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+    hideTimerRef.current = null;
+    setIsVisible(false);
+    setIsOpen(false);
+    setTasks([]);
+    setLocalTasks([]);
+    prevTaskIdsRef.current.clear();
+  };
 
   useEffect(() => {
     let active = true;
@@ -25,28 +36,47 @@ export default function TransferWidget() {
         const res = await api.get(`/workspaces/${workspaceId}/tasks`);
         if (!active) return;
 
-        const fetched = (res.data?.data || [])
+        const rawTasks = (res.data?.data || [])
           .filter(t => t.action === 'UPLOAD_FILE' || t.action === 'DOWNLOAD_FILE');
 
-        const activeTasks    = fetched.filter(t => t.status === 'PENDING' || t.status === 'IN_PROGRESS');
-        const completedTasks = fetched.filter(t => t.status === 'COMPLETED' || t.status === 'FAILED');
+        // Only track tasks that originated in this browser session or were already observed
+        const relevantTasks = rawTasks.filter(t => {
+          if (prevTaskIdsRef.current.has(t.id)) return true;
+          if (!t.created_at) return false;
+          const createdAtMs = new Date(t.created_at).getTime();
+          return createdAtMs >= sessionStartTimeRef.current;
+        });
 
-        // Only keep completed tasks we've seen before as active (so they don't flicker in)
+        // A task is actively transferring only if it's PENDING or IN_PROGRESS and not stale
+        const activeTasks = relevantTasks.filter(t => {
+          if (t.status !== 'PENDING' && t.status !== 'IN_PROGRESS') return false;
+          // If task has been pending > 2 minutes with no progress and device is offline, treat as stale
+          const ageMs = t.created_at ? Date.now() - new Date(t.created_at).getTime() : 0;
+          if (ageMs > 120000 && t.device_status === 'OFFLINE' && (!t.progress_percent || t.progress_percent === 0)) {
+            return false;
+          }
+          return true;
+        });
+
+        const completedTasks = relevantTasks.filter(t => t.status === 'COMPLETED' || t.status === 'FAILED');
+
+        // Only keep completed tasks that we saw during this active session
         const knownCompleted = completedTasks.filter(t => prevTaskIdsRef.current.has(t.id));
 
-        // Update the known-ids set with all active task IDs
+        // Track seen active task IDs
         activeTasks.forEach(t => prevTaskIdsRef.current.add(t.id));
 
         const merged = [...activeTasks, ...knownCompleted];
 
         if (activeTasks.length > 0) {
-          // While transfers are running: show & expand
-          if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+          if (hideTimerRef.current) {
+            clearTimeout(hideTimerRef.current);
+            hideTimerRef.current = null;
+          }
           setIsVisible(true);
           setIsOpen(true);
           setTasks(merged);
         } else if (knownCompleted.length > 0) {
-          // All done — show completed state briefly then auto-hide
           setTasks(merged);
           setIsVisible(true);
           if (!hideTimerRef.current) {
@@ -58,13 +88,16 @@ export default function TransferWidget() {
               hideTimerRef.current = null;
             }, HIDE_DELAY_MS);
           }
+        } else {
+          // No active tasks and no recently completed tasks in backend
+          setTasks([]);
         }
-        // If no active and no known completed, leave state as-is (timer will clean up)
       } catch (_) {}
     }
 
     let interval = null;
     if (workspaceId) {
+      sessionStartTimeRef.current = Date.now() - 30000;
       fetchTasks();
       interval = setInterval(fetchTasks, 2000);
     } else {
@@ -83,20 +116,31 @@ export default function TransferWidget() {
         if (existing) {
           next = prev.map(t => t.id === data.id ? { ...t, ...data } : t);
         } else {
-          next = [...prev, { ...data, action: 'DOWNLOAD_FILE' }]; // Treat browser upload as DOWNLOAD_FILE visually (from user to server)
+          next = [...prev, { ...data, action: 'DOWNLOAD_FILE' }];
         }
-        
+
         // Auto-cleanup completed local tasks after delay
         if (data.status === 'COMPLETED' || data.status === 'FAILED') {
           setTimeout(() => {
-            setLocalTasks(curr => curr.filter(t => t.id !== data.id));
+            setLocalTasks(curr => {
+              const updated = curr.filter(t => t.id !== data.id);
+              if (updated.length === 0 && tasks.length === 0) {
+                setIsVisible(false);
+                setIsOpen(false);
+              }
+              return updated;
+            });
           }, HIDE_DELAY_MS);
         }
         return next;
       });
+
       setIsVisible(true);
       setIsOpen(true);
-      if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+      if (hideTimerRef.current) {
+        clearTimeout(hideTimerRef.current);
+        hideTimerRef.current = null;
+      }
     };
 
     window.addEventListener('local-upload', handleLocalUpload);
@@ -111,9 +155,16 @@ export default function TransferWidget() {
   // Cleanup timer on unmount
   useEffect(() => () => { if (hideTimerRef.current) clearTimeout(hideTimerRef.current); }, []);
 
-  const allMergedTasks = [...localTasks, ...tasks];
+  // Deduplicate: If a local task exists for a file, don't show duplicate backend task
+  const localNames = new Set(localTasks.map(lt => lt.name));
+  const filteredBackendTasks = tasks.filter(t => {
+    const fn = (t.payload?.targetPath || t.payload?.sourcePath || t.payload?.fileName || '').split('/').pop();
+    return !localNames.has(fn);
+  });
 
-  if (!isVisible && allMergedTasks.length === 0) return null;
+  const allMergedTasks = [...localTasks, ...filteredBackendTasks];
+
+  if (!isVisible || allMergedTasks.length === 0) return null;
 
   const activeCount    = allMergedTasks.filter(t => t.status === 'PENDING' || t.status === 'IN_PROGRESS').length;
   const completedCount = allMergedTasks.filter(t => t.status === 'COMPLETED').length;
@@ -121,7 +172,7 @@ export default function TransferWidget() {
   const allDone        = activeCount === 0;
 
   const headerLabel = allDone
-    ? `${completedCount} transfer${completedCount !== 1 ? 's' : ''} complete${failedCount ? `, ${failedCount} failed` : ''}`
+    ? `${completedCount || allMergedTasks.length} transfer${(completedCount || allMergedTasks.length) !== 1 ? 's' : ''} complete${failedCount ? `, ${failedCount} failed` : ''}`
     : `Transferring ${activeCount} item${activeCount !== 1 ? 's' : ''}…`;
 
   const formatBytes = (bytes) => {
@@ -156,7 +207,7 @@ export default function TransferWidget() {
       <div
         onClick={() => setIsOpen(o => !o)}
         style={{
-          padding: '14px 16px',
+          padding: '12px 16px',
           background: allDone ? 'rgba(16,185,129,0.12)' : 'var(--bg-surface, #252839)',
           cursor: 'pointer',
           display: 'flex',
@@ -186,7 +237,7 @@ export default function TransferWidget() {
           </div>
         )}
 
-        <div style={{ flex: 1, fontWeight: 600, fontSize: '0.875rem', color: 'var(--text-primary, #f1f5f9)' }}>
+        <div style={{ flex: 1, fontWeight: 600, fontSize: '0.85rem', color: 'var(--text-primary, #f1f5f9)' }}>
           {headerLabel}
         </div>
 
@@ -195,6 +246,34 @@ export default function TransferWidget() {
           style={{ color: 'var(--text-muted, #64748b)', transition: 'transform 0.2s', transform: isOpen ? 'rotate(180deg)' : 'rotate(0)' }}>
           <polyline points="18 15 12 9 6 15"/>
         </svg>
+
+        {/* Close Button */}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            handleDismiss();
+          }}
+          style={{
+            background: 'none',
+            border: 'none',
+            padding: '2px 4px',
+            cursor: 'pointer',
+            color: 'var(--text-muted, #94a3b8)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderRadius: 4,
+            transition: 'color 0.15s ease',
+          }}
+          title="Close transfer widget"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <line x1="18" y1="6" x2="6" y2="6"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
+            <line x1="18" y1="18" x2="6" y2="6"/>
+          </svg>
+        </button>
       </div>
 
       {/* Task list */}
@@ -202,7 +281,7 @@ export default function TransferWidget() {
         <div style={{ maxHeight: 280, overflowY: 'auto' }}>
           {allMergedTasks.map(task => {
             const isUpload     = task.action === 'DOWNLOAD_FILE';
-            const fileName     = (task.name || task.payload?.targetPath || task.payload?.sourcePath || task.payload?.path || 'Unknown').split('/').pop();
+            const fileName     = (task.name || task.payload?.fileName || task.payload?.targetPath || task.payload?.sourcePath || task.payload?.path || 'File').split('/').pop();
             const pct          = task.progress !== undefined ? task.progress : (task.progress_percent || 0);
             const totalBytes   = task.size !== undefined ? task.size : task.total_bytes;
             const transferred  = totalBytes ? Math.round((pct / 100) * totalBytes) : task.transferred_bytes;
@@ -283,12 +362,6 @@ export default function TransferWidget() {
                     <div style={{ height: '100%', width: '100%', background: '#10B981' }}/>
                   </div>
                 )}
-                <style>{`
-                  @keyframes indeterminate {
-                    0% { transform: translateX(-100%); width: 60%; }
-                    100% { transform: translateX(200%); width: 60%; }
-                  }
-                `}</style>
               </div>
             );
           })}

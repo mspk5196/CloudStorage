@@ -73,7 +73,7 @@ export default function DashboardPage() {
           const results = await Promise.all(devicePromises);
           results.forEach(deviceRes => {
             const devices = deviceRes.data?.data || [];
-            onlineCount += devices.filter(d => d.status === 'ONLINE').length;
+            onlineCount += devices.filter(d => d.status === 'ONLINE' && (!d.last_seen || (Date.now() - new Date(d.last_seen).getTime() < 90000))).length;
           });
         } catch (e) {
           console.error("Failed to load device stats", e);

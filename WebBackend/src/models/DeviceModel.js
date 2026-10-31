@@ -99,7 +99,12 @@ export const DeviceModel = {
   async getByWorkspace(workspaceId) {
     const { rows: rows } = await pool.query(`
       SELECT d.id, d.uuid, d.workspace_id, d.auth_user_id, d.device_name,
-             d.os_type, d.status, d.last_seen, d.created_at, d.updated_at,
+             d.os_type,
+             CASE 
+               WHEN d.status = 'ONLINE' AND (d.last_seen IS NULL OR d.last_seen < NOW() - INTERVAL '90 seconds') THEN 'OFFLINE'
+               ELSE d.status 
+             END AS status,
+             d.last_seen, d.created_at, d.updated_at,
              ds.total_space as total_storage_bytes, ds.used_space, ds.free_space,
              ds.storage_path, ds.last_scan_at
       FROM devices d
@@ -114,7 +119,12 @@ export const DeviceModel = {
   async getByUser(authUserId) {
     const { rows } = await pool.query(`
       SELECT d.id, d.uuid, d.workspace_id, d.auth_user_id, d.device_name,
-             d.os_type, d.status, d.last_seen, d.created_at, d.updated_at,
+             d.os_type,
+             CASE 
+               WHEN d.status = 'ONLINE' AND (d.last_seen IS NULL OR d.last_seen < NOW() - INTERVAL '90 seconds') THEN 'OFFLINE'
+               ELSE d.status 
+             END AS status,
+             d.last_seen, d.created_at, d.updated_at,
              w.name as workspace_name,
              ds.total_space as total_storage_bytes, ds.used_space, ds.free_space,
              ds.storage_path, ds.last_scan_at
@@ -127,6 +137,17 @@ export const DeviceModel = {
       ORDER BY d.created_at DESC
     `, [authUserId]);
     return rows;
+  },
+
+  /** Sweep offline devices: marks devices whose last heartbeat was > 90 seconds ago as OFFLINE */
+  async sweepOfflineDevices() {
+    const result = await pool.query(`
+      UPDATE devices
+      SET status = 'OFFLINE'
+      WHERE status = 'ONLINE'
+        AND (last_seen IS NULL OR last_seen < NOW() - INTERVAL '90 seconds')
+    `);
+    return result.rowCount;
   },
 
   /** Update device status (e.g., ONLINE, OFFLINE, DISCONNECTED) via user JWT */

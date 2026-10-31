@@ -67,9 +67,11 @@ function formatBytes(bytes, decimals = 1) {
   return `${parseFloat((bytes / Math.pow(k, i)).toFixed(decimals))} ${sizes[i]}`;
 }
 
-function StatusBadge({ status }) {
-  const isOnline = status === 'ONLINE';
-  const isDisconnected = status === 'DISCONNECTED';
+function StatusBadge({ status, lastSeen }) {
+  const isStale = status === 'ONLINE' && lastSeen && (Date.now() - new Date(lastSeen).getTime() > 90000);
+  const effectiveStatus = isStale ? 'OFFLINE' : status;
+  const isOnline = effectiveStatus === 'ONLINE';
+  const isDisconnected = effectiveStatus === 'DISCONNECTED';
   
   return (
     <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold ${
@@ -82,7 +84,7 @@ function StatusBadge({ status }) {
       <span className={`w-1.5 h-1.5 rounded-full ${
         isOnline ? 'bg-emerald-400 animate-pulse' : isDisconnected ? 'bg-amber-400' : 'bg-slate-400'
       }`} />
-      {status}
+      {effectiveStatus}
     </span>
   );
 }
@@ -375,7 +377,12 @@ export default function WorkspacePage() {
   };
 
   const isOwner = !!workspace?.is_owner;
-  const onlineCount = devices.filter(d => d.status === 'ONLINE').length;
+  const isDeviceOnline = (d) => {
+    if (d.status !== 'ONLINE') return false;
+    if (d.last_seen && (Date.now() - new Date(d.last_seen).getTime() > 90000)) return false;
+    return true;
+  };
+  const onlineCount = devices.filter(isDeviceOnline).length;
 
   return (
     <AppLayout
@@ -555,14 +562,14 @@ export default function WorkspacePage() {
                       >
                         <div className="flex items-center gap-4 min-w-0">
                           <div className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
-                            device.status === 'ONLINE' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-slate-500/10 text-slate-400'
+                            isDeviceOnline(device) ? 'bg-emerald-500/10 text-emerald-400' : 'bg-slate-500/10 text-slate-400'
                           }`}>
                             <ServerIcon />
                           </div>
                           <div className="min-w-0">
                             <div className="flex items-center gap-2.5 flex-wrap">
                               <span className="font-bold text-sm text-slate-900 dark:text-slate-100 truncate">{device.device_name}</span>
-                              <StatusBadge status={device.status} />
+                              <StatusBadge status={device.status} lastSeen={device.last_seen} />
                               <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
                                 {device.os_type || 'Windows'}
                               </span>

@@ -55,6 +55,10 @@ export const uploadTaskFile = async (req, res) => {
     
     // Move uploaded file to the requested temp path
     fs.renameSync(req.file.path, tempPath);
+
+    // Mark task as completed
+    await TaskModel.updateStatus(req.params.id, req.device.id, 'COMPLETED').catch(() => {});
+    await TaskModel.updateProgress(req.params.id, req.device.id, 100).catch(() => {});
     
     return res.json({ success: true, message: 'File uploaded' });
   } catch (err) {

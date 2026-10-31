@@ -3,6 +3,7 @@ import AppLayout from '../components/layout/AppLayout.jsx';
 import api from '../api/auth.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { aclApi } from '../api/members.js';
+import FileViewerModal, { isViewableFile, getMimeTypeFromExt } from '../components/FileViewerModal.jsx';
 
 const TrashIcon = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -521,6 +522,9 @@ export default function SharedPage() {
   const [error, setError] = useState('');
   const [downloading, setDownloading] = useState(null);
   const [aclItem, setAclItem] = useState(null);
+  const [viewingFile, setViewingFile] = useState(null);
+  const [viewFileBlob, setViewFileBlob] = useState(null);
+  const [viewFileBlobUrl, setViewFileBlobUrl] = useState(null);
   const { user } = useAuth();
 
   useEffect(() => {
@@ -584,18 +588,35 @@ export default function SharedPage() {
       alert("Security restriction: Executable files cannot be viewed.");
       return;
     }
+
+    if (!isViewableFile(file)) {
+      alert("Preview is not available for this file format. Please download it to view on your device.");
+      return;
+    }
     
     setDownloading(file.id);
     try {
-      const res = await api.get(`/files/workspace/${file.workspace_id}/${file.id}/download`, { responseType: 'blob' });
-      const blob = res.data;
-      const url = window.URL.createObjectURL(blob);
-      window.open(url, '_blank');
+      const res = await api.get(`/files/workspace/${file.workspace_id}/${file.id}/download?inline=true`, { responseType: 'blob' });
+      const mime = getMimeTypeFromExt(ext);
+      const typedBlob = new Blob([res.data], { type: mime });
+      const url = window.URL.createObjectURL(typedBlob);
+      setViewFileBlob(typedBlob);
+      setViewFileBlobUrl(url);
+      setViewingFile(file);
     } catch (e) {
       alert(e.response?.data?.message || 'Failed to open file for viewing');
     } finally {
       setDownloading(null);
     }
+  }
+
+  function handleCloseViewer() {
+    if (viewFileBlobUrl) {
+      window.URL.revokeObjectURL(viewFileBlobUrl);
+    }
+    setViewingFile(null);
+    setViewFileBlob(null);
+    setViewFileBlobUrl(null);
   }
 
   const inboundItems = Array.isArray(data?.inbound) ? data.inbound : [];
@@ -608,6 +629,16 @@ export default function SharedPage() {
       title="Shared Items"
       subtitle="Manage files and folders shared with you, or shared by you across workspaces"
     >
+      {viewingFile && (
+        <FileViewerModal
+          file={viewingFile}
+          blob={viewFileBlob}
+          blobUrl={viewFileBlobUrl}
+          onClose={handleCloseViewer}
+          onDownload={handleDownloadFile}
+        />
+      )}
+
       {aclItem && (
         <ACLDrawer 
           workspaceId={aclItem.data.workspace_id} 
@@ -741,15 +772,17 @@ export default function SharedPage() {
                             </button>
                           ) : (
                             <>
-                              <button 
-                                type="button"
-                                onClick={() => handleViewFile(f)} 
-                                disabled={downloading === f.id}
-                                className="p-2 rounded-xl text-slate-400 hover:text-blue-500 hover:bg-blue-500/10 transition-colors cursor-pointer disabled:opacity-50"
-                                title="View File"
-                              >
-                                <EyeIcon />
-                              </button>
+                              {isViewableFile(f) && (
+                                <button 
+                                  type="button"
+                                  onClick={() => handleViewFile(f)} 
+                                  disabled={downloading === f.id}
+                                  className="p-2 rounded-xl text-slate-400 hover:text-blue-500 hover:bg-blue-500/10 transition-colors cursor-pointer disabled:opacity-50"
+                                  title="View File"
+                                >
+                                  <EyeIcon />
+                                </button>
+                              )}
                               <button 
                                 type="button"
                                 onClick={() => handleDownloadFile(f)} 

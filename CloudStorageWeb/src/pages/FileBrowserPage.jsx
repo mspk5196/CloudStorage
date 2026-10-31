@@ -7,6 +7,7 @@ import { foldersApi } from '../api/folders.js';
 import { filesApi } from '../api/files.js';
 import { membersApi, aclApi } from '../api/members.js';
 import FolderPickerModal from '../components/FolderPickerModal.jsx';
+import FileViewerModal, { isViewableFile, getMimeTypeFromExt } from '../components/FileViewerModal.jsx';
 
 // ── Icons ──────────────────────────────────────────────────────────────────
 const FolderIcon = ({ open }) => (
@@ -68,53 +69,6 @@ function formatBytes(b) {
   if (!+b) return '0 B';
   const k = 1024, s = ['B','KB','MB','GB','TB'], i = Math.floor(Math.log(b) / Math.log(k));
   return `${parseFloat((b / Math.pow(k, i)).toFixed(1))} ${s[i]}`;
-}
-
-// ── File Viewer Modal ──────────────────────────────────────────────────────
-function FileViewerModal({ file, blobUrl, textContent, onClose }) {
-  if (!file) return null;
-  const ext = file.file_extension?.toLowerCase() || '';
-  
-  let content = null;
-  
-  if (['.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg'].includes(ext)) {
-    content = <img src={blobUrl} className="max-w-full max-h-[75vh] object-contain rounded-xl shadow-lg" alt={file.file_name} />;
-  } else if (['.mp4', '.webm', '.ogg'].includes(ext)) {
-    content = <video src={blobUrl} controls className="max-w-full max-h-[75vh] rounded-xl" />;
-  } else if (['.mp3', '.wav'].includes(ext)) {
-    content = <audio src={blobUrl} controls className="w-96" />;
-  } else if (ext === '.pdf') {
-    content = <iframe src={blobUrl} className="w-full h-[75vh] rounded-xl border border-slate-200 dark:border-slate-800" title={file.file_name} />;
-  } else if (textContent !== null) {
-    content = (
-      <pre className="w-full h-[75vh] overflow-auto rounded-xl p-4 font-mono text-xs bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-800">
-        {textContent}
-      </pre>
-    );
-  } else {
-    content = (
-      <div className="text-center py-12 text-slate-400">
-        <p className="font-semibold text-slate-300">Preview not available for this file type.</p>
-        <p className="text-xs text-slate-500 mt-1">Please download it to view on your device.</p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="w-full max-w-4xl max-h-[90vh] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-2xl flex flex-col space-y-4" onClick={e => e.stopPropagation()}>
-        <div className="flex justify-between items-center pb-2 border-b border-slate-200 dark:border-slate-800">
-          <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100 truncate">{file.file_name}</h3>
-          <button onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer">
-            <CloseIcon />
-          </button>
-        </div>
-        <div className="flex justify-center items-center flex-1 min-h-[300px] overflow-hidden">
-          {content}
-        </div>
-      </div>
-    </div>
-  );
 }
 
 // ── ACL Drawer ─────────────────────────────────────────────────────────────
@@ -383,8 +337,8 @@ export default function FileBrowserPage() {
   const [aclItem,         setAclItem]         = useState(null);
   const [isOwner,         setIsOwner]         = useState(false);
   const [viewingFile,     setViewingFile]     = useState(null);
+  const [viewFileBlob,    setViewFileBlob]    = useState(null);
   const [viewFileBlobUrl, setViewFileBlobUrl] = useState(null);
-  const [viewFileTextContent, setViewFileTextContent] = useState(null);
   const [selectedFiles,   setSelectedFiles]   = useState(new Set());
 
   // Modal states
@@ -603,25 +557,21 @@ export default function FileBrowserPage() {
       return;
     }
 
+    if (!isViewableFile(file)) {
+      alert("Preview is not available for this file type. Please download it to view on your device.");
+      return;
+    }
+
     setDownloading(file.id);
     try {
-      const blob = await filesApi.getFileBlob(workspaceId, file.id);
-      const url = window.URL.createObjectURL(blob);
-      const isText = ['.txt', '.md', '.csv', '.json', '.js', '.jsx', '.ts', '.tsx', '.py', '.html', '.css', '.go'].includes(ext);
-      const isMediaOrPdf = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.mp4', '.webm', '.ogg', '.mp3', '.wav', '.pdf'].includes(ext);
-      
-      if (isText || isMediaOrPdf) {
-        if (isText) {
-          const text = await blob.text();
-          setViewFileTextContent(text);
-        } else {
-          setViewFileTextContent(null);
-        }
-        setViewFileBlobUrl(url);
-        setViewingFile(file);
-      } else {
-        window.open(url, '_blank');
-      }
+      const rawBlob = await filesApi.getFileBlob(workspaceId, file.id);
+      const mime = getMimeTypeFromExt(ext);
+      const typedBlob = new Blob([rawBlob], { type: mime });
+      const url = window.URL.createObjectURL(typedBlob);
+
+      setViewFileBlob(typedBlob);
+      setViewFileBlobUrl(url);
+      setViewingFile(file);
     } catch (e) {
       alert(e.response?.data?.message || 'Failed to open file for viewing');
     } finally {
@@ -634,8 +584,8 @@ export default function FileBrowserPage() {
       window.URL.revokeObjectURL(viewFileBlobUrl);
     }
     setViewingFile(null);
+    setViewFileBlob(null);
     setViewFileBlobUrl(null);
-    setViewFileTextContent(null);
   }
 
   async function handleDeleteFile(file) {
@@ -705,9 +655,10 @@ export default function FileBrowserPage() {
       {viewingFile && (
         <FileViewerModal
           file={viewingFile}
+          blob={viewFileBlob}
           blobUrl={viewFileBlobUrl}
-          textContent={viewFileTextContent}
           onClose={handleCloseViewer}
+          onDownload={handleDownloadFile}
         />
       )}
 
@@ -979,9 +930,11 @@ export default function FileBrowserPage() {
                                 <ShieldIcon />
                               </button>
                             )}
-                            <button onClick={() => handleViewFile(f)} disabled={downloading === f.id} className="p-1.5 text-slate-400 hover:text-blue-400 transition-colors cursor-pointer" title="View">
-                              <EyeIcon />
-                            </button>
+                            {isViewableFile(f) && (
+                              <button onClick={() => handleViewFile(f)} disabled={downloading === f.id} className="p-1.5 text-slate-400 hover:text-blue-400 transition-colors cursor-pointer" title="View">
+                                <EyeIcon />
+                              </button>
+                            )}
                             <button onClick={() => handleDownloadFile(f)} disabled={downloading === f.id} className="p-1.5 text-slate-400 hover:text-blue-400 transition-colors cursor-pointer" title="Download">
                               <DownloadIcon />
                             </button>

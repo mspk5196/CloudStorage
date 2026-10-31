@@ -49,7 +49,11 @@ export const TaskModel = {
     const { rows } = await pool.query(`
       SELECT t.id, t.device_id, t.action, t.payload, t.status, t.error_message, t.created_at, t.updated_at, t.completed_at,
              t.progress_percent, t.transferred_bytes, t.total_bytes,
-             d.device_name
+             d.device_name,
+             CASE 
+               WHEN d.status = 'ONLINE' AND (d.last_seen IS NULL OR d.last_seen < NOW() - INTERVAL '90 seconds') THEN 'OFFLINE'
+               ELSE d.status 
+             END AS device_status
       FROM device_tasks t
       JOIN devices d ON d.id = t.device_id
       WHERE d.workspace_id = $1
@@ -58,5 +62,16 @@ export const TaskModel = {
     `, [workspaceId, limit]);
     
     return rows.map(r => ({ ...r, id: Number(r.id), payload: typeof r.payload === 'string' ? JSON.parse(r.payload) : r.payload }));
+  },
+
+  /** Mark stale tasks as FAILED if they have been pending/in-progress for > 5 minutes without completion */
+  async cleanStaleTasks() {
+    const result = await pool.query(`
+      UPDATE device_tasks
+      SET status = 'FAILED', error_message = 'Task timed out: device is offline or unresponsive', completed_at = CURRENT_TIMESTAMP
+      WHERE status IN ('PENDING', 'IN_PROGRESS')
+        AND created_at < NOW() - INTERVAL '5 minutes'
+    `);
+    return result.rowCount;
   }
 };

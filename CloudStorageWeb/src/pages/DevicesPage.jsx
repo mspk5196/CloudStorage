@@ -221,12 +221,16 @@ export default function DevicesPage() {
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
                 {devices.map(device => {
-                  const isOnline = device.status === 'ONLINE';
+                  const isStale = device.status === 'ONLINE' && device.last_seen && (Date.now() - new Date(device.last_seen).getTime() > 90000);
+                  const effectiveStatus = isStale ? 'OFFLINE' : device.status;
+                  const isOnline = effectiveStatus === 'ONLINE';
                   return (
                     <tr key={device.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/20 transition-colors">
                       <td className="py-4 px-6">
                         <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                          <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                            isOnline ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-slate-500/10 text-slate-400'
+                          }`}>
                             <ServerIcon />
                           </div>
                           <div>
@@ -256,7 +260,7 @@ export default function DevicesPage() {
                           }`}
                         >
                           <span className={`w-1.5 h-1.5 rounded-full ${isOnline ? 'bg-emerald-500' : 'bg-red-500'}`} />
-                          {device.status}
+                          {effectiveStatus}
                         </span>
                       </td>
                       <td className="py-4 px-6">

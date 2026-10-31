@@ -18,7 +18,48 @@ const ENC_KEY = crypto
   .update(process.env.FILE_ENC_KEY_SECRET || 'MSPK_CLOUD_AT_REST_ENC_KEY_2026')
   .digest();
 
-function sendDecryptedOrRawFile(filePath, downloadName, mimeType, res) {
+function getMimeType(fileName, fileExt, fallbackMime) {
+  const ext = (fileExt || path.extname(fileName || '') || '').toLowerCase().replace(/^\./, '');
+  const map = {
+    pdf: 'application/pdf',
+    txt: 'text/plain',
+    md: 'text/markdown',
+    csv: 'text/csv',
+    json: 'application/json',
+    html: 'text/html',
+    css: 'text/css',
+    js: 'text/javascript',
+    ts: 'text/plain',
+    py: 'text/x-python',
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    gif: 'image/gif',
+    webp: 'image/webp',
+    svg: 'image/svg+xml',
+    bmp: 'image/bmp',
+    ico: 'image/x-icon',
+    mp4: 'video/mp4',
+    webm: 'video/webm',
+    mov: 'video/quicktime',
+    mkv: 'video/x-matroska',
+    mp3: 'audio/mpeg',
+    wav: 'audio/wav',
+    ogg: 'audio/ogg',
+    m4a: 'audio/mp4',
+    aac: 'audio/aac',
+    flac: 'audio/flac',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    xls: 'application/vnd.ms-excel',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    doc: 'application/msword',
+    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    ppt: 'application/vnd.ms-powerpoint',
+  };
+  return map[ext] || fallbackMime || 'application/octet-stream';
+}
+
+function sendDecryptedOrRawFile(filePath, downloadName, mimeType, res, inline = false) {
   try {
     let isEncrypted = false;
     let iv = null;
@@ -35,9 +76,12 @@ function sendDecryptedOrRawFile(filePath, downloadName, mimeType, res) {
       }
     }
 
-    res.setHeader('Content-Type', mimeType || 'application/octet-stream');
-    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(downloadName)}"`);
-    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+    const resolvedMime = getMimeType(downloadName, null, mimeType);
+    const disposition = inline ? 'inline' : 'attachment';
+
+    res.setHeader('Content-Type', resolvedMime);
+    res.setHeader('Content-Disposition', `${disposition}; filename="${encodeURIComponent(downloadName)}"`);
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, Content-Type');
 
     if (isEncrypted) {
       const readStream = fs.createReadStream(filePath, { start: 20 });
@@ -50,12 +94,17 @@ function sendDecryptedOrRawFile(filePath, downloadName, mimeType, res) {
         fs.unlink(filePath, () => {});
       });
     } else {
-      res.download(filePath, downloadName, (err) => {
-        if (!err) fs.unlink(filePath, () => {});
+      const readStream = fs.createReadStream(filePath);
+      readStream.pipe(res);
+      readStream.on('end', () => {
+        fs.unlink(filePath, () => {});
+      });
+      readStream.on('error', () => {
+        fs.unlink(filePath, () => {});
       });
     }
   } catch (err) {
-    console.error('Error serving decrypted file:', err);
+    console.error('Error serving file:', err);
     if (!res.headersSent) res.status(500).send('Error serving file');
   }
 }
@@ -199,7 +248,8 @@ export const uploadFiles = async (req, res) => {
       }
       if (!deviceId) {
         const devices = await DeviceModel.getByWorkspace(req.params.workspaceId);
-        if (devices.length > 0) deviceId = devices[0].id;
+        const onlineDevice = devices.find(d => d.status === 'ONLINE');
+        deviceId = (onlineDevice || devices[0])?.id;
       }
     }
 
@@ -253,12 +303,27 @@ export const uploadFiles = async (req, res) => {
 };
 
 export const downloadFile = async (req, res) => {
+  let taskId = null;
+  let fileDeviceId = null;
   try {
     const authUserId = getAuthUserId(req);
     await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
     
     const file = await FileModel.getById(req.params.fileId, req.params.workspaceId);
     if (!file) return res.status(404).json({ success: false, message: 'File not found' });
+
+    fileDeviceId = file.device_id;
+
+    // Check if target storage device is online before queuing download task
+    const devices = await DeviceModel.getByWorkspace(req.params.workspaceId);
+    const targetDevice = devices.find(d => Number(d.id) === Number(file.device_id));
+    if (!targetDevice || targetDevice.status !== 'ONLINE') {
+      const devName = targetDevice?.device_name || 'Storage device';
+      return res.status(503).json({
+        success: false,
+        message: `${devName} is currently offline. Please ensure the MyStor Connector app is running on the host device.`
+      });
+    }
 
     const userEmail = getUserEmail(req);
     const hasAccess = await ACLModel.checkInheritedAccess(file.folder_id || null, req.params.workspaceId, authUserId, userEmail, 'READ');
@@ -274,12 +339,16 @@ export const downloadFile = async (req, res) => {
       }
     }
 
-    const taskId = await TaskModel.create({
+    const isInline = req.query.inline === 'true';
+
+    taskId = await TaskModel.create({
       deviceId: file.device_id,
       action: 'UPLOAD_FILE',
       payload: { 
         sourcePath: file.relative_path,
-        tempPath: tempPath 
+        tempPath: tempPath,
+        size: file.file_size || 0,
+        fileName: file.file_name
       }
     });
 
@@ -287,17 +356,28 @@ export const downloadFile = async (req, res) => {
     const interval = setInterval(() => {
       if (fs.existsSync(tempPath)) {
         clearInterval(interval);
-        sendDecryptedOrRawFile(tempPath, downloadName, file.mime_type, res);
+        // Mark task completed
+        if (taskId && fileDeviceId) {
+          TaskModel.updateStatus(taskId, fileDeviceId, 'COMPLETED').catch(() => {});
+          TaskModel.updateProgress(taskId, fileDeviceId, 100, file.file_size || 0, file.file_size || 0).catch(() => {});
+        }
+        sendDecryptedOrRawFile(tempPath, downloadName, file.mime_type, res, isInline);
       } else {
         attempts++;
         if (attempts > 60) {
           clearInterval(interval);
+          if (taskId && fileDeviceId) {
+            TaskModel.updateStatus(taskId, fileDeviceId, 'FAILED', 'Device timed out uploading file').catch(() => {});
+          }
           if (!res.headersSent) res.status(504).json({ success: false, message: 'Device timed out uploading file' });
         }
       }
     }, 500);
   } catch (err) {
     console.error('Download wait error:', err);
+    if (taskId && fileDeviceId) {
+      TaskModel.updateStatus(taskId, fileDeviceId, 'FAILED', err.message).catch(() => {});
+    }
     if (!res.headersSent) res.status(500).json({ success: false, message: 'Failed to initiate download' });
   }
 };
