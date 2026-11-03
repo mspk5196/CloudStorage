@@ -4,8 +4,22 @@ import * as taskController from '../controllers/taskController.js';
 import multer from 'multer';
 import path from 'path';
 import os from 'os';
+import fs from 'fs';
 
-const upload = multer({ dest: path.join(os.tmpdir(), 'cloudstorage_uploads') });
+const uploadDir = path.join(os.tmpdir(), 'cloudstorage_uploads');
+if (!fs.existsSync(uploadDir)) {
+  try {
+    fs.mkdirSync(uploadDir, { recursive: true });
+  } catch (_) {}
+}
+
+const upload = multer({
+  dest: uploadDir,
+  limits: {
+    fileSize: 10 * 1024 * 1024 * 1024, // 10 GB limit per file
+    files: 10
+  }
+});
 
 const router = express.Router();
 router.use(requireDeviceToken);

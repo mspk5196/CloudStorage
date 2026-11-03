@@ -5,9 +5,24 @@ import * as fileController from '../controllers/fileController.js';
 import multer from 'multer';
 import path from 'path';
 import os from 'os';
+import fs from 'fs';
 
 const router = express.Router();
-const upload = multer({ dest: path.join(os.tmpdir(), 'cloudstorage_uploads') });
+
+const uploadDir = path.join(os.tmpdir(), 'cloudstorage_uploads');
+if (!fs.existsSync(uploadDir)) {
+  try {
+    fs.mkdirSync(uploadDir, { recursive: true });
+  } catch (_) {}
+}
+
+const upload = multer({
+  dest: uploadDir,
+  limits: {
+    fileSize: 10 * 1024 * 1024 * 1024, // 10 GB per file limit
+    files: 50
+  }
+});
 
 // ─── User-authenticated file browser routes ─────────────────────────────────
 router.get('/workspace/:workspaceId', requireAuth, fileController.getFiles);
@@ -24,7 +39,7 @@ router.post('/workspace/:workspaceId/trash/files/:fileId/restore', requireAuth, 
 router.delete('/workspace/:workspaceId/trash/files/:fileId', requireAuth, fileController.purgeFile);
 router.post('/workspace/:workspaceId/trash/folders/:folderId/restore', requireAuth, fileController.restoreFolder);
 router.delete('/workspace/:workspaceId/trash/folders/:folderId', requireAuth, fileController.purgeFolder);
-router.post('/workspace/:workspaceId/upload', requireAuth, upload.array('files', 50), fileController.uploadFiles);
+
 router.get('/workspace/:workspaceId/:fileId/download', requireAuth, fileController.downloadFile);
 router.delete('/workspace/:workspaceId/:fileId', requireAuth, fileController.deleteFile);
 router.patch('/workspace/:workspaceId/:fileId', requireAuth, fileController.renameFile);

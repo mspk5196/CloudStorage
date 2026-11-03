@@ -24,8 +24,11 @@ testConnection().then(async (connected) => {
     await runMaintenanceSweep();
     setInterval(runMaintenanceSweep, 30000);
   }
-  app.listen(PORT, () => {
+  const server = app.listen(PORT, () => {
     console.log(`\n🚀 MSPK Cloud Storage API running on http://localhost:${PORT}`);
     console.log(`   Health: http://localhost:${PORT}/api/health\n`);
   });
+  server.setTimeout(3600000); // 1 hour timeout for large file/video uploads
+  server.keepAliveTimeout = 65000;
+  server.headersTimeout = 66000;
 });

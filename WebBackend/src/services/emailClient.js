@@ -137,7 +137,7 @@ class EmailClient {
         </div>
 
         <p style="font-size: 14px; line-height: 1.6;">
-          You can reply to this email or check your dashboard at any time for updates.
+          Check your dashboard at any time for updates.
         </p>
 
         <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 24px 0;" />
