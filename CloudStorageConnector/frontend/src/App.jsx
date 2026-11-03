@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Login, StartGoogleOAuth, GetWorkspaces, RegisterDevice, GetConnectionState, GetHostname, GetDefaultStoragePath, SetStoragePath, Disconnect, GetDiskInfo, CheckForUpdates } from '../wailsjs/go/main/App';
+import { Login, StartGoogleOAuth, GetWorkspaces, RegisterDevice, GetConnectionState, GetHostname, GetDefaultStoragePath, SetStoragePath, Disconnect, GetDiskInfo, CheckForUpdates, ApplyUpdate } from '../wailsjs/go/main/App';
 import mystorLogo from './assets/images/mystor-logo.png';
 import './App.css';
 
@@ -147,6 +147,7 @@ export default function App() {
   // Software update state
   const [updateInfo, setUpdateInfo] = useState(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updating, setUpdating] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const copyConnectorId = (id) => {
@@ -155,6 +156,26 @@ export default function App() {
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
+
+  async function handleApplyUpdate() {
+    if (!updateInfo?.downloadUrl) return;
+    if (!window.confirm(`Install MyStor Connector v${updateInfo.latestVersion} now? The application will automatically restart once installed.`)) {
+      return;
+    }
+    setUpdating(true);
+    try {
+      const res = await ApplyUpdate(updateInfo.downloadUrl, updateInfo.checksumSha256 || '');
+      if (res?.success) {
+        alert(res.message || 'Update initiated. Restarting application...');
+      } else {
+        alert(res?.error || 'Failed to apply update.');
+        setUpdating(false);
+      }
+    } catch (e) {
+      alert(e.message || 'Update error');
+      setUpdating(false);
+    }
+  }
 
   async function handleCheckForUpdates(quiet = false) {
     if (!quiet) setCheckingUpdate(true);
@@ -372,14 +393,25 @@ export default function App() {
                 <div style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.7)', marginBottom: 8, whiteSpace: 'pre-wrap' }}>
                   {updateInfo.releaseNotes || 'A new version of MyStor Connector is available.'}
                 </div>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  style={{ padding: '6px 14px', fontSize: '0.75rem', width: 'auto' }}
-                  onClick={() => window.open('http://localhost:5000/releases', '_blank')}
-                >
-                  Download Update v{updateInfo.latestVersion}
-                </button>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={updating}
+                    style={{ padding: '6px 14px', fontSize: '0.75rem', width: 'auto' }}
+                    onClick={handleApplyUpdate}
+                  >
+                    {updating ? 'Updating & Restarting…' : `Update to v${updateInfo.latestVersion} Now`}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ padding: '6px 12px', fontSize: '0.75rem', width: 'auto' }}
+                    onClick={() => window.open('http://localhost:5000/releases', '_blank')}
+                  >
+                    Manual Download
+                  </button>
+                </div>
               </div>
             )}
 

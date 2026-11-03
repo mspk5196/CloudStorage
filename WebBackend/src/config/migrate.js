@@ -112,17 +112,45 @@ export async function autoMigrate() {
       );
     `);
 
-    // 6. connector_releases table
+    // 6. connector_releases table & multi-platform auto-update columns
     await pool.query(`
       CREATE TABLE IF NOT EXISTS connector_releases (
         id SERIAL PRIMARY KEY,
-        version VARCHAR(50) NOT NULL UNIQUE,
+        version VARCHAR(50) NOT NULL,
         release_notes TEXT,
         file_path TEXT NOT NULL,
         file_size BIGINT DEFAULT 0,
         is_latest BOOLEAN DEFAULT true,
         created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
       );
+
+      ALTER TABLE connector_releases DROP CONSTRAINT IF EXISTS connector_releases_version_key;
+
+      ALTER TABLE connector_releases
+        ADD COLUMN IF NOT EXISTS os_type VARCHAR(50) DEFAULT 'windows',
+        ADD COLUMN IF NOT EXISTS package_type VARCHAR(50) DEFAULT 'exe',
+        ADD COLUMN IF NOT EXISTS architecture VARCHAR(50) DEFAULT 'amd64',
+        ADD COLUMN IF NOT EXISTS checksum_sha256 VARCHAR(64),
+        ADD COLUMN IF NOT EXISTS min_supported_version VARCHAR(50),
+        ADD COLUMN IF NOT EXISTS channel VARCHAR(50) DEFAULT 'stable',
+        ADD COLUMN IF NOT EXISTS download_url TEXT,
+        ADD COLUMN IF NOT EXISTS install_instructions TEXT;
+
+      UPDATE connector_releases
+      SET 
+        os_type = COALESCE(os_type, 'windows'),
+        package_type = COALESCE(package_type, 'exe'),
+        architecture = COALESCE(architecture, 'amd64')
+      WHERE os_type IS NULL OR package_type IS NULL OR architecture IS NULL;
+
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_connector_releases_ver_os_pkg 
+        ON connector_releases(version, os_type, package_type, architecture);
+
+      CREATE INDEX IF NOT EXISTS idx_connector_releases_latest_os 
+        ON connector_releases(os_type, is_latest);
+
+      CREATE INDEX IF NOT EXISTS idx_connector_releases_channel_os 
+        ON connector_releases(channel, os_type, is_latest);
     `);
 
     console.log('✅ Auto-migrations verified successfully');

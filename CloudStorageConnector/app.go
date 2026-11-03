@@ -551,6 +551,25 @@ func (a *App) CheckForUpdates() map[string]interface{} {
 		"latestVersion":   res.LatestVersion,
 		"releaseNotes":    res.ReleaseNotes,
 		"downloadUrl":     res.DownloadURL,
+		"osType":          res.OSType,
+		"packageType":     res.PackageType,
+		"checksumSha256":  res.ChecksumSHA256,
+		"mandatory":       res.Mandatory,
+	}
+}
+
+// ApplyUpdate downloads, verifies, and installs the latest version in-place.
+func (a *App) ApplyUpdate(downloadURL, checksum string) map[string]interface{} {
+	err := a.api.DownloadAndApplyUpdate(downloadURL, checksum)
+	if err != nil {
+		return map[string]interface{}{
+			"success": false,
+			"error":   err.Error(),
+		}
+	}
+	return map[string]interface{}{
+		"success": true,
+		"message": "Update initiated successfully. Restarting application...",
 	}
 }
 

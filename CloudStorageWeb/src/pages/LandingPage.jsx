@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useTheme } from '../context/ThemeContext.jsx';
@@ -58,6 +58,18 @@ export default function LandingPage() {
   const { token, user } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
+
+  const [detectedOs, setDetectedOs] = useState('windows');
+
+  useEffect(() => {
+    const ua = navigator.userAgent || '';
+    const platform = navigator.platform || '';
+    if (/linux/i.test(ua) || /linux/i.test(platform)) {
+      setDetectedOs('linux');
+    } else {
+      setDetectedOs('windows');
+    }
+  }, []);
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-[#060b18] text-slate-900 dark:text-slate-100 flex flex-col font-sans selection:bg-blue-500 selection:text-white overflow-x-hidden">
@@ -167,12 +179,21 @@ export default function LandingPage() {
               {token ? "Go to Dashboard →" : "Create Workspace Free →"}
             </Link>
 
-            <Link
-              to="/releases"
+            <a
+              href={`/api/connector/download/latest?os=${detectedOs}`}
+              download
               className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl text-sm font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/50 shadow-sm hover:-translate-y-0.5 transition-all duration-200"
             >
               <DownloadIcon />
-              <span>Download Connector</span>
+              <span>Download for {detectedOs === 'linux' ? 'Linux (.AppImage)' : 'Windows (.exe)'}</span>
+            </a>
+
+            <Link
+              to="/releases"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 py-2 transition-colors"
+            >
+              <span>All Downloads & Linux Distros</span>
+              <span>→</span>
             </Link>
           </div>
 
@@ -475,11 +496,19 @@ export default function LandingPage() {
             >
               Get Started for Free →
             </Link>
+            <a
+              href={`/api/connector/download/latest?os=${detectedOs}`}
+              download
+              className="px-8 py-3.5 rounded-2xl text-sm font-bold bg-black/20 hover:bg-black/30 text-white border border-white/20 transition-all inline-flex items-center gap-2"
+            >
+              <DownloadIcon />
+              <span>Download Connector ({detectedOs === 'linux' ? 'Linux' : 'Windows'})</span>
+            </a>
             <Link
               to="/releases"
-              className="px-8 py-3.5 rounded-2xl text-sm font-bold bg-black/20 hover:bg-black/30 text-white border border-white/20 transition-all"
+              className="px-6 py-3.5 rounded-2xl text-sm font-bold bg-white/10 hover:bg-white/20 text-white border border-white/20 transition-all"
             >
-              Download Windows Connector
+              All Platforms & Distros →
             </Link>
           </div>
         </div>

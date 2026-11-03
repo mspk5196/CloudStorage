@@ -3,12 +3,6 @@ import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import api from '../api/auth.js';
 
-const CloudIcon = () => (
-  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
-  </svg>
-);
-
 const DownloadIcon = () => (
   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -31,6 +25,12 @@ const CopyIcon = () => (
   </svg>
 );
 
+const CheckIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="text-emerald-500">
+    <polyline points="20 6 9 17 4 12" />
+  </svg>
+);
+
 const WindowsIcon = () => (
   <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
     <path d="M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.551H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.949-1.801"/>
@@ -49,42 +49,70 @@ const LinuxIcon = () => (
   </svg>
 );
 
+const TerminalIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <polyline points="4 17 10 11 4 5"/>
+    <line x1="12" y1="19" x2="20" y2="19"/>
+  </svg>
+);
+
 export default function ReleasePage() {
   const navigate = useNavigate();
   const { token, user } = useAuth();
+
+  // Platform selection state
+  const [detectedOs, setDetectedOs] = useState('windows');
+  const [selectedPlatform, setSelectedPlatform] = useState('windows'); // 'windows' | 'linux'
+  const [linuxPackageTab, setLinuxPackageTab] = useState('appimage'); // 'appimage' | 'deb' | 'rpm' | 'script'
+
   const [latestRelease, setLatestRelease] = useState(null);
   const [releases, setReleases] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
   const [copiedHash, setCopiedHash] = useState(false);
+  const [copiedCmd, setCopiedCmd] = useState('');
 
   // Admin upload state
   const [showAdminUpload, setShowAdminUpload] = useState(false);
   const [version, setVersion] = useState('');
+  const [osType, setOsType] = useState('windows');
+  const [packageType, setPackageType] = useState('exe');
+  const [architecture, setArchitecture] = useState('amd64');
   const [releaseNotes, setReleaseNotes] = useState('');
+  const [installInstructions, setInstallInstructions] = useState('');
   const [selectedFile, setSelectedFile] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [uploadMsg, setUploadMsg] = useState('');
 
+  // Auto-detect client operating system
   useEffect(() => {
-    fetchReleases();
+    const ua = navigator.userAgent || '';
+    const platform = navigator.platform || '';
+    if (/linux/i.test(ua) || /linux/i.test(platform)) {
+      setDetectedOs('linux');
+      setSelectedPlatform('linux');
+    } else {
+      setDetectedOs('windows');
+      setSelectedPlatform('windows');
+    }
   }, []);
 
-  async function fetchReleases() {
+  useEffect(() => {
+    fetchReleases(selectedPlatform);
+  }, [selectedPlatform]);
+
+  async function fetchReleases(platform = 'windows') {
     setLoading(true);
-    setError('');
     try {
-      const res = await api.get('/connector/latest');
+      const res = await api.get(`/connector/latest?os=${platform}`);
       if (res.data?.success) {
         setLatestRelease(res.data.data);
       }
-      const allRes = await api.get('/connector/all');
+      const allRes = await api.get(`/connector/all?os=${platform}`);
       if (allRes.data?.success) {
         setReleases(allRes.data.data || []);
       }
     } catch (err) {
       console.error('Fetch release error:', err);
-      setError('Could not fetch latest connector release info.');
     } finally {
       setLoading(false);
     }
@@ -93,13 +121,17 @@ export default function ReleasePage() {
   async function handleUploadRelease(e) {
     e.preventDefault();
     if (!version.trim() || !selectedFile) {
-      alert('Version number and executable (.exe) file are required.');
+      alert('Version number and build file are required.');
       return;
     }
 
     const formData = new FormData();
     formData.append('version', version.trim());
+    formData.append('osType', osType);
+    formData.append('packageType', packageType);
+    formData.append('architecture', architecture);
     formData.append('releaseNotes', releaseNotes.trim());
+    formData.append('installInstructions', installInstructions.trim());
     formData.append('file', selectedFile);
 
     setUploading(true);
@@ -109,11 +141,12 @@ export default function ReleasePage() {
         headers: { 'Content-Type': 'multipart/form-data' }
       });
       if (res.data?.success) {
-        setUploadMsg(`Successfully published version ${version}!`);
+        setUploadMsg(`Successfully published version ${version} for ${osType} (${packageType})!`);
         setVersion('');
         setReleaseNotes('');
+        setInstallInstructions('');
         setSelectedFile(null);
-        fetchReleases();
+        fetchReleases(selectedPlatform);
       }
     } catch (err) {
       alert(err.response?.data?.message || 'Upload failed');
@@ -122,14 +155,25 @@ export default function ReleasePage() {
     }
   }
 
-  const handleCopyChecksum = () => {
-    const hash = latestRelease?.sha256 || 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
-    navigator.clipboard.writeText(hash);
-    setCopiedHash(true);
-    setTimeout(() => setCopiedHash(false), 2000);
+  const handleCopy = (text, key) => {
+    navigator.clipboard.writeText(text);
+    if (key === 'hash') {
+      setCopiedHash(true);
+      setTimeout(() => setCopiedHash(false), 2000);
+    } else {
+      setCopiedCmd(key);
+      setTimeout(() => setCopiedCmd(''), 2000);
+    }
   };
 
-  const downloadUrl = '/api/connector/download/latest';
+  const getDownloadUrl = (os, pkg) => {
+    return `/api/connector/download/latest?os=${os}${pkg ? `&pkg=${pkg}` : ''}`;
+  };
+
+  const currentDownloadUrl = getDownloadUrl(
+    selectedPlatform,
+    selectedPlatform === 'linux' ? linuxPackageTab : 'exe'
+  );
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-[#060b18] text-slate-900 dark:text-slate-100 flex flex-col font-sans selection:bg-blue-500 selection:text-white">
@@ -150,7 +194,7 @@ export default function ReleasePage() {
                 </span>
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                Desktop Connector
+                Desktop Connector • Windows & Linux
               </div>
             </div>
           </Link>
@@ -182,71 +226,243 @@ export default function ReleasePage() {
       </header>
 
       {/* ── Main Content Container ── */}
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-12 space-y-12">
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-10 space-y-10">
+        
+        {/* OS Platform Switcher Tabs */}
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-2 bg-slate-200/60 dark:bg-slate-900/60 rounded-2xl border border-slate-200 dark:border-slate-800">
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => setSelectedPlatform('windows')}
+              className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold transition-all ${
+                selectedPlatform === 'windows'
+                  ? 'bg-blue-600 text-white shadow-md shadow-blue-600/20'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              <WindowsIcon />
+              <span>Windows Build</span>
+              {detectedOs === 'windows' && (
+                <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-white/20 text-white uppercase tracking-wider font-semibold">
+                  Detected
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSelectedPlatform('linux')}
+              className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold transition-all ${
+                selectedPlatform === 'linux'
+                  ? 'bg-blue-600 text-white shadow-md shadow-blue-600/20'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              <LinuxIcon />
+              <span>Linux (All Distros)</span>
+              {detectedOs === 'linux' && (
+                <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-white/20 text-white uppercase tracking-wider font-semibold">
+                  Detected
+                </span>
+              )}
+            </button>
+          </div>
+
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium px-3 text-center sm:text-right">
+            <span>Universal Compatibility • Automatic In-App Updates</span>
+          </div>
+        </div>
+
         {/* Hero Download Card */}
         <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-blue-600/10 via-purple-600/5 to-cyan-500/10 border border-blue-500/20 dark:border-blue-500/20 p-8 sm:p-12 text-center shadow-xl shadow-blue-500/5">
-          {/* Subtle glow backdrop */}
           <div className="absolute -top-24 -left-24 w-72 h-72 bg-blue-500/20 rounded-full blur-3xl pointer-events-none" />
           <div className="absolute -bottom-24 -right-24 w-72 h-72 bg-purple-500/20 rounded-full blur-3xl pointer-events-none" />
 
           <div className="relative z-10 max-w-2xl mx-auto space-y-6">
             <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
               <ShieldCheckIcon />
-              <span>Official Windows Agent Installer • Verified</span>
+              <span>
+                {selectedPlatform === 'windows'
+                  ? 'Official Windows Agent Installer • Verified SHA-256'
+                  : 'Universal Linux Binary • Compatible with all Distributions'}
+              </span>
             </div>
 
             <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-              MyStor Connector
+              MyStor Connector for {selectedPlatform === 'windows' ? 'Windows' : 'Linux'}
             </h1>
 
-            <p className="text-base sm:text-lg text-slate-600 dark:text-slate-300 leading-relaxed">
-              Connect your local PC partitions, desktop storage drives, or office servers directly to your MyStor workspace.
-              Features AES-256 physical encryption at rest, background health monitoring, and peer-to-peer streaming.
+            <p className="text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+              {selectedPlatform === 'windows'
+                ? 'Connect local hard drives, desktop partitions, or Windows workstations directly to your private cloud with hardware-accelerated AES-256 physical encryption.'
+                : 'Universal package for Ubuntu, Debian, Fedora, Arch, RHEL, CentOS, openSUSE, Mint, and Manjaro. Runs standalone or as a system service.'}
             </p>
+
+            {/* Linux Package Format Switcher */}
+            {selectedPlatform === 'linux' && (
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setLinuxPackageTab('appimage')}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                    linuxPackageTab === 'appimage'
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  Universal .AppImage (All Distros)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLinuxPackageTab('deb')}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                    linuxPackageTab === 'deb'
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  Debian / Ubuntu (.deb)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLinuxPackageTab('rpm')}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                    linuxPackageTab === 'rpm'
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  Fedora / RHEL (.rpm)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLinuxPackageTab('script')}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                    linuxPackageTab === 'script'
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  Terminal 1-Liner (curl)
+                </button>
+              </div>
+            )}
 
             {/* Primary Action Button */}
             <div className="pt-2 flex flex-col items-center gap-3">
-              <a
-                href={downloadUrl}
-                download
-                className="inline-flex items-center justify-center gap-3 px-8 py-4 rounded-2xl text-base font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/25 hover:shadow-blue-600/40 hover:-translate-y-0.5 transition-all duration-200"
-              >
-                <DownloadIcon />
-                <span>Download for Windows (.exe)</span>
-              </a>
+              {selectedPlatform === 'linux' && linuxPackageTab === 'script' ? (
+                <div className="w-full max-w-lg p-3 bg-slate-950 text-slate-200 rounded-2xl border border-slate-800 text-left font-mono text-xs flex items-center justify-between gap-3 shadow-inner">
+                  <span className="truncate select-all">
+                    curl -fsSL {window.location.origin}/api/connector/install.sh | bash
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(`curl -fsSL ${window.location.origin}/api/connector/install.sh | bash`, 'curl')}
+                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors shrink-0"
+                    title="Copy command"
+                  >
+                    {copiedCmd === 'curl' ? <CheckIcon /> : <CopyIcon />}
+                  </button>
+                </div>
+              ) : (
+                <a
+                  href={currentDownloadUrl}
+                  download
+                  className="inline-flex items-center justify-center gap-3 px-8 py-4 rounded-2xl text-base font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/25 hover:shadow-blue-600/40 hover:-translate-y-0.5 transition-all duration-200"
+                >
+                  <DownloadIcon />
+                  <span>
+                    {selectedPlatform === 'windows'
+                      ? 'Download for Windows (.exe)'
+                      : `Download for Linux (.${linuxPackageTab === 'appimage' ? 'AppImage' : linuxPackageTab})`}
+                  </span>
+                </a>
+              )}
 
-              <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400 font-medium">
+              <div className="flex flex-wrap items-center justify-center gap-3 text-xs text-slate-500 dark:text-slate-400 font-medium">
                 <span>Version: <strong className="text-slate-900 dark:text-white">v{latestRelease?.version || '1.0.0'}</strong></span>
                 <span>•</span>
-                <span>Size: <strong className="text-slate-900 dark:text-white">{latestRelease?.file_size ? `${(latestRelease.file_size / (1024 * 1024)).toFixed(1)} MB` : '15.4 MB'}</strong></span>
+                <span>Arch: <strong className="text-slate-900 dark:text-white">x86_64 / amd64</strong></span>
                 <span>•</span>
-                <span>Windows 10 / 11 (64-bit)</span>
+                <span>Size: <strong className="text-slate-900 dark:text-white">{latestRelease?.file_size ? `${(latestRelease.file_size / (1024 * 1024)).toFixed(1)} MB` : '19.8 MB'}</strong></span>
               </div>
             </div>
 
-            {/* SHA256 Checksum snippet */}
-            <div className="pt-2 flex items-center justify-center gap-2 text-xs text-slate-400">
-              <span className="font-mono">SHA-256:</span>
-              <code className="font-mono bg-white/60 dark:bg-slate-900/60 px-2 py-1 rounded-md border border-slate-200 dark:border-slate-800 text-[11px] select-all max-w-[240px] sm:max-w-none truncate">
-                {latestRelease?.sha256 || 'a92f87c10b482...e7240c1'}
-              </code>
-              <button
-                type="button"
-                onClick={handleCopyChecksum}
-                className="p-1.5 rounded-md hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500 hover:text-blue-500 transition-colors"
-                title="Copy full SHA256"
-              >
-                {copiedHash ? <span className="text-emerald-500 font-bold text-[11px]">✓</span> : <CopyIcon />}
-              </button>
-            </div>
+            {/* SHA-256 Checksum snippet */}
+            {latestRelease?.checksum_sha256 && (
+              <div className="pt-2 flex items-center justify-center gap-2 text-xs text-slate-400">
+                <span className="font-mono">SHA-256:</span>
+                <code className="font-mono bg-white/60 dark:bg-slate-900/60 px-2 py-1 rounded-md border border-slate-200 dark:border-slate-800 text-[11px] select-all max-w-[240px] sm:max-w-none truncate">
+                  {latestRelease.checksum_sha256}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => handleCopy(latestRelease.checksum_sha256, 'hash')}
+                  className="p-1.5 rounded-md hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500 hover:text-blue-500 transition-colors"
+                  title="Copy full SHA256"
+                >
+                  {copiedHash ? <CheckIcon /> : <CopyIcon />}
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
-        {/* ── Platform Support Matrix ── */}
+        {/* Linux Quick Run / Installation Terminal Guide */}
+        {selectedPlatform === 'linux' && (
+          <div className="p-6 rounded-3xl bg-slate-900 text-slate-100 border border-slate-800 shadow-lg space-y-4">
+            <div className="flex items-center gap-2 text-emerald-400 text-xs font-bold uppercase tracking-wider">
+              <TerminalIcon />
+              <span>Linux Terminal Quick Instructions</span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs font-mono">
+              <div className="p-4 rounded-xl bg-slate-950/80 border border-slate-800/80 space-y-2">
+                <div className="text-slate-400 font-sans font-bold flex items-center justify-between">
+                  <span>Run Universal AppImage:</span>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy("chmod +x MyStorConnector.AppImage && ./MyStorConnector.AppImage", "appimage_cmd")}
+                    className="text-slate-400 hover:text-white"
+                  >
+                    {copiedCmd === 'appimage_cmd' ? <CheckIcon /> : <CopyIcon />}
+                  </button>
+                </div>
+                <pre className="text-emerald-400 bg-black/40 p-2.5 rounded-lg select-all overflow-x-auto">
+chmod +x MyStorConnector.AppImage&#10;./MyStorConnector.AppImage
+                </pre>
+                <p className="text-[11px] font-sans text-slate-500">
+                  Zero install. Works on Ubuntu, Fedora, Arch, openSUSE, RHEL, CentOS.
+                </p>
+              </div>
+
+              <div className="p-4 rounded-xl bg-slate-950/80 border border-slate-800/80 space-y-2">
+                <div className="text-slate-400 font-sans font-bold flex items-center justify-between">
+                  <span>Debian / Ubuntu Package (.deb):</span>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy("sudo dpkg -i MyStorConnector.deb || sudo apt-get install -f", "deb_cmd")}
+                    className="text-slate-400 hover:text-white"
+                  >
+                    {copiedCmd === 'deb_cmd' ? <CheckIcon /> : <CopyIcon />}
+                  </button>
+                </div>
+                <pre className="text-emerald-400 bg-black/40 p-2.5 rounded-lg select-all overflow-x-auto">
+sudo dpkg -i MyStorConnector.deb&#10;sudo apt-get install -f
+                </pre>
+                <p className="text-[11px] font-sans text-slate-500">
+                  Adds system launcher icon and background autostart service.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── Operating System Compatibility Matrix ── */}
         <div className="space-y-4">
           <div className="text-center space-y-1">
             <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">Operating System Compatibility</h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">Run MyStor Connector across your workstations and storage servers</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Run MyStor Connector across all workstations and storage servers</p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -261,16 +477,41 @@ export default function ReleasePage() {
                 </span>
               </div>
               <div>
-                <h3 className="font-bold text-sm text-slate-900 dark:text-white">Windows 10 / 11</h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">x64 architecture with system tray integration and live heartbeat.</p>
+                <h3 className="font-bold text-sm text-slate-900 dark:text-white">Windows 10 / 11 / Server</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">x64 architecture with system tray integration, auto-updates, and live heartbeat.</p>
               </div>
               <a
-                href={downloadUrl}
+                href={getDownloadUrl('windows', 'exe')}
                 download
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline pt-1"
               >
-                Download Installer (.exe) →
+                Download Windows Installer (.exe) →
               </a>
+            </div>
+
+            {/* Linux */}
+            <div className="p-6 rounded-2xl bg-white dark:bg-[#0c1322] border border-emerald-500/30 shadow-sm space-y-3 relative overflow-hidden">
+              <div className="flex items-center justify-between">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                  <LinuxIcon />
+                </div>
+                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                  AVAILABLE NOW
+                </span>
+              </div>
+              <div>
+                <h3 className="font-bold text-sm text-slate-900 dark:text-white">All Linux Distributions</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Universal AppImage, .deb, .rpm, systemd daemon, and 1-line curl installer.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedPlatform('linux')}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline pt-1"
+              >
+                View Linux Packages & Instructions →
+              </button>
             </div>
 
             {/* macOS */}
@@ -289,63 +530,6 @@ export default function ReleasePage() {
               </div>
               <span className="text-xs text-slate-400">In internal preview</span>
             </div>
-
-            {/* Linux */}
-            <div className="p-6 rounded-2xl bg-white dark:bg-[#0c1322] border border-slate-200 dark:border-slate-800 shadow-sm space-y-3 opacity-80">
-              <div className="flex items-center justify-between">
-                <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center">
-                  <LinuxIcon />
-                </div>
-                <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
-                  COMING SOON
-                </span>
-              </div>
-              <div>
-                <h3 className="font-bold text-sm text-slate-900 dark:text-white">Linux Server / Desktop</h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">systemd daemon, CLI service, and AppImage bundle.</p>
-              </div>
-              <span className="text-xs text-slate-400">In internal preview</span>
-            </div>
-          </div>
-        </div>
-
-        {/* ── 3-Step Setup Guide ── */}
-        <div className="space-y-4">
-          <div className="text-center space-y-1">
-            <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">Setup in 3 Easy Steps</h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">No server administration or complex network configuration required</p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            <div className="p-6 rounded-2xl bg-white dark:bg-[#0c1322] border border-slate-200 dark:border-slate-800 shadow-sm space-y-2">
-              <div className="w-8 h-8 rounded-full bg-blue-600 text-white font-bold text-xs flex items-center justify-center shadow-sm shadow-blue-600/20">
-                1
-              </div>
-              <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">Run the Installer</h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                Download the lightweight executable and launch it on your PC. No external runtime or database required.
-              </p>
-            </div>
-
-            <div className="p-6 rounded-2xl bg-white dark:bg-[#0c1322] border border-slate-200 dark:border-slate-800 shadow-sm space-y-2">
-              <div className="w-8 h-8 rounded-full bg-blue-600 text-white font-bold text-xs flex items-center justify-center shadow-sm shadow-blue-600/20">
-                2
-              </div>
-              <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">Authenticate</h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                Sign in with your Google or MSPK account. The Connector automatically exchanges a secure device token.
-              </p>
-            </div>
-
-            <div className="p-6 rounded-2xl bg-white dark:bg-[#0c1322] border border-slate-200 dark:border-slate-800 shadow-sm space-y-2">
-              <div className="w-8 h-8 rounded-full bg-blue-600 text-white font-bold text-xs flex items-center justify-center shadow-sm shadow-blue-600/20">
-                3
-              </div>
-              <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">Pick Drive & Start</h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                Choose any storage partition (e.g. D:\). Files uploaded to your workspace will be encrypted and stored instantly.
-              </p>
-            </div>
           </div>
         </div>
 
@@ -354,7 +538,9 @@ export default function ReleasePage() {
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">Release Notes & History</h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">Track incremental improvements, security patches, and features</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Track incremental improvements and multi-OS builds for {selectedPlatform === 'windows' ? 'Windows' : 'Linux'}
+              </p>
             </div>
             {token && (
               <button
@@ -362,7 +548,7 @@ export default function ReleasePage() {
                 onClick={() => setShowAdminUpload(!showAdminUpload)}
                 className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
               >
-                {showAdminUpload ? 'Hide Publisher' : '+ Publish Release'}
+                {showAdminUpload ? 'Hide Publisher' : '+ Upload Release Build'}
               </button>
             )}
           </div>
@@ -370,39 +556,95 @@ export default function ReleasePage() {
           {/* Admin Publish Box */}
           {showAdminUpload && (
             <div className="p-6 rounded-2xl bg-white dark:bg-[#0c1322] border border-blue-500/30 shadow-md space-y-4">
-              <h3 className="font-bold text-sm text-slate-900 dark:text-white">Publish New Connector Release</h3>
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white">Upload New Connector Release</h3>
               {uploadMsg && <div className="p-3 rounded-xl bg-emerald-500/10 text-emerald-500 text-xs font-medium">{uploadMsg}</div>}
               <form onSubmit={handleUploadRelease} className="space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <input
-                    type="text"
-                    placeholder="Version (e.g. 1.1.0)"
-                    value={version}
-                    onChange={(e) => setVersion(e.target.value)}
-                    required
-                    className="px-3.5 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">Version</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. 1.1.0"
+                      value={version}
+                      onChange={(e) => setVersion(e.target.value)}
+                      required
+                      className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">Platform OS</label>
+                    <select
+                      value={osType}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setOsType(val);
+                        setPackageType(val === 'windows' ? 'exe' : 'appimage');
+                      }}
+                      className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                    >
+                      <option value="windows">Windows</option>
+                      <option value="linux">Linux (All Distros)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">Package Format</label>
+                    <select
+                      value={packageType}
+                      onChange={(e) => setPackageType(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                    >
+                      {osType === 'windows' ? (
+                        <option value="exe">Executable Installer (.exe)</option>
+                      ) : (
+                        <>
+                          <option value="appimage">Universal AppImage (.AppImage)</option>
+                          <option value="deb">Debian / Ubuntu (.deb)</option>
+                          <option value="rpm">Fedora / RHEL (.rpm)</option>
+                          <option value="tar.gz">Standalone Tarball (.tar.gz)</option>
+                        </>
+                      )}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">Architecture</label>
+                    <select
+                      value={architecture}
+                      onChange={(e) => setArchitecture(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                    >
+                      <option value="amd64">amd64 / x86_64</option>
+                      <option value="arm64">arm64 / aarch64</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">Release Binary File</label>
                   <input
                     type="file"
-                    accept=".exe"
                     onChange={(e) => setSelectedFile(e.target.files[0])}
                     required
-                    className="px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 file:mr-3 file:py-1 file:px-2 file:rounded-md file:border-0 file:text-xs file:bg-blue-600 file:text-white"
+                    className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 file:mr-3 file:py-1 file:px-2 file:rounded-md file:border-0 file:text-xs file:bg-blue-600 file:text-white"
                   />
                 </div>
-                <textarea
-                  rows={3}
-                  placeholder="Release notes / changelog bullets..."
-                  value={releaseNotes}
-                  onChange={(e) => setReleaseNotes(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
-                />
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">Release Notes</label>
+                  <textarea
+                    rows={2}
+                    placeholder="Changelog bullets, improvements..."
+                    value={releaseNotes}
+                    onChange={(e) => setReleaseNotes(e.target.value)}
+                    className="w-full px-3.5 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                  />
+                </div>
+
                 <button
                   type="submit"
                   disabled={uploading}
-                  className="px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 text-white hover:bg-blue-500 transition-colors disabled:opacity-50"
+                  className="px-5 py-2.5 rounded-xl text-xs font-bold bg-blue-600 text-white hover:bg-blue-500 transition-colors disabled:opacity-50"
                 >
-                  {uploading ? 'Uploading…' : 'Publish Binary'}
+                  {uploading ? 'Publishing Release…' : 'Publish Multi-Platform Release'}
                 </button>
               </form>
             </div>
@@ -418,6 +660,9 @@ export default function ReleasePage() {
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
                     <span className="font-bold text-sm text-slate-900 dark:text-white font-mono">v{rel.version}</span>
+                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+                      {rel.os_type || 'windows'} • {rel.package_type || 'exe'}
+                    </span>
                     {rel.is_latest && (
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                         LATEST STABLE
@@ -431,6 +676,11 @@ export default function ReleasePage() {
                 <p className="text-xs text-slate-600 dark:text-slate-300 whitespace-pre-wrap leading-relaxed">
                   {rel.release_notes || 'Physical storage encryption at rest, streaming decryption, and automatic partition indexing.'}
                 </p>
+                {rel.checksum_sha256 && (
+                  <div className="text-[10px] font-mono text-slate-400 truncate">
+                    SHA-256: {rel.checksum_sha256}
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -445,6 +695,13 @@ export default function ReleasePage() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="p-5 rounded-2xl bg-white dark:bg-[#0c1322] border border-slate-200 dark:border-slate-800 space-y-1.5 shadow-sm">
+              <h3 className="text-xs font-bold text-slate-900 dark:text-white">How does Linux AppImage work?</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                AppImage bundles the application and its dependencies into a single runnable file. Simply give it execution permissions (<code className="bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded">chmod +x</code>) and run it on any Linux distribution without needing root privileges.
+              </p>
+            </div>
+
+            <div className="p-5 rounded-2xl bg-white dark:bg-[#0c1322] border border-slate-200 dark:border-slate-800 space-y-1.5 shadow-sm">
               <h3 className="text-xs font-bold text-slate-900 dark:text-white">Windows SmartScreen warning displayed?</h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                 As a community binary, Windows may display a prompt. Simply click <em>"More info"</em> and then <em>"Run anyway"</em>. All binaries are compiled from source and 100% clean.
@@ -454,14 +711,7 @@ export default function ReleasePage() {
             <div className="p-5 rounded-2xl bg-white dark:bg-[#0c1322] border border-slate-200 dark:border-slate-800 space-y-1.5 shadow-sm">
               <h3 className="text-xs font-bold text-slate-900 dark:text-white">What partitions can I link?</h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                You can designate any whole drive partition (e.g. <code className="bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded">D:\</code> or <code className="bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded">E:\</code>) or dedicated directory.
-              </p>
-            </div>
-
-            <div className="p-5 rounded-2xl bg-white dark:bg-[#0c1322] border border-slate-200 dark:border-slate-800 space-y-1.5 shadow-sm">
-              <h3 className="text-xs font-bold text-slate-900 dark:text-white">What happens if my PC goes offline?</h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                The workspace marks the device as DISCONNECTED. When your machine restarts or reconnects, the connector automatically reconnects and syncs pending tasks.
+                On Windows you can link any drive (e.g. <code className="bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded">D:\</code>). On Linux, you can link any mount point or directory (e.g. <code className="bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded">/mnt/storage</code> or <code className="bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded">~/mystor_data</code>).
               </p>
             </div>
 

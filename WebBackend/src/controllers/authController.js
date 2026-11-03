@@ -292,6 +292,20 @@ export const verifySecondary = async (req, res) => {
       `);
     }
 
+    // Immediately update Auth Server database via SDK
+    try {
+      await authclient.updateUser(tokenData.uid, {
+        extra: {
+          secondary_mail: tokenData.email,
+          secondary_mail_verified: true,
+          secondary_email_token: null
+        }
+      });
+      console.log(`[VERIFY SECONDARY] User ${tokenData.uid} secondary email verified in Auth Server`);
+    } catch (authErr) {
+      console.error('[VERIFY SECONDARY] Failed to update user in Auth Server via SDK:', authErr);
+    }
+
     if (tokenData.email) {
       emailClient.sendSecondaryEmailVerifiedAck({
         toEmail: tokenData.email
@@ -319,10 +333,17 @@ export const getProfile = async (req, res) => {
       WorkspaceMemberModel.syncProfile(id, name, mail).catch(e => console.error(e));
 
       // Normalize extra aliases
-      if (u.extra) {
-        u.extra.secondary_email = u.extra.secondary_mail || null;
-        u.extra.secondary_email_verified = u.extra.secondary_mail_verified ?? false;
+      if (typeof u.extra === 'string') {
+        try { u.extra = JSON.parse(u.extra); } catch (_) { u.extra = {}; }
+      } else if (!u.extra || typeof u.extra !== 'object') {
+        u.extra = {};
       }
+      const secMail = u.extra.secondary_mail || u.extra.secondary_email || null;
+      const isSecVerified = u.extra.secondary_mail_verified === true || u.extra.secondary_email_verified === true;
+      u.extra.secondary_mail = secMail;
+      u.extra.secondary_email = secMail;
+      u.extra.secondary_mail_verified = isSecVerified;
+      u.extra.secondary_email_verified = isSecVerified;
     }
 
     return res.json(data);
@@ -414,10 +435,18 @@ export const updateProfile = async (req, res) => {
       if (id) {
         WorkspaceMemberModel.syncProfile(id, name, mail).catch(e => console.error(e));
       }
-      if (u.extra) {
-        u.extra.secondary_email = u.extra.secondary_mail || null;
-        u.extra.secondary_email_verified = u.extra.secondary_mail_verified ?? false;
+      // Normalize extra aliases
+      if (typeof u.extra === 'string') {
+        try { u.extra = JSON.parse(u.extra); } catch (_) { u.extra = {}; }
+      } else if (!u.extra || typeof u.extra !== 'object') {
+        u.extra = {};
       }
+      const secMail = u.extra.secondary_mail || u.extra.secondary_email || null;
+      const isSecVerified = u.extra.secondary_mail_verified === true || u.extra.secondary_email_verified === true;
+      u.extra.secondary_mail = secMail;
+      u.extra.secondary_email = secMail;
+      u.extra.secondary_mail_verified = isSecVerified;
+      u.extra.secondary_email_verified = isSecVerified;
     }
 
     return res.json(data);

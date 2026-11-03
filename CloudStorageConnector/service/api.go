@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -908,13 +909,18 @@ func getEncryptionStream(iv []byte) (cipher.Stream, error) {
 type UpdateCheckResult struct {
 	UpdateAvailable bool   `json:"updateAvailable"`
 	LatestVersion   string `json:"latestVersion"`
-	ReleaseNotes   string `json:"releaseNotes"`
-	DownloadURL    string `json:"downloadUrl"`
+	ReleaseNotes    string `json:"releaseNotes"`
+	DownloadURL     string `json:"downloadUrl"`
+	OSType          string `json:"osType"`
+	PackageType     string `json:"packageType"`
+	ChecksumSHA256  string `json:"checksumSha256"`
+	Mandatory       bool   `json:"mandatory"`
 }
 
 // CheckForUpdates checks if a newer version of the connector exists on the backend.
 func (c *APIClient) CheckForUpdates(currentVersion string) (*UpdateCheckResult, error) {
-	reqURL := fmt.Sprintf("%s/api/connector/check-update?version=%s", c.baseURL, url.QueryEscape(currentVersion))
+	reqURL := fmt.Sprintf("%s/api/connector/check-update?version=%s&os=%s&arch=%s", 
+		c.baseURL, url.QueryEscape(currentVersion), runtime.GOOS, runtime.GOARCH)
 	resp, err := c.client.Get(reqURL)
 	if err != nil {
 		return nil, err

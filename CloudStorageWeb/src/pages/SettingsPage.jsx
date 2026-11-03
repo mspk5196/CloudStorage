@@ -109,18 +109,24 @@ export default function SettingsPage() {
   const { user, setUser, token } = useAuth();
   const navigate = useNavigate();
 
+  const userExtra = typeof user?.extra === 'string'
+    ? (() => { try { return JSON.parse(user.extra); } catch { return {}; } })()
+    : (user?.extra || {});
+  const initialSecEmail = userExtra.secondary_mail || userExtra.secondary_email || '';
+  const initialSecVerified = userExtra.secondary_mail_verified === true || userExtra.secondary_email_verified === true;
+
   // Profile form state
   const [profile, setProfile] = useState({
     name:           user?.name     || '',
     username:       user?.username || '',
-    secondaryEmail: user?.extra?.secondary_mail || '',
+    secondaryEmail: initialSecEmail,
   });
   const [initialProfile, setInitialProfile] = useState({
     name:           user?.name     || '',
     username:       user?.username || '',
-    secondaryEmail: user?.extra?.secondary_mail || '',
+    secondaryEmail: initialSecEmail,
   });
-  const [isSecondaryVerified, setIsSecondaryVerified] = useState(user?.extra?.secondary_mail_verified || false);
+  const [isSecondaryVerified, setIsSecondaryVerified] = useState(initialSecVerified);
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileMsg, setProfileMsg]         = useState(null); // { type: 'success'|'error', text }
 
@@ -158,8 +164,13 @@ export default function SettingsPage() {
         if (data) {
           const loadedName = data.name || '';
           const loadedUsername = data.username || '';
-          const loadedSecEmail = data.extra?.secondary_mail || data.extra?.secondary_email || '';
-          const loadedSecVerified = isVerifiedRedirect ? true : (data.extra?.secondary_mail_verified || false);
+          const extra = typeof data.extra === 'string'
+            ? (() => { try { return JSON.parse(data.extra); } catch { return {}; } })()
+            : (data.extra || {});
+          const loadedSecEmail = extra.secondary_mail || extra.secondary_email || '';
+          const loadedSecVerified = isVerifiedRedirect
+            ? true
+            : (extra.secondary_mail_verified === true || extra.secondary_email_verified === true);
 
           setProfile({
             name:           loadedName,
@@ -172,7 +183,12 @@ export default function SettingsPage() {
             secondaryEmail: loadedSecEmail,
           });
           setIsSecondaryVerified(loadedSecVerified);
-          setUser(prev => ({ ...prev, ...data }));
+          const mergedUser = { ...data, extra };
+          setUser(prev => ({ ...prev, ...mergedUser }));
+          try {
+            const stored = JSON.parse(localStorage.getItem('mspk_user') || '{}');
+            localStorage.setItem('mspk_user', JSON.stringify({ ...stored, ...mergedUser }));
+          } catch { /* ok */ }
         }
       } catch (err) {
         console.error('Failed to load profile:', err);
@@ -212,11 +228,17 @@ export default function SettingsPage() {
     try {
       const res = await userApi.updateProfile(updates);
       const updated = res.data?.data?.user ?? res.data?.data ?? updates;
+      const extra = typeof updated.extra === 'string'
+        ? (() => { try { return JSON.parse(updated.extra); } catch { return {}; } })()
+        : (updated.extra || {});
       
-      setUser(prev => ({ ...prev, ...updated }));
-      
-      const newSecEmail = updated.extra?.secondary_mail !== undefined ? (updated.extra?.secondary_mail || '') : currentSecondaryEmail;
-      const newSecVerified = updated.extra?.secondary_mail_verified || false;
+      const newSecEmail = extra.secondary_mail !== undefined
+        ? (extra.secondary_mail || '')
+        : (extra.secondary_email !== undefined ? (extra.secondary_email || '') : currentSecondaryEmail);
+      const newSecVerified = extra.secondary_mail_verified === true || extra.secondary_email_verified === true;
+
+      const mergedUser = { ...updated, extra };
+      setUser(prev => ({ ...prev, ...mergedUser }));
 
       setInitialProfile({
         name: updated.name || currentName,
@@ -232,7 +254,7 @@ export default function SettingsPage() {
 
       try {
         const stored = JSON.parse(localStorage.getItem('mspk_user') || '{}');
-        localStorage.setItem('mspk_user', JSON.stringify({ ...stored, ...updated }));
+        localStorage.setItem('mspk_user', JSON.stringify({ ...stored, ...mergedUser }));
       } catch { /* ok */ }
 
       if (updates.secondary_mail && !newSecVerified) {
