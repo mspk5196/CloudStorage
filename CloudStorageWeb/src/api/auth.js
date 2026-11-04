@@ -48,6 +48,7 @@ api.interceptors.response.use(
     // Ignore public auth checks from triggering refresh loops
     const isAuthPath = url.includes('/auth/login') ||
                        url.includes('/auth/register') ||
+                       url.includes('/auth/verify-token') ||
                        url.includes('/auth/refresh-token') ||
                        url.includes('/shared/');
 

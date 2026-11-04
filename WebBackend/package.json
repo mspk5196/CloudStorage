@@ -12,7 +12,7 @@
   "author": "MSPK Apps",
   "license": "ISC",
   "dependencies": {
-    "@mspkapps/auth-client": "^0.2.4",
+    "@mspkapps/auth-client": "^0.2.5",
     "@mspkapps/email-client": "^0.2.0",
     "archiver": "^8.0.0",
     "body-parser": "^2.3.0",
