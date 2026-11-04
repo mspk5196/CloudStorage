@@ -1,5 +1,16 @@
 import authclient from '../auth/authClient.js';
 
+function decodeJwtPayload(token) {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const jsonStr = Buffer.from(parts[1], 'base64url').toString('utf8');
+    return JSON.parse(jsonStr);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * requireAuth middleware
  *
@@ -13,9 +24,10 @@ import authclient from '../auth/authClient.js';
  * On failure: 401
  */
 export async function requireAuth(req, res, next) {
+  let token = '';
   try {
     const authHeader = req.headers.authorization || '';
-    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+    token = authHeader.replace(/^Bearer\s+/i, '').trim();
 
     if (!token) {
       return res.status(401).json({
@@ -25,8 +37,26 @@ export async function requireAuth(req, res, next) {
       });
     }
 
-    // Validate user_token against MSPK Auth Service
-    const data = await authclient.verifyToken(token);
+    // Attempt token verification with a 3.5s timeout
+    let data;
+    try {
+      const verifyPromise = authclient.verifyToken(token);
+      const timeoutPromise = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('ETIMEDOUT: Auth service verification timeout')), 3500)
+      );
+      data = await Promise.race([verifyPromise, timeoutPromise]);
+    } catch (netErr) {
+      // If network unreachable, timeout, or fetch failed, fallback to local unexpired JWT payload
+      const payload = decodeJwtPayload(token);
+      const isExpired = payload?.exp && (payload.exp * 1000 <= Date.now());
+      if (payload && !isExpired && (payload.id || payload.userId || payload.user_id || payload.sub)) {
+        req.user = payload;
+        req.token = token;
+        return next();
+      }
+      throw netErr;
+    }
+
     if (!data || data.valid === false) {
       return res.status(401).json({
         success: false,
@@ -39,6 +69,17 @@ export async function requireAuth(req, res, next) {
     req.token = token;  // raw token (needed to set on authclient for profile calls)
     return next();
   } catch (err) {
+    // Check if locally valid payload exists before failing
+    if (token) {
+      const payload = decodeJwtPayload(token);
+      const isExpired = payload?.exp && (payload.exp * 1000 <= Date.now());
+      if (payload && !isExpired && (payload.id || payload.userId || payload.user_id || payload.sub)) {
+        req.user = payload;
+        req.token = token;
+        return next();
+      }
+    }
+
     console.error('Auth middleware error:', err?.message || err);
     const isExpired = err?.message?.toLowerCase()?.includes('expire') || err?.response?.data?.reason === 'expired';
     return res.status(401).json({

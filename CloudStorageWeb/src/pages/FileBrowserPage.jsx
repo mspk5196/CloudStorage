@@ -6,10 +6,19 @@ import { workspacesApi } from '../api/workspaces.js';
 import { foldersApi } from '../api/folders.js';
 import { filesApi } from '../api/files.js';
 import { membersApi, aclApi } from '../api/members.js';
+import { devicesApi } from '../api/devices.js';
 import FolderPickerModal from '../components/FolderPickerModal.jsx';
 import FileViewerModal, { isViewableFile, getMimeTypeFromExt } from '../components/FileViewerModal.jsx';
 
 // ── Icons ──────────────────────────────────────────────────────────────────
+const RefreshIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/>
+    <path d="M21 3v5h-5"/>
+    <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/>
+    <path d="M8 16H3v5"/>
+  </svg>
+);
 const FolderIcon = ({ open }) => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill={open ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>
@@ -330,6 +339,8 @@ export default function FileBrowserPage() {
   const [folders,         setFolders]         = useState([]);
   const [files,           setFiles]           = useState([]);
   const [members,         setMembers]         = useState([]);
+  const [devices,         setDevices]         = useState([]);
+  const [devicesLoading,  setDevicesLoading]  = useState(true);
   const [selectedFolder,  setSelectedFolder]  = useState(null);
   const [loading,         setLoading]         = useState(true);
   const [filesLoading,    setFilesLoading]    = useState(false);
@@ -397,17 +408,29 @@ export default function FileBrowserPage() {
   };
 
   const loadFolders = useCallback(async () => {
-    const [wsRes, fRes, mRes] = await Promise.all([
+    setDevicesLoading(true);
+    const [wsRes, fRes, mRes, devRes] = await Promise.all([
       workspacesApi.getOne(workspaceId),
       foldersApi.getByWorkspace(workspaceId),
       workspacesApi.getMembers(workspaceId).catch(() => ({ data: { data: [] } })),
+      devicesApi.getByWorkspace(workspaceId).catch(() => ({ data: { data: [] } })),
     ]);
     const ws = wsRes.data?.data;
     setWorkspace(ws);
     setIsOwner(!!ws?.is_owner);
     setFolders(fRes.data?.data || []);
     setMembers(mRes.data?.data || []);
+    setDevices(devRes.data?.data || []);
+    setDevicesLoading(false);
   }, [workspaceId]);
+
+  const isDeviceOnline = (d) => {
+    if (d.status !== 'ONLINE') return false;
+    if (d.last_seen && (Date.now() - new Date(d.last_seen).getTime() > 90000)) return false;
+    return true;
+  };
+  const onlineDevicesCount = devices.filter(isDeviceOnline).length;
+  const hasOnlineDevice = onlineDevicesCount > 0;
 
   useEffect(() => {
     setLoading(true);
@@ -478,6 +501,12 @@ export default function FileBrowserPage() {
   }
 
   async function handleUploadFile(e) {
+    if (!hasOnlineDevice) {
+      alert("Cannot upload files: The storage device for this workspace is offline. Please start the MyStor Connector app on your host machine.");
+      e.target.value = null;
+      return;
+    }
+
     const selectedFilesList = Array.from(e.target.files);
     if (!selectedFilesList.length || !workspace) {
       e.target.value = null;
@@ -539,6 +568,10 @@ export default function FileBrowserPage() {
   }
 
   async function handleDownloadFile(file) {
+    if (!hasOnlineDevice) {
+      const proceed = window.confirm("Notice: The host storage connector is offline. The download may fail if the file is not currently cached. Do you want to try anyway?");
+      if (!proceed) return;
+    }
     setDownloading(file.id);
     try {
       await filesApi.download(workspaceId, file.id, file.file_name, file.file_extension);
@@ -559,6 +592,11 @@ export default function FileBrowserPage() {
 
     if (!isViewableFile(file)) {
       alert("Preview is not available for this file type. Please download it to view on your device.");
+      return;
+    }
+
+    if (!hasOnlineDevice) {
+      alert("Cannot preview file: The host storage connector is offline. Please start the MyStor Connector app to view files.");
       return;
     }
 
@@ -751,7 +789,13 @@ export default function FileBrowserPage() {
             <button
               id="upload-file-btn"
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-all cursor-pointer"
-              onClick={() => fileInputRef.current?.click()}
+              onClick={() => {
+                if (!hasOnlineDevice) {
+                  alert("Cannot upload files: The storage device for this workspace is offline. Please start the MyStor Connector app on your host machine.");
+                  return;
+                }
+                fileInputRef.current?.click();
+              }}
             >
               <UploadIcon /> Upload
             </button>
@@ -767,6 +811,58 @@ export default function FileBrowserPage() {
         </div>
 
         {error && <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs">{error}</div>}
+
+        {/* ── Storage Device Offline Warning Banner ── */}
+        {!devicesLoading && !hasOnlineDevice && (
+          <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-300 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm animate-fade-in">
+            <div className="flex items-start sm:items-center gap-3.5">
+              <div className="w-10 h-10 rounded-xl bg-amber-500/20 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0 mt-0.5 sm:mt-0">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <line x1="1" y1="1" x2="23" y2="23" />
+                  <path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55" />
+                  <path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39" />
+                  <path d="M10.71 5.05A16 16 0 0 1 22.56 9" />
+                  <path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88" />
+                  <path d="M8.53 16.11a6 6 0 0 1 6.95 0" />
+                  <line x1="12" y1="20" x2="12.01" y2="20" />
+                </svg>
+              </div>
+              <div>
+                <div className="font-bold text-sm text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <span>Storage Device Offline</span>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/20 text-amber-600 dark:text-amber-400">
+                    {devices.length === 0 ? 'No Device' : 'Connector Disconnected'}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                  {devices.length === 0
+                    ? 'No host storage device is connected to this workspace. Uploads and live file downloads are disabled.'
+                    : 'The host connector device is offline. Live uploads and downloads are paused until the connector starts.'}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 self-end md:self-center">
+              <button
+                type="button"
+                onClick={() => {
+                  devicesApi.getByWorkspace(workspaceId)
+                    .then(res => setDevices(res.data?.data || []))
+                    .catch(() => {});
+                }}
+                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-800 transition-colors cursor-pointer flex items-center gap-1.5"
+              >
+                <RefreshIcon /> Refresh Status
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/downloads')}
+                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white transition-colors cursor-pointer"
+              >
+                Download Connector
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Content Table Card */}
         <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col min-h-[500px]">

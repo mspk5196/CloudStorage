@@ -245,6 +245,9 @@ export default function WorkspacePage() {
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [deleteError, setDeleteError] = useState('');
 
+  // Device Offline Modal State
+  const [showDeviceOfflineModal, setShowDeviceOfflineModal] = useState(false);
+
   const handleRequestDeleteCode = async () => {
     setDeleteLoading(true);
     setDeleteError('');
@@ -384,6 +387,14 @@ export default function WorkspacePage() {
   };
   const onlineCount = devices.filter(isDeviceOnline).length;
 
+  const handleBrowseFilesClick = () => {
+    if (onlineCount === 0) {
+      setShowDeviceOfflineModal(true);
+    } else {
+      navigate(`/workspaces/${id}/files`);
+    }
+  };
+
   return (
     <AppLayout
       active="/workspaces"
@@ -427,7 +438,7 @@ export default function WorkspacePage() {
                   id="browse-files-btn"
                   type="button"
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-600/20 transition-all cursor-pointer"
-                  onClick={() => navigate(`/workspaces/${id}/files`)}
+                  onClick={handleBrowseFilesClick}
                 >
                   <FolderIcon /> Browse Files
                 </button>
@@ -1037,6 +1048,77 @@ export default function WorkspacePage() {
                 </div>
               </>
             )}
+          </div>
+        </div>
+      )}
+      {/* ── Storage Device Offline Modal ── */}
+      {showDeviceOfflineModal && (
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4" onClick={() => setShowDeviceOfflineModal(false)}>
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-2xl space-y-4" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500 shrink-0">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <line x1="1" y1="1" x2="23" y2="23" />
+                  <path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55" />
+                  <path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39" />
+                  <path d="M10.71 5.05A16 16 0 0 1 22.56 9" />
+                  <path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88" />
+                  <path d="M8.53 16.11a6 6 0 0 1 6.95 0" />
+                  <line x1="12" y1="20" x2="12.01" y2="20" />
+                </svg>
+              </div>
+              <div>
+                <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">Storage Device Offline</h3>
+                <p className="text-xs text-amber-500 font-medium">No active storage connector detected</p>
+              </div>
+            </div>
+
+            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+              {devices.length === 0
+                ? "No storage device is connected to this workspace yet. To store and browse files, connect a host machine using the MyStor Connector."
+                : "The host storage connector for this workspace is currently offline. File uploads, downloads, and previews require the connector to be actively running on your host machine."}
+            </p>
+
+            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-700 dark:text-amber-400 space-y-1">
+              <div className="font-semibold flex items-center gap-1.5">
+                <span>💡 You can still view cached file listings</span>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                You can browse already indexed folders and file metadata, but live file transfers are paused until the host connector reconnects.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-between pt-2">
+              <button
+                type="button"
+                className="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 transition-colors cursor-pointer"
+                onClick={() => setShowDeviceOfflineModal(false)}
+              >
+                Cancel
+              </button>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
+                  onClick={() => {
+                    setShowDeviceOfflineModal(false);
+                    navigate('/downloads');
+                  }}
+                >
+                  Download Connector
+                </button>
+                <button
+                  type="button"
+                  className="px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-600/20 transition-colors cursor-pointer"
+                  onClick={() => {
+                    setShowDeviceOfflineModal(false);
+                    navigate(`/workspaces/${id}/files`);
+                  }}
+                >
+                  Browse Anyway
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
