@@ -1,4 +1,4 @@
-import { StyleSheet } from 'react-native';
+import { StyleSheet, Platform } from 'react-native';
 
 export const getStyles = (colors) => StyleSheet.create({
     container: {
@@ -134,5 +134,86 @@ export const getStyles = (colors) => StyleSheet.create({
         color: colors.primary,
         fontSize: 14,
         fontWeight: 'bold',
+    },
+    // MFA styles
+    mfaHeader: {
+        alignItems: 'center',
+        marginBottom: 16,
+    },
+    mfaTitle: {
+        fontSize: 18,
+        fontWeight: 'bold',
+        color: colors.text,
+        marginBottom: 6,
+        textAlign: 'center',
+    },
+    mfaSubtitle: {
+        fontSize: 13,
+        color: colors.textSecondary,
+        textAlign: 'center',
+        lineHeight: 18,
+    },
+    qrContainer: {
+        backgroundColor: '#ffffff',
+        padding: 12,
+        borderRadius: 12,
+        alignSelf: 'center',
+        marginVertical: 14,
+    },
+    qrImage: {
+        width: 170,
+        height: 170,
+    },
+    secretBox: {
+        backgroundColor: colors.inputBg,
+        borderWidth: 1,
+        borderColor: colors.border,
+        borderRadius: 8,
+        padding: 10,
+        marginVertical: 8,
+        alignItems: 'center',
+    },
+    secretText: {
+        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+        fontSize: 14,
+        color: colors.primary,
+        fontWeight: 'bold',
+        letterSpacing: 1,
+    },
+    cancelBtn: {
+        backgroundColor: 'transparent',
+        borderWidth: 1,
+        borderColor: colors.border,
+        borderRadius: 10,
+        paddingVertical: 12,
+        alignItems: 'center',
+        marginTop: 10,
+    },
+    cancelBtnText: {
+        color: colors.textSecondary,
+        fontSize: 14,
+        fontWeight: '600',
+    },
+    backupGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'space-between',
+        marginVertical: 12,
+    },
+    backupItem: {
+        width: '48%',
+        backgroundColor: colors.inputBg,
+        borderWidth: 1,
+        borderColor: colors.border,
+        borderRadius: 6,
+        paddingVertical: 8,
+        marginBottom: 8,
+        alignItems: 'center',
+    },
+    backupText: {
+        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+        fontSize: 13,
+        color: colors.text,
+        fontWeight: '600',
     },
 });

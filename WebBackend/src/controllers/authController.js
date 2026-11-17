@@ -69,6 +69,11 @@ export const login = async (req, res) => {
     const resp = await authclient.login({ email, username, password });
     console.log('[LOGIN] full response:', JSON.stringify(resp, null, 2));
 
+    // If MFA challenge or onboarding is required, return immediately
+    if (resp?.mfa_required || resp?.mfa_setup_required) {
+      return res.json(resp);
+    }
+
     // Async sync profile to update name and email across workspaces
     if (resp?.success && resp.data?.user) {
       const u = resp.data.user;
@@ -98,6 +103,11 @@ export const googleAuth = async (req, res) => {
     }
     const resp = await authclient.googleAuth({ id_token });
     console.log('[GOOGLE AUTH] response:', JSON.stringify(resp, null, 2));
+
+    // If MFA challenge or onboarding is required, return immediately
+    if (resp?.mfa_required || resp?.mfa_setup_required) {
+      return res.json(resp);
+    }
 
     // Sync profile if available
     if (resp?.success && resp.data?.user) {
@@ -149,6 +159,11 @@ export const googleCode = async (req, res) => {
     // Now authenticate with MSPK Auth using the id_token
     const resp = await authclient.googleAuth({ id_token });
     console.log('[GOOGLE CODE] auth response:', JSON.stringify(resp, null, 2));
+
+    // If MFA challenge or onboarding is required, return immediately
+    if (resp?.mfa_required || resp?.mfa_setup_required) {
+      return res.json(resp);
+    }
 
     if (resp?.success && resp.data?.user) {
       const u = resp.data.user;
@@ -486,5 +501,141 @@ export const requestChangePasswordLink = async (req, res) => {
     return res.json(resp);
   } catch (err) {
     return handleError(res, err, 'Change password link request failed');
+  }
+};
+
+// ─── MFA Authentication & Management Handlers ───────────────────────────────
+
+/**
+ * Verifies MFA code (TOTP or backup code) during login challenge
+ */
+export const verifyMFALogin = async (req, res) => {
+  try {
+    const { mfa_token, code } = req.body;
+    if (!mfa_token || !code) {
+      return res.status(400).json({ success: false, message: 'mfa_token and code are required' });
+    }
+    const resp = await authclient.verifyMFA({ mfa_token, code });
+    if (resp?.success && resp.data?.user) {
+      const u = resp.data.user;
+      const id = u.id || u.user_id || u.userId || u.sub;
+      const name = u.name || u.username;
+      const mail = u.email;
+      WorkspaceMemberModel.syncProfile(id, name, mail).catch(e => console.error(e));
+    }
+    return res.json(resp);
+  } catch (err) {
+    return handleError(res, err, 'MFA verification failed');
+  }
+};
+
+/**
+ * Initiates MFA setup during mandatory onboarding
+ */
+export const setupMFAOnboarding = async (req, res) => {
+  try {
+    const { mfa_token } = req.body;
+    if (!mfa_token) {
+      return res.status(400).json({ success: false, message: 'mfa_token is required' });
+    }
+    const resp = await authclient.setupMFAOnboarding({ mfa_token });
+    return res.json(resp);
+  } catch (err) {
+    return handleError(res, err, 'MFA onboarding setup failed');
+  }
+};
+
+/**
+ * Confirms MFA setup during mandatory onboarding and completes login
+ */
+export const confirmMFAOnboarding = async (req, res) => {
+  try {
+    const { mfa_token, code } = req.body;
+    if (!mfa_token || !code) {
+      return res.status(400).json({ success: false, message: 'mfa_token and code are required' });
+    }
+    const resp = await authclient.confirmMFAOnboarding({ mfa_token, code });
+    if (resp?.success && resp.data?.user) {
+      const u = resp.data.user;
+      const id = u.id || u.user_id || u.userId || u.sub;
+      const name = u.name || u.username;
+      const mail = u.email;
+      WorkspaceMemberModel.syncProfile(id, name, mail).catch(e => console.error(e));
+    }
+    return res.json(resp);
+  } catch (err) {
+    return handleError(res, err, 'MFA onboarding confirmation failed');
+  }
+};
+
+/**
+ * Gets MFA status for logged-in user
+ */
+export const getMFAStatus = async (req, res) => {
+  try {
+    const data = await mspkFetch('user/mfa/status', req.token);
+    return res.json(data);
+  } catch (err) {
+    return handleError(res, err, 'Failed to fetch MFA status');
+  }
+};
+
+/**
+ * Initiates MFA setup for logged-in user (returns secret, qr_code, otpauth_url)
+ */
+export const setupUserMFA = async (req, res) => {
+  try {
+    const data = await mspkFetch('user/mfa/setup', req.token, { method: 'POST', body: {} });
+    return res.json(data);
+  } catch (err) {
+    return handleError(res, err, 'Failed to initiate MFA setup');
+  }
+};
+
+/**
+ * Confirms MFA setup with TOTP code for logged-in user (returns backup_codes)
+ */
+export const confirmUserMFA = async (req, res) => {
+  try {
+    const { code } = req.body;
+    if (!code) {
+      return res.status(400).json({ success: false, message: 'Verification code is required' });
+    }
+    const data = await mspkFetch('user/mfa/confirm', req.token, { method: 'POST', body: { code } });
+    return res.json(data);
+  } catch (err) {
+    return handleError(res, err, 'Failed to confirm MFA');
+  }
+};
+
+/**
+ * Regenerates backup recovery codes for logged-in user
+ */
+export const regenerateUserBackupCodes = async (req, res) => {
+  try {
+    const { code } = req.body;
+    if (!code) {
+      return res.status(400).json({ success: false, message: 'Verification code is required' });
+    }
+    const data = await mspkFetch('user/mfa/backup-codes/regenerate', req.token, { method: 'POST', body: { code } });
+    return res.json(data);
+  } catch (err) {
+    return handleError(res, err, 'Failed to regenerate backup codes');
+  }
+};
+
+/**
+ * Disables MFA for logged-in user
+ */
+export const disableUserMFA = async (req, res) => {
+  try {
+    const { code } = req.body;
+    if (!code) {
+      return res.status(400).json({ success: false, message: 'Verification code is required' });
+    }
+    const data = await mspkFetch('user/mfa/disable', req.token, { method: 'POST', body: { code } });
+    return res.json(data);
+  } catch (err) {
+    return handleError(res, err, 'Failed to disable MFA');
   }
 };

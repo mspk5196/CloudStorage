@@ -98,19 +98,37 @@ export function AuthProvider({ children }) {
   }, []);
 
   /**
-   * Login — accepts either credentials or a pre-fetched token (e.g. from Google auth).
+   * Login — accepts either credentials or a pre-fetched token (e.g. from Google auth or MFA).
    * If `token` is passed directly, skip the API call and save the session immediately.
    * MSPK Auth login returns: { success, data: { access_token, refresh_token, user } }
+   * or MFA prompts: { mfa_required: true, mfa_token, ... } / { mfa_setup_required: true, mfa_token }
    */
   const login = useCallback(async ({ email, username, password, token: preToken, user: preUser, refreshToken: preRefresh } = {}) => {
-    // Short-circuit: Google auth handler already has the token
+    // Short-circuit: Google auth handler or MFA completion already has the token
     if (preToken) {
       saveSession(preToken, preUser || {}, preRefresh);
-      return preUser || {};
+      return { success: true, user: preUser || {} };
     }
 
     const res     = await authApi.login({ email, username, password });
     const payload = res.data;
+
+    // MFA Challenge required
+    if (payload?.mfa_required) {
+      return {
+        mfa_required: true,
+        mfa_token: payload.mfa_token,
+        methods: payload.methods || ['totp', 'backup_code'],
+      };
+    }
+
+    // Mandatory MFA Onboarding required
+    if (payload?.mfa_setup_required) {
+      return {
+        mfa_setup_required: true,
+        mfa_token: payload.mfa_token,
+      };
+    }
 
     // MSPK Auth returns: { success, data: { access_token, refresh_token, user } }
     const userToken = payload?.data?.access_token
@@ -127,7 +145,7 @@ export function AuthProvider({ children }) {
 
     if (!userToken) throw new Error(payload?.message || 'No token received from auth service');
     saveSession(userToken, userData, userRefreshToken);
-    return userData;
+    return { success: true, user: userData };
   }, [saveSession]);
 
   /**

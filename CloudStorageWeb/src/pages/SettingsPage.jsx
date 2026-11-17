@@ -1,8 +1,36 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
-import { userApi } from '../api/auth.js';
+import { userApi, mfaApi } from '../api/auth.js';
 import AppLayout from '../components/layout/AppLayout.jsx';
+
+// ── Icons ──────────────────────────────────────────────────────────────────
+const KeyIcon = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="m21 2-2 2m-1.5 1.5L14 9a5 5 0 1 0-2 2l3.5-3.5.5.5 2-2-1-1 2-2Z"/>
+    <circle cx="7" cy="17" r="3"/>
+  </svg>
+);
+const CopyIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>
+    <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
+  </svg>
+);
+const RefreshIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+    <path d="M3 3v5h5"/>
+    <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
+    <path d="M16 21h5v-5"/>
+  </svg>
+);
+const XIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <line x1="18" y1="6" x2="6" y2="18"/>
+    <line x1="6" y1="6" x2="18" y2="18"/>
+  </svg>
+);
 
 // ── Icons ──────────────────────────────────────────────────────────────────
 const UserIcon = () => (
@@ -134,8 +162,53 @@ export default function SettingsPage() {
   const [pwdLoading, setPwdLoading]         = useState(false);
   const [pwdMsg, setPwdMsg]                 = useState(null);
 
+  // ── MFA Section State ──
+  const [mfaStatus, setMfaStatus]           = useState({ enabled: false, backupCodesCount: 0 });
+  const [mfaMsg, setMfaMsg]                 = useState(null);
+
+  // MFA Setup Modal
+  const [setupModalOpen, setSetupModalOpen] = useState(false);
+  const [setupData, setSetupData]           = useState(null);
+  const [setupCode, setSetupCode]           = useState('');
+  const [setupStep, setSetupStep]           = useState('qr'); // 'qr' | 'codes'
+  const [newBackupCodes, setNewBackupCodes] = useState([]);
+  const [setupLoading, setSetupLoading]     = useState(false);
+  const [setupError, setSetupError]         = useState('');
+
+  // MFA Regenerate Modal
+  const [regenModalOpen, setRegenModalOpen] = useState(false);
+  const [regenCode, setRegenCode]           = useState('');
+  const [regenStep, setRegenStep]           = useState('input'); // 'input' | 'codes'
+  const [regenBackupCodes, setRegenBackupCodes] = useState([]);
+  const [regenLoading, setRegenLoading]     = useState(false);
+  const [regenError, setRegenError]         = useState('');
+
+  // MFA Disable Modal
+  const [disableModalOpen, setDisableModalOpen] = useState(false);
+  const [disableCode, setDisableCode]       = useState('');
+  const [disableLoading, setDisableLoading] = useState(false);
+  const [disableError, setDisableError]     = useState('');
+
+  const [copiedCodes, setCopiedCodes]       = useState(false);
+
+  const loadMfaStatus = async () => {
+    try {
+      const res = await mfaApi.getStatus();
+      const d = res.data?.data || res.data;
+      if (d) {
+        setMfaStatus({
+          enabled: d.mfa_enabled === true,
+          backupCodesCount: d.backup_codes_count ?? (d.has_backup_codes ? 8 : 0),
+        });
+      }
+    } catch (err) {
+      console.error('Failed to load MFA status:', err);
+    }
+  };
+
   // Load fresh profile on mount
   useEffect(() => {
+    loadMfaStatus();
     const params = new URLSearchParams(window.location.search);
     const isVerifiedRedirect = params.get('secondary_verified') === 'true';
     const verifiedEmail = params.get('email');
@@ -286,6 +359,112 @@ export default function SettingsPage() {
     } finally {
       setPwdLoading(false);
     }
+  };
+
+  // ── MFA Handlers ────────────────────────────────────────────────────────
+  const handleStartMfaSetup = async () => {
+    setSetupModalOpen(true);
+    setSetupLoading(true);
+    setSetupError('');
+    setSetupStep('qr');
+    setSetupCode('');
+    setSetupData(null);
+    try {
+      const res = await mfaApi.setup();
+      const d = res.data?.data || res.data;
+      setSetupData(d);
+    } catch (err) {
+      setSetupError(err.response?.data?.message || err.message || 'Failed to start MFA setup.');
+    } finally {
+      setSetupLoading(false);
+    }
+  };
+
+  const handleConfirmMfaSetup = async (e) => {
+    e.preventDefault();
+    if (!setupCode.trim()) {
+      setSetupError('Please enter the 6-digit code.');
+      return;
+    }
+    setSetupLoading(true);
+    setSetupError('');
+    try {
+      const res = await mfaApi.confirm(setupCode.trim());
+      const codes = res.data?.data?.backup_codes ?? res.data?.backup_codes ?? [];
+      setNewBackupCodes(codes);
+      setSetupStep('codes');
+      setMfaStatus({ enabled: true, backupCodesCount: codes.length });
+      setMfaMsg({ type: 'success', text: 'Two-Factor Authentication is now enabled!' });
+    } catch (err) {
+      setSetupError(err.response?.data?.message || err.message || 'Invalid verification code.');
+    } finally {
+      setSetupLoading(false);
+    }
+  };
+
+  const handleStartRegenCodes = () => {
+    setRegenModalOpen(true);
+    setRegenLoading(false);
+    setRegenError('');
+    setRegenStep('input');
+    setRegenCode('');
+    setRegenBackupCodes([]);
+  };
+
+  const handleConfirmRegenCodes = async (e) => {
+    e.preventDefault();
+    if (!regenCode.trim()) {
+      setRegenError('Please enter your 6-digit code.');
+      return;
+    }
+    setRegenLoading(true);
+    setRegenError('');
+    try {
+      const res = await mfaApi.regenerateBackupCodes(regenCode.trim());
+      const codes = res.data?.data?.backup_codes ?? res.data?.backup_codes ?? [];
+      setRegenBackupCodes(codes);
+      setRegenStep('codes');
+      setMfaStatus(prev => ({ ...prev, backupCodesCount: codes.length }));
+      setMfaMsg({ type: 'success', text: 'Backup recovery codes successfully regenerated.' });
+    } catch (err) {
+      setRegenError(err.response?.data?.message || err.message || 'Failed to regenerate backup codes.');
+    } finally {
+      setRegenLoading(false);
+    }
+  };
+
+  const handleStartDisableMfa = () => {
+    setDisableModalOpen(true);
+    setDisableLoading(false);
+    setDisableError('');
+    setDisableCode('');
+  };
+
+  const handleConfirmDisableMfa = async (e) => {
+    e.preventDefault();
+    if (!disableCode.trim()) {
+      setDisableError('Please enter your authentication or backup code.');
+      return;
+    }
+    setDisableLoading(true);
+    setDisableError('');
+    try {
+      await mfaApi.disable(disableCode.trim());
+      setDisableModalOpen(false);
+      setMfaStatus({ enabled: false, backupCodesCount: 0 });
+      setMfaMsg({ type: 'success', text: 'Two-Factor Authentication has been disabled.' });
+    } catch (err) {
+      setDisableError(err.response?.data?.message || err.message || 'Failed to disable MFA. Incorrect code.');
+    } finally {
+      setDisableLoading(false);
+    }
+  };
+
+  const copyCodesToClipboard = (codes) => {
+    if (!codes || !codes.length) return;
+    navigator.clipboard.writeText(codes.join('\n'));
+    setCopiedCodes(true);
+    setTimeout(() => setCopiedCodes(false), 2500);
   };
 
   // ── Alert helper ────────────────────────────────────────────────────────
@@ -471,6 +650,86 @@ export default function SettingsPage() {
           </div>
         </SettingsSection>
 
+        {/* ── Two-Factor Authentication (2FA) ─────────────────────────── */}
+        <SettingsSection title="Two-Factor Authentication" description="Add an extra layer of security using an authenticator app" icon={<KeyIcon />}>
+          <Alert msg={mfaMsg} />
+
+          <div style={{ display: 'grid', gridTemplateColumns: '180px 1fr', gap: 16, alignItems: 'start' }}>
+            <div style={{ paddingTop: 4 }}>
+              <div style={{ fontSize: '0.8125rem', fontWeight: 500, color: 'var(--text-secondary)' }}>2FA Status</div>
+            </div>
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
+                <span style={{
+                  fontSize: '0.75rem',
+                  fontWeight: 700,
+                  padding: '4px 10px',
+                  borderRadius: 6,
+                  backgroundColor: mfaStatus.enabled ? 'rgba(16, 185, 129, 0.15)' : 'rgba(148, 163, 184, 0.15)',
+                  color: mfaStatus.enabled ? '#10b981' : '#94a3b8',
+                  border: mfaStatus.enabled ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid rgba(148, 163, 184, 0.3)',
+                }}>
+                  {mfaStatus.enabled ? '● Enabled' : '○ Disabled'}
+                </span>
+                {mfaStatus.enabled && (
+                  <span style={{ fontSize: '0.8125rem', color: 'var(--text-muted)' }}>
+                    Authenticator app (TOTP)
+                  </span>
+                )}
+              </div>
+
+              {!mfaStatus.enabled ? (
+                <>
+                  <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: 16, lineHeight: 1.5 }}>
+                    Two-factor authentication adds an extra layer of security. In addition to your password, you will be required to provide a 6-digit code generated by an authenticator app (such as Google Authenticator, Authy, or Microsoft Authenticator).
+                  </p>
+                  <button
+                    id="enable-mfa-btn"
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={handleStartMfaSetup}
+                    style={{ width: 'auto', padding: '9px 20px', display: 'inline-flex', alignItems: 'center', gap: 8 }}
+                  >
+                    <ShieldIcon />
+                    Enable 2FA
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: 14, lineHeight: 1.5 }}>
+                    Your account is secured with Two-Factor Authentication. You have <strong style={{ color: 'var(--text-primary)' }}>{mfaStatus.backupCodesCount}</strong> backup recovery code{mfaStatus.backupCodesCount === 1 ? '' : 's'} remaining.
+                  </p>
+                  <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                    <button
+                      id="regen-backup-codes-btn"
+                      type="button"
+                      className="btn btn-outline"
+                      onClick={handleStartRegenCodes}
+                      style={{ width: 'auto', padding: '8px 16px', display: 'inline-flex', alignItems: 'center', gap: 8 }}
+                    >
+                      <RefreshIcon />
+                      Regenerate Backup Codes
+                    </button>
+                    <button
+                      id="disable-mfa-btn"
+                      type="button"
+                      className="btn btn-outline"
+                      onClick={handleStartDisableMfa}
+                      style={{
+                        width: 'auto', padding: '8px 16px',
+                        color: '#ef4444', borderColor: 'rgba(239, 68, 68, 0.4)',
+                        display: 'inline-flex', alignItems: 'center', gap: 8
+                      }}
+                    >
+                      Disable 2FA
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </SettingsSection>
+
         {/* ── Account Info (read-only) ─────────────────────────────────── */}
         <SettingsSection title="Account Info" description="Read-only account details" icon={<InfoIcon />}>
           {[
@@ -489,6 +748,383 @@ export default function SettingsPage() {
             </div>
           ))}
         </SettingsSection>
+
+      {/* ── MFA Setup Modal ─────────────────────────────────────────── */}
+      {setupModalOpen && (
+        <div style={{
+          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+          backgroundColor: 'rgba(0, 0, 0, 0.65)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          zIndex: 1000, backdropFilter: 'blur(5px)', padding: 16
+        }}>
+          <div style={{
+            backgroundColor: 'var(--bg-card)',
+            borderRadius: 16,
+            padding: '24px 28px',
+            width: '100%',
+            maxWidth: 480,
+            border: '1px solid var(--border-default)',
+            boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.5)'
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+              <h2 style={{ fontSize: '1.2rem', fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+                <KeyIcon />
+                {setupStep === 'qr' ? 'Setup Two-Factor Authentication' : 'Save Recovery Backup Codes'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setSetupModalOpen(false)}
+                style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', padding: 4 }}
+              >
+                <XIcon />
+              </button>
+            </div>
+
+            {setupError && (
+              <div style={{
+                padding: '8px 12px', borderRadius: 8, marginBottom: 14,
+                backgroundColor: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)',
+                color: '#ef4444', fontSize: '0.85rem'
+              }}>
+                {setupError}
+              </div>
+            )}
+
+            {setupStep === 'qr' && (
+              <>
+                <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: '0 0 16px', lineHeight: 1.5 }}>
+                  Scan the QR code below using your authenticator app (Google Authenticator, Authy, etc.):
+                </p>
+
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: 18 }}>
+                  {setupLoading && !setupData ? (
+                    <div style={{ padding: 40, color: 'var(--text-muted)' }}>Generating QR code...</div>
+                  ) : setupData?.qr_code ? (
+                    <div style={{ background: '#fff', padding: 12, borderRadius: 12, marginBottom: 12 }}>
+                      <img src={setupData.qr_code} alt="2FA QR Code" style={{ width: 170, height: 170, display: 'block' }} />
+                    </div>
+                  ) : null}
+
+                  {setupData?.secret && (
+                    <div style={{ textAlign: 'center', width: '100%' }}>
+                      <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Secret Key (for manual entry):</span>
+                      <div style={{
+                        marginTop: 4,
+                        padding: '6px 12px',
+                        background: 'rgba(255, 255, 255, 0.05)',
+                        border: '1px solid var(--border-default)',
+                        borderRadius: 8,
+                        fontFamily: 'monospace',
+                        fontSize: '0.85rem',
+                        letterSpacing: '1px',
+                        color: 'var(--accent-blue)',
+                        wordBreak: 'break-all'
+                      }}>
+                        {setupData.secret}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <form onSubmit={handleConfirmMfaSetup}>
+                  <div style={{ marginBottom: 16 }}>
+                    <label style={{ display: 'block', fontSize: '0.8125rem', fontWeight: 500, marginBottom: 6, color: 'var(--text-secondary)' }}>
+                      Enter 6-digit Code from Authenticator:
+                    </label>
+                    <input
+                      type="text"
+                      className="form-input"
+                      placeholder="123456"
+                      maxLength={8}
+                      value={setupCode}
+                      onChange={e => setSetupCode(e.target.value)}
+                      disabled={setupLoading}
+                      autoFocus
+                      style={{ letterSpacing: '4px', fontFamily: 'monospace', fontSize: '1.1rem', textAlign: 'center' }}
+                    />
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      onClick={() => setSetupModalOpen(false)}
+                      disabled={setupLoading}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      className="btn btn-primary"
+                      disabled={setupLoading}
+                    >
+                      {setupLoading ? 'Verifying...' : 'Verify & Activate'}
+                    </button>
+                  </div>
+                </form>
+              </>
+            )}
+
+            {setupStep === 'codes' && (
+              <>
+                <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: '0 0 14px', lineHeight: 1.5 }}>
+                  Store these one-time recovery codes in a secure password manager. If you lose access to your authenticator, each code can be used once to log in.
+                </p>
+
+                <div style={{
+                  display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8,
+                  padding: 12, background: 'rgba(0, 0, 0, 0.25)',
+                  border: '1px solid var(--border-default)', borderRadius: 10,
+                  marginBottom: 16
+                }}>
+                  {newBackupCodes.map((code, idx) => (
+                    <div key={idx} style={{
+                      fontFamily: 'monospace', fontSize: '0.875rem',
+                      padding: '8px 10px', background: 'rgba(255, 255, 255, 0.04)',
+                      borderRadius: 6, textAlign: 'center', letterSpacing: '1px'
+                    }}>
+                      {code}
+                    </div>
+                  ))}
+                </div>
+
+                <div style={{ display: 'flex', gap: 10 }}>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    onClick={() => copyCodesToClipboard(newBackupCodes)}
+                    style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+                  >
+                    <CopyIcon />
+                    {copiedCodes ? 'Copied!' : 'Copy All Codes'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => setSetupModalOpen(false)}
+                    style={{ flex: 1 }}
+                  >
+                    I Have Saved My Codes
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ── Regenerate Backup Codes Modal ─────────────────────────────── */}
+      {regenModalOpen && (
+        <div style={{
+          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+          backgroundColor: 'rgba(0, 0, 0, 0.65)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          zIndex: 1000, backdropFilter: 'blur(5px)', padding: 16
+        }}>
+          <div style={{
+            backgroundColor: 'var(--bg-card)',
+            borderRadius: 16,
+            padding: '24px 28px',
+            width: '100%',
+            maxWidth: 480,
+            border: '1px solid var(--border-default)',
+            boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.5)'
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+              <h2 style={{ fontSize: '1.2rem', fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+                <RefreshIcon />
+                {regenStep === 'input' ? 'Regenerate Backup Codes' : 'New Recovery Backup Codes'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setRegenModalOpen(false)}
+                style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', padding: 4 }}
+              >
+                <XIcon />
+              </button>
+            </div>
+
+            {regenError && (
+              <div style={{
+                padding: '8px 12px', borderRadius: 8, marginBottom: 14,
+                backgroundColor: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)',
+                color: '#ef4444', fontSize: '0.85rem'
+              }}>
+                {regenError}
+              </div>
+            )}
+
+            {regenStep === 'input' && (
+              <form onSubmit={handleConfirmRegenCodes}>
+                <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: '0 0 16px', lineHeight: 1.5 }}>
+                  Regenerating will invalidate all existing recovery codes. Enter a 6-digit verification code from your authenticator app to proceed:
+                </p>
+
+                <div style={{ marginBottom: 18 }}>
+                  <label style={{ display: 'block', fontSize: '0.8125rem', fontWeight: 500, marginBottom: 6, color: 'var(--text-secondary)' }}>
+                    6-digit Authenticator Code:
+                  </label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="123456"
+                    maxLength={8}
+                    value={regenCode}
+                    onChange={e => setRegenCode(e.target.value)}
+                    disabled={regenLoading}
+                    autoFocus
+                    style={{ letterSpacing: '4px', fontFamily: 'monospace', fontSize: '1.1rem', textAlign: 'center' }}
+                  />
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    onClick={() => setRegenModalOpen(false)}
+                    disabled={regenLoading}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={regenLoading}
+                  >
+                    {regenLoading ? 'Generating...' : 'Regenerate Codes'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {regenStep === 'codes' && (
+              <>
+                <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: '0 0 14px', lineHeight: 1.5 }}>
+                  Your new recovery codes are below. Previous codes are now deactivated. Store these safely:
+                </p>
+
+                <div style={{
+                  display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8,
+                  padding: 12, background: 'rgba(0, 0, 0, 0.25)',
+                  border: '1px solid var(--border-default)', borderRadius: 10,
+                  marginBottom: 16
+                }}>
+                  {regenBackupCodes.map((code, idx) => (
+                    <div key={idx} style={{
+                      fontFamily: 'monospace', fontSize: '0.875rem',
+                      padding: '8px 10px', background: 'rgba(255, 255, 255, 0.04)',
+                      borderRadius: 6, textAlign: 'center', letterSpacing: '1px'
+                    }}>
+                      {code}
+                    </div>
+                  ))}
+                </div>
+
+                <div style={{ display: 'flex', gap: 10 }}>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    onClick={() => copyCodesToClipboard(regenBackupCodes)}
+                    style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+                  >
+                    <CopyIcon />
+                    {copiedCodes ? 'Copied!' : 'Copy All Codes'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => setRegenModalOpen(false)}
+                    style={{ flex: 1 }}
+                  >
+                    Done
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ── Disable MFA Modal ─────────────────────────────────────────── */}
+      {disableModalOpen && (
+        <div style={{
+          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+          backgroundColor: 'rgba(0, 0, 0, 0.65)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          zIndex: 1000, backdropFilter: 'blur(5px)', padding: 16
+        }}>
+          <div style={{
+            backgroundColor: 'var(--bg-card)',
+            borderRadius: 16,
+            padding: '24px 28px',
+            width: '100%',
+            maxWidth: 440,
+            border: '1px solid var(--border-default)',
+            boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.5)'
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+              <h2 style={{ fontSize: '1.2rem', fontWeight: 700, margin: 0, color: '#ef4444' }}>
+                Disable Two-Factor Authentication
+              </h2>
+              <button
+                type="button"
+                onClick={() => setDisableModalOpen(false)}
+                style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', padding: 4 }}
+              >
+                <XIcon />
+              </button>
+            </div>
+
+            {disableError && (
+              <div style={{
+                padding: '8px 12px', borderRadius: 8, marginBottom: 14,
+                backgroundColor: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)',
+                color: '#ef4444', fontSize: '0.85rem'
+              }}>
+                {disableError}
+              </div>
+            )}
+
+            <form onSubmit={handleConfirmDisableMfa}>
+              <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: '0 0 16px', lineHeight: 1.5 }}>
+                Enter the 6-digit authentication code from your authenticator app, or an 8-character recovery backup code to confirm disabling 2FA:
+              </p>
+
+              <div style={{ marginBottom: 18 }}>
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="123456 or recovery code"
+                  value={disableCode}
+                  onChange={e => setDisableCode(e.target.value)}
+                  disabled={disableLoading}
+                  autoFocus
+                  style={{ letterSpacing: '2px', fontFamily: 'monospace', fontSize: '1.05rem', textAlign: 'center' }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={() => setDisableModalOpen(false)}
+                  disabled={disableLoading}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-outline"
+                  disabled={disableLoading}
+                  style={{ color: '#ef4444', borderColor: '#ef4444' }}
+                >
+                  {disableLoading ? 'Disabling...' : 'Confirm & Disable'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </AppLayout>
   );
 }

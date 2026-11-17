@@ -8,6 +8,8 @@ import {
     StyleSheet,
     ActivityIndicator,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { fileService } from '../services/fileService';
 
 export default function FolderPickerModal({
@@ -18,8 +20,9 @@ export default function FolderPickerModal({
     workspaceId,
     disabledFolderId = null,
     onConfirm,
-    themeColors = { bgCard: '#1e293b', textPrimary: '#f8fafc', textMuted: '#94a3b8', border: '#334155', accent: '#3b82f6' }
+    themeColors = { card: '#1e293b', text: '#f8fafc', textMuted: '#94a3b8', border: '#334155', primary: '#3b82f6', accent: '#334155', bg: '#0f172a' }
 }) {
+    const insets = useSafeAreaInsets();
     const [folders, setFolders] = useState([]);
     const [loading, setLoading] = useState(true);
     const [selectedFolderId, setSelectedFolderId] = useState(null);
@@ -57,23 +60,33 @@ export default function FolderPickerModal({
         <Modal
             visible={visible}
             transparent
-            animationType="fade"
+            animationType="slide"
             onRequestClose={onClose}
         >
             <View style={styles.overlay}>
-                <View style={[styles.modalCard, { backgroundColor: themeColors.bgCard || '#1e293b' }]}>
-                    <View style={styles.header}>
-                        <Text style={[styles.title, { color: themeColors.textPrimary || '#fff' }]}>{title}</Text>
-                        <TouchableOpacity onPress={onClose}>
-                            <Text style={styles.closeBtn}>✕</Text>
+                <View style={[
+                    styles.modalCard,
+                    {
+                        backgroundColor: themeColors.card || '#1e293b',
+                        borderColor: themeColors.border || '#334155',
+                        paddingBottom: Math.max(insets.bottom, 16),
+                    }
+                ]}>
+                    <View style={[styles.header, { borderBottomColor: themeColors.border || '#334155' }]}>
+                        <View style={styles.headerLeft}>
+                            <Icon name="folder-move-outline" size={22} color={themeColors.primary || '#3b82f6'} style={styles.headerIcon} />
+                            <Text style={[styles.title, { color: themeColors.text || '#fff' }]}>{title}</Text>
+                        </View>
+                        <TouchableOpacity onPress={onClose} disabled={submitting}>
+                            <Icon name="close" size={22} color={themeColors.textMuted || '#94a3b8'} />
                         </TouchableOpacity>
                     </View>
 
                     {loading ? (
-                        <ActivityIndicator size="large" color="#3b82f6" style={{ marginVertical: 30 }} />
+                        <ActivityIndicator size="large" color={themeColors.primary || '#3b82f6'} style={styles.loader} />
                     ) : (
                         <FlatList
-                            data={[{ id: null, name: '🏠 Workspace Root (Home)', isRoot: true }, ...folders]}
+                            data={[{ id: null, name: 'Workspace Root (Home)', isRoot: true }, ...folders]}
                             keyExtractor={(item) => String(item.id || 'root')}
                             renderItem={({ item }) => {
                                 const isSelected = selectedFolderId === item.id;
@@ -83,17 +96,29 @@ export default function FolderPickerModal({
                                     <TouchableOpacity
                                         style={[
                                             styles.folderItem,
-                                            isSelected && styles.selectedFolderItem,
+                                            { backgroundColor: themeColors.bg || '#0f172a', borderColor: themeColors.border || '#334155' },
+                                            isSelected && { borderColor: themeColors.primary || '#3b82f6', backgroundColor: 'rgba(59, 130, 246, 0.12)' },
                                             isDisabled && styles.disabledFolderItem,
                                         ]}
                                         disabled={isDisabled}
                                         onPress={() => setSelectedFolderId(item.id)}
                                     >
-                                        <Text style={styles.folderIcon}>{item.isRoot ? '🏠' : '📁'}</Text>
-                                        <Text style={[styles.folderName, { color: themeColors.textPrimary || '#fff' }]}>
+                                        <Icon
+                                            name={item.isRoot ? 'home-outline' : 'folder-outline'}
+                                            size={22}
+                                            color={isSelected ? (themeColors.primary || '#3b82f6') : (themeColors.textMuted || '#94a3b8')}
+                                            style={styles.folderIcon}
+                                        />
+                                        <Text style={[
+                                            styles.folderName,
+                                            { color: themeColors.text || '#fff' },
+                                            isSelected && { color: themeColors.primary || '#3b82f6', fontWeight: 'bold' }
+                                        ]}>
                                             {item.name}
                                         </Text>
-                                        {isSelected && <Text style={styles.checkMark}>✓</Text>}
+                                        {isSelected && (
+                                            <Icon name="check-circle" size={20} color={themeColors.primary || '#3b82f6'} style={styles.checkMark} />
+                                        )}
                                     </TouchableOpacity>
                                 );
                             }}
@@ -102,12 +127,21 @@ export default function FolderPickerModal({
                     )}
 
                     <View style={styles.footer}>
-                        <TouchableOpacity style={styles.cancelBtn} onPress={onClose} disabled={submitting}>
-                            <Text style={styles.cancelBtnText}>Cancel</Text>
+                        <TouchableOpacity
+                            style={[styles.btn, styles.cancelBtn, { borderColor: themeColors.border || '#334155' }]}
+                            onPress={onClose}
+                            disabled={submitting}
+                        >
+                            <Text style={[styles.btnText, { color: themeColors.textMuted || '#94a3b8' }]}>Cancel</Text>
                         </TouchableOpacity>
-                        <TouchableOpacity style={styles.confirmBtn} onPress={handleConfirm} disabled={submitting || loading}>
+
+                        <TouchableOpacity
+                            style={[styles.btn, styles.confirmBtn, { backgroundColor: themeColors.primary || '#3b82f6' }]}
+                            onPress={handleConfirm}
+                            disabled={submitting}
+                        >
                             {submitting ? (
-                                <ActivityIndicator color="#fff" size="small" />
+                                <ActivityIndicator size="small" color="#fff" />
                             ) : (
                                 <Text style={styles.confirmBtnText}>{actionLabel}</Text>
                             )}
@@ -122,91 +156,88 @@ export default function FolderPickerModal({
 const styles = StyleSheet.create({
     overlay: {
         flex: 1,
-        backgroundColor: 'rgba(0,0,0,0.65)',
-        justifyContent: 'center',
-        alignItems: 'center',
-        padding: 20,
+        backgroundColor: 'rgba(0,0,0,0.6)',
+        justifyContent: 'flex-end',
     },
     modalCard: {
-        width: '100%',
-        maxHeight: '80%',
-        borderRadius: 16,
-        padding: 20,
-        elevation: 5,
+        borderTopLeftRadius: 24,
+        borderTopRightRadius: 24,
+        borderTopWidth: 1,
+        paddingTop: 18,
+        paddingHorizontal: 20,
+        maxHeight: '75%',
     },
     header: {
         flexDirection: 'row',
-        justifyContent: 'space-between',
         alignItems: 'center',
-        marginBottom: 16,
+        justifyContent: 'space-between',
+        paddingBottom: 14,
+        borderBottomWidth: 1,
+    },
+    headerLeft: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        flex: 1,
+    },
+    headerIcon: {
+        marginRight: 8,
     },
     title: {
-        fontSize: 17,
+        fontSize: 16,
         fontWeight: 'bold',
+        flex: 1,
     },
-    closeBtn: {
-        fontSize: 18,
-        color: '#94a3b8',
-        padding: 4,
+    loader: {
+        marginVertical: 40,
     },
     list: {
-        maxHeight: 280,
+        marginVertical: 14,
     },
     folderItem: {
         flexDirection: 'row',
         alignItems: 'center',
-        padding: 12,
-        borderRadius: 8,
-        marginBottom: 6,
-        backgroundColor: 'rgba(255,255,255,0.04)',
-    },
-    selectedFolderItem: {
-        backgroundColor: 'rgba(59,130,246,0.2)',
+        padding: 13,
+        borderRadius: 12,
+        marginBottom: 8,
         borderWidth: 1,
-        borderColor: '#3b82f6',
     },
     disabledFolderItem: {
         opacity: 0.4,
     },
     folderIcon: {
-        fontSize: 18,
-        marginRight: 10,
+        marginRight: 12,
     },
     folderName: {
-        flex: 1,
         fontSize: 14,
         fontWeight: '500',
+        flex: 1,
     },
     checkMark: {
-        color: '#3b82f6',
-        fontWeight: 'bold',
-        fontSize: 16,
+        marginLeft: 8,
     },
     footer: {
         flexDirection: 'row',
         justifyContent: 'flex-end',
-        gap: 12,
-        marginTop: 16,
+        gap: 10,
+        paddingTop: 6,
+    },
+    btn: {
+        paddingHorizontal: 18,
+        paddingVertical: 12,
+        borderRadius: 10,
+        minWidth: 85,
+        alignItems: 'center',
     },
     cancelBtn: {
-        paddingVertical: 10,
-        paddingHorizontal: 16,
-        borderRadius: 8,
         borderWidth: 1,
-        borderColor: '#475569',
     },
-    cancelBtnText: {
-        color: '#94a3b8',
+    confirmBtn: {},
+    btnText: {
+        fontWeight: '600',
         fontSize: 14,
     },
-    confirmBtn: {
-        paddingVertical: 10,
-        paddingHorizontal: 18,
-        borderRadius: 8,
-        backgroundColor: '#3b82f6',
-    },
     confirmBtnText: {
-        color: '#ffffff',
+        color: '#fff',
         fontWeight: 'bold',
         fontSize: 14,
     },

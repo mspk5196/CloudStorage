@@ -3,58 +3,70 @@ import {
     Modal,
     View,
     Text,
-    TextInput,
     TouchableOpacity,
     StyleSheet,
     ActivityIndicator,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { pick, types, errorCodes, isErrorWithCode } from '@react-native-documents/picker';
+import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
+
+function formatBytes(b = 0) {
+    if (!b || b <= 0) return '0 B';
+    const k = 1024, s = ['B', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(b) / Math.log(k));
+    return `${parseFloat((b / Math.pow(k, i)).toFixed(1))} ${s[i]}`;
+}
 
 export default function UploadFileModal({
     visible,
     onClose,
     onConfirm,
-    themeColors = { bgCard: '#1e293b', textPrimary: '#f8fafc', textMuted: '#94a3b8', border: '#334155', accent: '#3b82f6' }
+    themeColors = { card: '#1e293b', text: '#f8fafc', textMuted: '#94a3b8', border: '#334155', primary: '#3b82f6', accent: '#334155', bg: '#0f172a' }
 }) {
-    const [fileName, setFileName] = useState('');
-    const [fileType, setFileType] = useState('pdf');
+    const insets = useSafeAreaInsets();
+    const [selectedFile, setSelectedFile] = useState(null);
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState('');
 
     if (!visible) return null;
 
+    const handlePickFile = async () => {
+        try {
+            const results = await pick({
+                type: [types.allFiles],
+                mode: 'import',
+            });
+
+            if (results && results.length > 0) {
+                const f = results[0];
+                setSelectedFile({
+                    uri: f.uri,
+                    name: f.name,
+                    type: f.type || 'application/octet-stream',
+                    size: f.size || 0,
+                });
+                setError('');
+            }
+        } catch (e) {
+            if (isErrorWithCode(e) && e.code === errorCodes.OPERATION_CANCELED) {
+                return;
+            }
+            setError(e.message || 'Failed to select file');
+        }
+    };
+
     const handleUpload = async () => {
-        if (!fileName.trim()) {
-            setError('Please enter a file name');
+        if (!selectedFile) {
+            setError('Please select a file to upload');
             return;
         }
-
-        let fullName = fileName.trim();
-        const extDot = `.${fileType}`;
-        if (!fullName.toLowerCase().endsWith(extDot)) {
-            fullName = `${fullName}${extDot}`;
-        }
-
-        const mimeTypes = {
-            pdf: 'application/pdf',
-            png: 'image/png',
-            jpg: 'image/jpeg',
-            txt: 'text/plain',
-            docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-            zip: 'application/zip',
-        };
-
-        const mockUri = `file:///storage/emulated/0/Download/${fullName}`;
-        const fileObj = {
-            uri: mockUri,
-            name: fullName,
-            type: mimeTypes[fileType] || 'application/octet-stream',
-        };
 
         setSubmitting(true);
         setError('');
         try {
-            await onConfirm(fileObj);
-            setFileName('');
+            await onConfirm(selectedFile);
+            setSelectedFile(null);
             onClose();
         } catch (e) {
             setError(e.message || 'Upload failed');
@@ -63,48 +75,103 @@ export default function UploadFileModal({
         }
     };
 
+    const handleClose = () => {
+        if (!submitting) {
+            setSelectedFile(null);
+            setError('');
+            onClose();
+        }
+    };
+
     return (
-        <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+        <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
             <View style={styles.overlay}>
-                <View style={[styles.card, { backgroundColor: themeColors.bgCard || '#1e293b' }]}>
-                    <Text style={[styles.title, { color: themeColors.textPrimary || '#fff' }]}>Upload Document / File</Text>
+                <View style={[
+                    styles.card,
+                    {
+                        backgroundColor: themeColors.card || '#1e293b',
+                        borderColor: themeColors.border || '#334155',
+                        marginBottom: Math.max(insets.bottom, 16),
+                    }
+                ]}>
+                    <View style={styles.header}>
+                        <View style={styles.headerLeft}>
+                            <Icon name="cloud-upload-outline" size={24} color={themeColors.primary || '#3b82f6'} style={styles.headerIcon} />
+                            <Text style={[styles.title, { color: themeColors.text || '#fff' }]}>Upload File</Text>
+                        </View>
+                        <TouchableOpacity onPress={handleClose} disabled={submitting}>
+                            <Icon name="close" size={22} color={themeColors.textMuted || '#94a3b8'} />
+                        </TouchableOpacity>
+                    </View>
 
                     {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
-                    <Text style={styles.label}>File Name</Text>
-                    <TextInput
-                        style={[styles.input, { color: themeColors.textPrimary || '#fff', borderColor: themeColors.border || '#334155' }]}
-                        placeholder="e.g. Project_Report"
-                        placeholderTextColor="#94a3b8"
-                        value={fileName}
-                        onChangeText={(t) => { setFileName(t); setError(''); }}
-                        autoFocus
-                    />
-
-                    <Text style={styles.label}>File Type</Text>
-                    <View style={styles.typeRow}>
-                        {['pdf', 'png', 'jpg', 'txt', 'docx'].map((t) => (
-                            <TouchableOpacity
-                                key={t}
-                                style={[styles.typePill, fileType === t && styles.activePill]}
-                                onPress={() => setFileType(t)}
-                            >
-                                <Text style={[styles.pillText, fileType === t && styles.activePillText]}>
-                                    .{t}
+                    {/* File Drop / Select Area */}
+                    <TouchableOpacity
+                        style={[
+                            styles.dropZone,
+                            {
+                                borderColor: selectedFile ? (themeColors.primary || '#3b82f6') : (themeColors.border || '#334155'),
+                                backgroundColor: themeColors.bg || '#0f172a',
+                            }
+                        ]}
+                        onPress={handlePickFile}
+                        disabled={submitting}
+                    >
+                        {selectedFile ? (
+                            <View style={styles.filePreview}>
+                                <Icon name="file-check-outline" size={44} color="#10b981" />
+                                <Text style={[styles.fileName, { color: themeColors.text || '#fff' }]} numberOfLines={1}>
+                                    {selectedFile.name}
                                 </Text>
-                            </TouchableOpacity>
-                        ))}
-                    </View>
+                                <Text style={[styles.fileMeta, { color: themeColors.textMuted || '#94a3b8' }]}>
+                                    {formatBytes(selectedFile.size)} • {selectedFile.type || 'Binary file'}
+                                </Text>
+                                <Text style={[styles.repickText, { color: themeColors.primary || '#3b82f6' }]}>
+                                    Tap to choose a different file
+                                </Text>
+                            </View>
+                        ) : (
+                            <View style={styles.emptyDrop}>
+                                <Icon name="folder-upload-outline" size={44} color={themeColors.textMuted || '#94a3b8'} />
+                                <Text style={[styles.dropTitle, { color: themeColors.text || '#fff' }]}>
+                                    Select from Device Storage
+                                </Text>
+                                <Text style={[styles.dropSub, { color: themeColors.textMuted || '#94a3b8' }]}>
+                                    Documents, images, videos, audio, archives
+                                </Text>
+                            </View>
+                        )}
+                    </TouchableOpacity>
 
                     <View style={styles.btnRow}>
-                        <TouchableOpacity style={styles.cancelBtn} onPress={onClose} disabled={submitting}>
-                            <Text style={styles.cancelText}>Cancel</Text>
+                        <TouchableOpacity
+                            style={[styles.btn, styles.cancelBtn, { borderColor: themeColors.border || '#334155' }]}
+                            onPress={handleClose}
+                            disabled={submitting}
+                        >
+                            <Text style={[styles.btnText, { color: themeColors.textMuted || '#94a3b8' }]}>Cancel</Text>
                         </TouchableOpacity>
-                        <TouchableOpacity style={styles.uploadBtn} onPress={handleUpload} disabled={submitting}>
+
+                        <TouchableOpacity
+                            style={[
+                                styles.btn,
+                                styles.uploadBtn,
+                                {
+                                    backgroundColor: selectedFile ? (themeColors.primary || '#3b82f6') : (themeColors.accent || '#334155'),
+                                    opacity: selectedFile ? 1 : 0.6,
+                                }
+                            ]}
+                            onPress={handleUpload}
+                            disabled={!selectedFile || submitting}
+                        >
                             {submitting ? (
-                                <ActivityIndicator color="#fff" size="small" />
+                                <ActivityIndicator size="small" color="#fff" />
                             ) : (
-                                <Text style={styles.uploadText}>Upload File</Text>
+                                <View style={styles.btnContent}>
+                                    <Icon name="upload" size={16} color="#fff" style={styles.btnIcon} />
+                                    <Text style={styles.uploadBtnText}>Upload</Text>
+                                </View>
                             )}
                         </TouchableOpacity>
                     </View>
@@ -117,92 +184,115 @@ export default function UploadFileModal({
 const styles = StyleSheet.create({
     overlay: {
         flex: 1,
-        backgroundColor: 'rgba(0,0,0,0.65)',
+        backgroundColor: 'rgba(0,0,0,0.6)',
         justifyContent: 'center',
         alignItems: 'center',
         padding: 20,
     },
     card: {
         width: '100%',
-        borderRadius: 16,
-        padding: 24,
-        elevation: 5,
+        maxWidth: 420,
+        borderRadius: 20,
+        padding: 20,
+        borderWidth: 1,
+        elevation: 6,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.3,
+        shadowRadius: 10,
+    },
+    header: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        marginBottom: 16,
+    },
+    headerLeft: {
+        flexDirection: 'row',
+        alignItems: 'center',
+    },
+    headerIcon: {
+        marginRight: 8,
     },
     title: {
         fontSize: 18,
         fontWeight: 'bold',
-        marginBottom: 16,
-    },
-    label: {
-        fontSize: 12,
-        color: '#94a3b8',
-        fontWeight: '600',
-        marginBottom: 6,
-        textTransform: 'uppercase',
     },
     errorText: {
         color: '#ef4444',
         fontSize: 13,
         marginBottom: 10,
+        textAlign: 'center',
     },
-    input: {
-        borderWidth: 1,
-        borderRadius: 10,
-        paddingHorizontal: 14,
-        paddingVertical: 12,
+    dropZone: {
+        borderWidth: 2,
+        borderStyle: 'dashed',
+        borderRadius: 14,
+        padding: 24,
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginBottom: 20,
+        minHeight: 160,
+    },
+    emptyDrop: {
+        alignItems: 'center',
+    },
+    dropTitle: {
         fontSize: 15,
-        marginBottom: 16,
-        backgroundColor: 'rgba(0,0,0,0.2)',
+        fontWeight: 'bold',
+        marginTop: 10,
     },
-    typeRow: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        gap: 8,
-        marginBottom: 24,
+    dropSub: {
+        fontSize: 12,
+        marginTop: 4,
+        textAlign: 'center',
     },
-    typePill: {
-        paddingHorizontal: 12,
-        paddingVertical: 6,
-        borderRadius: 20,
-        borderWidth: 1,
-        borderColor: '#475569',
-        backgroundColor: 'rgba(0,0,0,0.2)',
+    filePreview: {
+        alignItems: 'center',
     },
-    activePill: {
-        borderColor: '#3b82f6',
-        backgroundColor: 'rgba(59,130,246,0.2)',
+    fileName: {
+        fontSize: 15,
+        fontWeight: 'bold',
+        marginTop: 8,
+        textAlign: 'center',
     },
-    pillText: {
-        color: '#94a3b8',
-        fontSize: 13,
+    fileMeta: {
+        fontSize: 12,
+        marginTop: 3,
+    },
+    repickText: {
+        fontSize: 12,
         fontWeight: '600',
-    },
-    activePillText: {
-        color: '#3b82f6',
+        marginTop: 10,
     },
     btnRow: {
         flexDirection: 'row',
         justifyContent: 'flex-end',
-        gap: 12,
+        gap: 10,
+    },
+    btn: {
+        paddingHorizontal: 20,
+        paddingVertical: 12,
+        borderRadius: 10,
+        minWidth: 90,
+        alignItems: 'center',
     },
     cancelBtn: {
-        paddingVertical: 10,
-        paddingHorizontal: 18,
-        borderRadius: 8,
         borderWidth: 1,
-        borderColor: '#475569',
     },
-    cancelText: {
-        color: '#94a3b8',
+    uploadBtn: {},
+    btnText: {
+        fontWeight: '600',
         fontSize: 14,
     },
-    uploadBtn: {
-        paddingVertical: 10,
-        paddingHorizontal: 20,
-        borderRadius: 8,
-        backgroundColor: '#3b82f6',
+    btnContent: {
+        flexDirection: 'row',
+        alignItems: 'center',
     },
-    uploadText: {
+    btnIcon: {
+        marginRight: 6,
+    },
+    uploadBtnText: {
         color: '#fff',
         fontWeight: 'bold',
         fontSize: 14,

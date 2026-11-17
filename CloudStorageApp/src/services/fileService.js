@@ -197,4 +197,73 @@ export const fileService = {
         }
         return res;
     },
+
+    // ── ACL & Permissions Management (Matching Web ACL Drawer) ──
+    getAcl: async (workspaceId, itemId, isFolder = false) => {
+        const endpoint = isFolder
+            ? `${API_URL}/workspaces/${workspaceId}/acl/${itemId}`
+            : `${API_URL}/workspaces/${workspaceId}/acl/file/${itemId}`;
+        const response = await fetchWithAuth(endpoint);
+        const data = await response.json();
+        return data || {};
+    },
+
+    shareWithEmail: async (workspaceId, itemId, email, accessLevel = 'READ', isFolder = false) => {
+        const endpoint = isFolder
+            ? `${API_URL}/workspaces/${workspaceId}/acl/${itemId}/share`
+            : `${API_URL}/workspaces/${workspaceId}/acl/file/${itemId}/share`;
+        const response = await fetchWithAuth(endpoint, {
+            method: 'POST',
+            body: JSON.stringify({ email, accessLevel }),
+        });
+        const data = await response.json();
+        if (!response.ok || data.success === false) {
+            throw new Error(data.message || 'Failed to share with user');
+        }
+        return data;
+    },
+
+    updateAclEntry: async (workspaceId, itemId, aclId, accessLevel = 'READ', isFolder = false) => {
+        const endpoint = isFolder
+            ? `${API_URL}/workspaces/${workspaceId}/acl/${itemId}/${aclId}`
+            : `${API_URL}/workspaces/${workspaceId}/acl/file/${itemId}/${aclId}`;
+        const response = await fetchWithAuth(endpoint, {
+            method: 'PUT',
+            body: JSON.stringify({ accessLevel }),
+        });
+        const data = await response.json();
+        if (!response.ok || data.success === false) {
+            throw new Error(data.message || 'Failed to update access level');
+        }
+        return data;
+    },
+
+    revokeAclEntry: async (workspaceId, itemId, aclId, isFolder = false) => {
+        const endpoint = isFolder
+            ? `${API_URL}/workspaces/${workspaceId}/acl/${itemId}/${aclId}`
+            : `${API_URL}/workspaces/${workspaceId}/acl/file/${itemId}/${aclId}`;
+        const response = await fetchWithAuth(endpoint, {
+            method: 'DELETE',
+        });
+        const data = await response.json();
+        if (!response.ok || data.success === false) {
+            throw new Error(data.message || 'Failed to revoke access');
+        }
+        return data;
+    },
+
+    setLinkSharing: async (workspaceId, itemId, enabled, accessLevel = 'READ', isFolder = false) => {
+        const endpoint = isFolder
+            ? `${API_URL}/workspaces/${workspaceId}/acl/${itemId}/link`
+            : `${API_URL}/workspaces/${workspaceId}/acl/file/${itemId}/link`;
+        const response = await fetchWithAuth(endpoint, {
+            method: 'POST',
+            body: JSON.stringify({ enabled, accessLevel }),
+        });
+        const data = await response.json();
+        if (!response.ok || data.success === false) {
+            throw new Error(data.message || 'Failed to update link sharing');
+        }
+        return data;
+    },
 };

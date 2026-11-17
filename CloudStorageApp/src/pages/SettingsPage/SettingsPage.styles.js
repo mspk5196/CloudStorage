@@ -1,4 +1,4 @@
-import { StyleSheet } from 'react-native';
+import { StyleSheet, Platform } from 'react-native';
 
 export const getStyles = (colors) => StyleSheet.create({
     container: {
@@ -180,5 +180,135 @@ export const getStyles = (colors) => StyleSheet.create({
         color: colors.textMuted,
         fontSize: 12,
         marginTop: 20,
+    },
+    // MFA Settings Styles
+    mfaBtnRow: {
+        flexDirection: 'row',
+        gap: 10,
+        marginTop: 12,
+    },
+    mfaSmallBtn: {
+        flex: 1,
+        backgroundColor: colors.accent,
+        borderWidth: 1,
+        borderColor: colors.border,
+        borderRadius: 8,
+        paddingVertical: 10,
+        alignItems: 'center',
+    },
+    mfaSmallBtnText: {
+        fontSize: 13,
+        fontWeight: '600',
+        color: colors.text,
+    },
+    mfaDangerBtn: {
+        backgroundColor: 'rgba(239, 68, 68, 0.1)',
+        borderColor: 'rgba(239, 68, 68, 0.3)',
+    },
+    mfaDangerBtnText: {
+        color: '#ef4444',
+    },
+    mfaPrimaryBtn: {
+        backgroundColor: colors.primary,
+        borderColor: colors.primary,
+        marginTop: 12,
+        paddingVertical: 11,
+        borderRadius: 10,
+        alignItems: 'center',
+    },
+    mfaPrimaryBtnText: {
+        color: '#ffffff',
+        fontSize: 14,
+        fontWeight: 'bold',
+    },
+    modalOverlay: {
+        flex: 1,
+        backgroundColor: 'rgba(0, 0, 0, 0.7)',
+        justifyContent: 'center',
+        alignItems: 'center',
+        padding: 20,
+    },
+    modalContent: {
+        backgroundColor: colors.card,
+        borderRadius: 16,
+        padding: 20,
+        width: '100%',
+        maxWidth: 400,
+        borderWidth: 1,
+        borderColor: colors.border,
+    },
+    modalTitle: {
+        fontSize: 18,
+        fontWeight: 'bold',
+        color: colors.text,
+        marginBottom: 8,
+    },
+    modalSubtitle: {
+        fontSize: 13,
+        color: colors.textSecondary,
+        lineHeight: 18,
+        marginBottom: 16,
+    },
+    modalInput: {
+        backgroundColor: colors.inputBg,
+        borderWidth: 1,
+        borderColor: colors.inputBorder,
+        borderRadius: 8,
+        padding: 12,
+        color: colors.text,
+        fontSize: 16,
+        textAlign: 'center',
+        letterSpacing: 3,
+        marginBottom: 16,
+    },
+    modalBtnRow: {
+        flexDirection: 'row',
+        justifyContent: 'flex-end',
+        gap: 10,
+    },
+    modalCancelBtn: {
+        paddingVertical: 10,
+        paddingHorizontal: 16,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: colors.border,
+    },
+    modalCancelBtnText: {
+        color: colors.textSecondary,
+        fontSize: 14,
+        fontWeight: '600',
+    },
+    modalConfirmBtn: {
+        paddingVertical: 10,
+        paddingHorizontal: 18,
+        borderRadius: 8,
+        backgroundColor: colors.primary,
+    },
+    modalConfirmBtnText: {
+        color: '#ffffff',
+        fontSize: 14,
+        fontWeight: 'bold',
+    },
+    backupGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'space-between',
+        marginVertical: 12,
+    },
+    backupItem: {
+        width: '48%',
+        backgroundColor: colors.inputBg,
+        borderWidth: 1,
+        borderColor: colors.border,
+        borderRadius: 6,
+        paddingVertical: 8,
+        marginBottom: 8,
+        alignItems: 'center',
+    },
+    backupText: {
+        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+        fontSize: 13,
+        color: colors.text,
+        fontWeight: '600',
     },
 });

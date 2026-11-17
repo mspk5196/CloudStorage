@@ -15,6 +15,25 @@ export const authService = {
             throw new Error(data.message || 'Login failed');
         }
 
+        // Check if MFA challenge is required
+        if (data.mfa_required) {
+            return {
+                mfaRequired: true,
+                mfaToken: data.mfa_token,
+                methods: data.methods || ['totp', 'backup_code'],
+                raw: data
+            };
+        }
+
+        // Check if mandatory MFA onboarding is required
+        if (data.mfa_setup_required) {
+            return {
+                mfaSetupRequired: true,
+                mfaToken: data.mfa_token,
+                raw: data
+            };
+        }
+
         // Extract token returned by @mspkapps/auth-client
         const userToken = data?.data?.access_token
                        || data?.data?.accessToken
@@ -45,6 +64,23 @@ export const authService = {
             throw new Error(data.message || 'Google authentication failed');
         }
 
+        if (data.mfa_required) {
+            return {
+                mfaRequired: true,
+                mfaToken: data.mfa_token,
+                methods: data.methods || ['totp', 'backup_code'],
+                raw: data
+            };
+        }
+
+        if (data.mfa_setup_required) {
+            return {
+                mfaSetupRequired: true,
+                mfaToken: data.mfa_token,
+                raw: data
+            };
+        }
+
         const userToken = data?.data?.access_token
                        || data?.data?.accessToken
                        || data?.data?.user_token
@@ -72,6 +108,23 @@ export const authService = {
         const data = await response.json();
         if (!response.ok || data.success === false) {
             throw new Error(data.message || 'Google code exchange failed');
+        }
+
+        if (data.mfa_required) {
+            return {
+                mfaRequired: true,
+                mfaToken: data.mfa_token,
+                methods: data.methods || ['totp', 'backup_code'],
+                raw: data
+            };
+        }
+
+        if (data.mfa_setup_required) {
+            return {
+                mfaSetupRequired: true,
+                mfaToken: data.mfa_token,
+                raw: data
+            };
         }
 
         const userToken = data?.data?.access_token
@@ -147,5 +200,134 @@ export const authService = {
     // Logout session
     logout: async () => {
         await setAuthToken(null);
+    },
+
+    // ── MFA Methods (delegated through WebBackend to @mspkapps/auth-client) ──
+
+    // Verify MFA during login challenge (TOTP or backup recovery code)
+    verifyMFA: async (mfaToken, code) => {
+        const response = await fetch(`${API_URL}/auth/mfa/verify`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mfa_token: mfaToken, code: code.trim() }),
+        });
+        const data = await response.json();
+        if (!response.ok || data.success === false) {
+            throw new Error(data.message || 'MFA verification failed');
+        }
+        const userToken = data?.data?.access_token
+                       || data?.data?.accessToken
+                       || data?.data?.user_token
+                       || data?.access_token
+                       || data?.user_token;
+        const userData = data?.data?.user || data?.user || {};
+        if (userToken) {
+            await setAuthToken(userToken);
+        }
+        return { token: userToken, user: userData, raw: data };
+    },
+
+    // Setup MFA during mandatory onboarding
+    setupMFAOnboarding: async (mfaToken) => {
+        const response = await fetch(`${API_URL}/auth/mfa/setup-onboarding`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mfa_token: mfaToken }),
+        });
+        const data = await response.json();
+        if (!response.ok || data.success === false) {
+            throw new Error(data.message || 'MFA onboarding setup failed');
+        }
+        return data.data || data;
+    },
+
+    // Confirm MFA during mandatory onboarding
+    confirmMFAOnboarding: async (mfaToken, code) => {
+        const response = await fetch(`${API_URL}/auth/mfa/confirm-onboarding`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mfa_token: mfaToken, code: code.trim() }),
+        });
+        const data = await response.json();
+        if (!response.ok || data.success === false) {
+            throw new Error(data.message || 'MFA onboarding confirmation failed');
+        }
+        const userToken = data?.data?.access_token
+                       || data?.data?.accessToken
+                       || data?.data?.user_token
+                       || data?.access_token
+                       || data?.user_token;
+        const userData = data?.data?.user || data?.user || {};
+        const backupCodes = data?.data?.backup_codes || data?.backup_codes || [];
+        if (userToken) {
+            await setAuthToken(userToken);
+        }
+        return { token: userToken, user: userData, backupCodes, raw: data };
+    },
+
+    // Get current user MFA status
+    getMFAStatus: async () => {
+        const response = await fetchWithAuth(`${API_URL}/auth/mfa/status`);
+        const data = await response.json();
+        if (!response.ok || data.success === false) {
+            throw new Error(data.message || 'Failed to fetch MFA status');
+        }
+        return data.data || data;
+    },
+
+    // Initiate MFA setup for logged-in user
+    setupMFA: async () => {
+        const response = await fetchWithAuth(`${API_URL}/auth/mfa/setup`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({}),
+        });
+        const data = await response.json();
+        if (!response.ok || data.success === false) {
+            throw new Error(data.message || 'Failed to start MFA setup');
+        }
+        return data.data || data;
+    },
+
+    // Confirm MFA for logged-in user
+    confirmMFA: async (code) => {
+        const response = await fetchWithAuth(`${API_URL}/auth/mfa/confirm`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code: code.trim() }),
+        });
+        const data = await response.json();
+        if (!response.ok || data.success === false) {
+            throw new Error(data.message || 'Failed to confirm MFA');
+        }
+        return data.data || data;
+    },
+
+    // Regenerate backup recovery codes
+    regenerateBackupCodes: async (code) => {
+        const response = await fetchWithAuth(`${API_URL}/auth/mfa/backup-codes/regenerate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code: code.trim() }),
+        });
+        const data = await response.json();
+        if (!response.ok || data.success === false) {
+            throw new Error(data.message || 'Failed to regenerate backup codes');
+        }
+        return data.data || data;
+    },
+
+    // Disable MFA
+    disableMFA: async (code) => {
+        const response = await fetchWithAuth(`${API_URL}/auth/mfa/disable`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code: code.trim() }),
+        });
+        const data = await response.json();
+        if (!response.ok || data.success === false) {
+            throw new Error(data.message || 'Failed to disable MFA');
+        }
+        return data.data || data;
     }
 };

@@ -22,7 +22,10 @@ function decodeJwtPayload(token) {
 export async function requireAuth(req, res, next) {
   try {
     const authHeader = req.headers.authorization || '';
-    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+    let token = authHeader.replace(/^Bearer\s+/i, '').trim();
+    if (!token && req.query?.token) {
+      token = String(req.query.token).trim();
+    }
 
     if (!token) {
       return res.status(401).json({

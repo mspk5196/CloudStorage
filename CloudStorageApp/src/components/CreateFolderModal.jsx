@@ -8,13 +8,16 @@ import {
     StyleSheet,
     ActivityIndicator,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 
 export default function CreateFolderModal({
     visible,
     onClose,
     onConfirm,
-    themeColors = { bgCard: '#1e293b', textPrimary: '#f8fafc', textMuted: '#94a3b8', border: '#334155', accent: '#3b82f6' }
+    themeColors = { card: '#1e293b', text: '#f8fafc', textMuted: '#94a3b8', border: '#334155', primary: '#3b82f6', accent: '#334155', bg: '#0f172a' }
 }) {
+    const insets = useSafeAreaInsets();
     const [folderName, setFolderName] = useState('');
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState('');
@@ -42,29 +45,55 @@ export default function CreateFolderModal({
     return (
         <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
             <View style={styles.overlay}>
-                <View style={[styles.card, { backgroundColor: themeColors.bgCard || '#1e293b' }]}>
-                    <Text style={[styles.title, { color: themeColors.textPrimary || '#fff' }]}>New Folder</Text>
+                <View style={[
+                    styles.card,
+                    {
+                        backgroundColor: themeColors.card || '#1e293b',
+                        borderColor: themeColors.border || '#334155',
+                        marginBottom: Math.max(insets.bottom, 16),
+                    }
+                ]}>
+                    <View style={styles.header}>
+                        <Icon name="folder-plus-outline" size={24} color={themeColors.primary || '#3b82f6'} style={styles.headerIcon} />
+                        <Text style={[styles.title, { color: themeColors.text || '#fff' }]}>New Folder</Text>
+                    </View>
 
                     {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
                     <TextInput
-                        style={[styles.input, { color: themeColors.textPrimary || '#fff', borderColor: themeColors.border || '#334155' }]}
+                        style={[
+                            styles.input,
+                            {
+                                color: themeColors.text || '#fff',
+                                borderColor: themeColors.border || '#334155',
+                                backgroundColor: themeColors.bg || '#0f172a',
+                            }
+                        ]}
                         placeholder="Folder Name (e.g., Documents)"
-                        placeholderTextColor="#94a3b8"
+                        placeholderTextColor={themeColors.textMuted || '#94a3b8'}
                         value={folderName}
                         onChangeText={(t) => { setFolderName(t); setError(''); }}
                         autoFocus
                     />
 
                     <View style={styles.btnRow}>
-                        <TouchableOpacity style={styles.cancelBtn} onPress={onClose} disabled={submitting}>
-                            <Text style={styles.cancelText}>Cancel</Text>
+                        <TouchableOpacity
+                            style={[styles.btn, styles.cancelBtn, { borderColor: themeColors.border || '#334155' }]}
+                            onPress={onClose}
+                            disabled={submitting}
+                        >
+                            <Text style={[styles.btnText, { color: themeColors.textMuted || '#94a3b8' }]}>Cancel</Text>
                         </TouchableOpacity>
-                        <TouchableOpacity style={styles.createBtn} onPress={handleCreate} disabled={submitting}>
+
+                        <TouchableOpacity
+                            style={[styles.btn, styles.createBtn, { backgroundColor: themeColors.primary || '#3b82f6' }]}
+                            onPress={handleCreate}
+                            disabled={submitting}
+                        >
                             {submitting ? (
-                                <ActivityIndicator color="#fff" size="small" />
+                                <ActivityIndicator size="small" color="#fff" />
                             ) : (
-                                <Text style={styles.createText}>Create Folder</Text>
+                                <Text style={styles.createBtnText}>Create</Text>
                             )}
                         </TouchableOpacity>
                     </View>
@@ -77,21 +106,34 @@ export default function CreateFolderModal({
 const styles = StyleSheet.create({
     overlay: {
         flex: 1,
-        backgroundColor: 'rgba(0,0,0,0.65)',
+        backgroundColor: 'rgba(0,0,0,0.6)',
         justifyContent: 'center',
         alignItems: 'center',
         padding: 20,
     },
     card: {
         width: '100%',
-        borderRadius: 16,
-        padding: 24,
-        elevation: 5,
+        maxWidth: 400,
+        borderRadius: 20,
+        padding: 20,
+        borderWidth: 1,
+        elevation: 6,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.3,
+        shadowRadius: 10,
+    },
+    header: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginBottom: 14,
+    },
+    headerIcon: {
+        marginRight: 8,
     },
     title: {
         fontSize: 18,
         fontWeight: 'bold',
-        marginBottom: 16,
     },
     errorText: {
         color: '#ef4444',
@@ -102,34 +144,31 @@ const styles = StyleSheet.create({
         borderWidth: 1,
         borderRadius: 10,
         paddingHorizontal: 14,
-        paddingVertical: 12,
+        paddingVertical: 10,
         fontSize: 15,
-        marginBottom: 20,
-        backgroundColor: 'rgba(0,0,0,0.2)',
+        marginBottom: 18,
     },
     btnRow: {
         flexDirection: 'row',
         justifyContent: 'flex-end',
-        gap: 12,
+        gap: 10,
+    },
+    btn: {
+        paddingHorizontal: 18,
+        paddingVertical: 10,
+        borderRadius: 10,
+        minWidth: 80,
+        alignItems: 'center',
     },
     cancelBtn: {
-        paddingVertical: 10,
-        paddingHorizontal: 18,
-        borderRadius: 8,
         borderWidth: 1,
-        borderColor: '#475569',
     },
-    cancelText: {
-        color: '#94a3b8',
+    createBtn: {},
+    btnText: {
+        fontWeight: '600',
         fontSize: 14,
     },
-    createBtn: {
-        paddingVertical: 10,
-        paddingHorizontal: 20,
-        borderRadius: 8,
-        backgroundColor: '#3b82f6',
-    },
-    createText: {
+    createBtnText: {
         color: '#fff',
         fontWeight: 'bold',
         fontSize: 14,

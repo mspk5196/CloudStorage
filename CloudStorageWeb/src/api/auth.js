@@ -126,6 +126,10 @@ export const authApi = {
   refreshToken:        (t)      => api.post('/auth/refresh-token', { refreshToken: t }),
   resendVerification:  (e)      => api.post('/auth/resend-verification', { email: e }),
   requestPasswordReset:(e)      => api.post('/auth/request-password-reset', { email: e }),
+  // MFA Login Challenge & Onboarding methods
+  verifyMFA:           (params) => api.post('/auth/mfa/verify', params),
+  setupMFAOnboarding:  (params) => api.post('/auth/mfa/setup-onboarding', params),
+  confirmMFAOnboarding:(params) => api.post('/auth/mfa/confirm-onboarding', params),
 };
 
 // ── User / Profile API ──────────────────────────────────────────────────────
@@ -137,6 +141,21 @@ export const userApi = {
   updateProfile:(data)  => api.patch('/auth/profile', data),
   /** POST /api/auth/request-change-password-link — send password change email */
   changePassword:(email)=> api.post('/auth/request-change-password-link', { email }),
+};
+
+// ── User MFA Settings API ───────────────────────────────────────────────────
+
+export const mfaApi = {
+  /** GET /api/auth/mfa/status — fetch current MFA configuration status */
+  getStatus:           ()       => api.get('/auth/mfa/status'),
+  /** POST /api/auth/mfa/setup — initiate TOTP secret and QR code generation */
+  setup:               ()       => api.post('/auth/mfa/setup'),
+  /** POST /api/auth/mfa/confirm — confirm TOTP setup with 6-digit code */
+  confirm:             (code)   => api.post('/auth/mfa/confirm', { code }),
+  /** POST /api/auth/mfa/backup-codes/regenerate — generate fresh set of backup codes */
+  regenerateBackupCodes:(code)  => api.post('/auth/mfa/backup-codes/regenerate', { code }),
+  /** POST /api/auth/mfa/disable — disable MFA with code */
+  disable:             (code)   => api.post('/auth/mfa/disable', { code }),
 };
 
 export default api;

@@ -43,23 +43,34 @@ export const AuthProvider = ({ children }) => {
 
     const login = async (email, password) => {
         const result = await authService.login(email, password);
-        setTokenState(result.token);
-        setUser(result.user);
+        if (result.token) {
+            setTokenState(result.token);
+            setUser(result.user);
+        }
         return result;
     };
 
     const googleLogin = async (idToken) => {
         const result = await authService.googleLogin(idToken);
-        setTokenState(result.token);
-        setUser(result.user);
+        if (result.token) {
+            setTokenState(result.token);
+            setUser(result.user);
+        }
         return result;
     };
 
     const googleCode = async (code, redirectUri) => {
         const result = await authService.googleCode(code, redirectUri);
-        setTokenState(result.token);
-        setUser(result.user);
+        if (result.token) {
+            setTokenState(result.token);
+            setUser(result.user);
+        }
         return result;
+    };
+
+    const setSession = (newToken, newUser) => {
+        setTokenState(newToken);
+        setUser(newUser);
     };
 
     const register = async (name, email, password) => {
@@ -85,6 +96,7 @@ export const AuthProvider = ({ children }) => {
                 login,
                 googleLogin,
                 googleCode,
+                setSession,
                 register,
                 logout,
                 checkSession,
