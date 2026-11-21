@@ -10,6 +10,8 @@ import {
     Modal,
     TextInput,
     ScrollView,
+    KeyboardAvoidingView,
+    Platform,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
@@ -363,7 +365,10 @@ export default function WorkspacePage({ navigation }) {
                 animationType="fade"
                 onRequestClose={() => setCreateModalVisible(false)}
             >
-                <View style={[styles.modalOverlay, { justifyContent: 'center' }]}>
+                <KeyboardAvoidingView
+                    behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+                    style={[styles.modalOverlay, { justifyContent: 'center' }]}
+                >
                     <View style={styles.dialogCard}>
                         <Text style={styles.dialogTitle}>New Workspace</Text>
 
@@ -413,7 +418,7 @@ export default function WorkspacePage({ navigation }) {
                             </TouchableOpacity>
                         </View>
                     </View>
-                </View>
+                </KeyboardAvoidingView>
             </Modal>
 
             {/* ── Workspace Management Modal Sheet (Matching Web Tabs) ── */}
@@ -705,7 +710,10 @@ export default function WorkspacePage({ navigation }) {
                 animationType="fade"
                 onRequestClose={() => setInviteModalVisible(false)}
             >
-                <View style={[styles.modalOverlay, { justifyContent: 'center' }]}>
+                <KeyboardAvoidingView
+                    behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+                    style={[styles.modalOverlay, { justifyContent: 'center' }]}
+                >
                     <View style={styles.dialogCard}>
                         <Text style={styles.dialogTitle}>Add Member to Workspace</Text>
 
@@ -757,7 +765,7 @@ export default function WorkspacePage({ navigation }) {
                             </TouchableOpacity>
                         </View>
                     </View>
-                </View>
+                </KeyboardAvoidingView>
             </Modal>
         </SafeAreaView>
     );

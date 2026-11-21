@@ -19,5 +19,6 @@ router.post('/:id/invite', workspaceController.inviteMember);
 router.post('/invite/accept', workspaceController.acceptInvite);
 router.post('/verify-invite', workspaceController.verifyInvite);
 router.get('/:workspaceId/tasks', workspaceController.getWorkspaceTasks);
+router.post('/:workspaceId/tasks/:id/cancel', workspaceController.cancelWorkspaceTask);
 
 export default router;

@@ -10,6 +10,7 @@ router.post('/register', authLimiter, authController.register);
 router.post('/login', authLimiter, authController.login);
 router.post('/google', authLimiter, authController.googleAuth);
 router.post('/google-code', authLimiter, authController.googleCode);
+router.get('/google-callback', authController.googleCallback);
 // Public MFA challenge and onboarding routes
 router.post('/mfa/verify', authLimiter, authController.verifyMFALogin);
 router.post('/mfa/setup-onboarding', authLimiter, authController.setupMFAOnboarding);

@@ -9,6 +9,8 @@ import {
     ActivityIndicator,
     ScrollView,
     Share,
+    KeyboardAvoidingView,
+    Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
@@ -148,7 +150,10 @@ export default function ShareModal({
 
     return (
         <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-            <View style={styles.overlay}>
+            <KeyboardAvoidingView
+                behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+                style={styles.overlay}
+            >
                 <View style={[
                     styles.card,
                     {
@@ -327,7 +332,7 @@ export default function ShareModal({
                         </View>
                     </ScrollView>
                 </View>
-            </View>
+            </KeyboardAvoidingView>
         </Modal>
     );
 }

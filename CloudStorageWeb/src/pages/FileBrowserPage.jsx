@@ -364,6 +364,22 @@ export default function FileBrowserPage() {
 
   const fileInputRef = useRef(null);
   const [downloading, setDownloading] = useState(null);
+  const activeTransfersRef = useRef({});
+
+  // Listen for cancel transfer events from TransferWidget
+  useEffect(() => {
+    const handleCancel = (e) => {
+      const taskId = e.detail?.id;
+      if (taskId && activeTransfersRef.current[taskId]) {
+        try {
+          activeTransfersRef.current[taskId].abort();
+        } catch (_) {}
+        delete activeTransfersRef.current[taskId];
+      }
+    };
+    window.addEventListener('cancel-local-transfer', handleCancel);
+    return () => window.removeEventListener('cancel-local-transfer', handleCancel);
+  }, []);
 
   const [searchQuery,   setSearchQuery]   = useState('');
   const [searchResults, setSearchResults] = useState(null);
@@ -525,32 +541,45 @@ export default function FileBrowserPage() {
       const totalSize = selectedFilesList.reduce((acc, file) => acc + file.size, 0);
       const batchName = selectedFilesList.length === 1 ? selectedFilesList[0].name : `${selectedFilesList.length} files`;
 
+      const controller = new AbortController();
+      activeTransfersRef.current[localTaskId] = controller;
+
       window.dispatchEvent(new CustomEvent('local-upload', {
-        detail: { id: localTaskId, name: batchName, size: totalSize, progress: 0, status: 'PENDING' }
+        detail: { id: localTaskId, name: batchName, size: totalSize, progress: 0, status: 'PENDING', type: 'upload' }
       }));
 
       try {
         await filesApi.upload(workspaceId, selectedFilesList, selectedFolder?.id, deviceId, (progressEvent) => {
           const percentCompleted = Math.round((progressEvent.loaded * 100) / progressEvent.total);
           window.dispatchEvent(new CustomEvent('local-upload', {
-            detail: { id: localTaskId, name: batchName, size: totalSize, progress: percentCompleted, status: 'IN_PROGRESS' }
+            detail: { id: localTaskId, name: batchName, size: totalSize, progress: percentCompleted, status: 'IN_PROGRESS', type: 'upload' }
           }));
-        });
+        }, controller.signal);
         
         window.dispatchEvent(new CustomEvent('local-upload', {
-          detail: { id: localTaskId, name: batchName, size: totalSize, progress: 100, status: 'COMPLETED' }
+          detail: { id: localTaskId, name: batchName, size: totalSize, progress: 100, status: 'COMPLETED', type: 'upload' }
         }));
       } catch (err) {
+        if (controller.signal.aborted || err.name === 'CanceledError') {
+          window.dispatchEvent(new CustomEvent('local-upload', {
+            detail: { id: localTaskId, name: batchName, size: totalSize, progress: 0, status: 'CANCELLED', type: 'upload' }
+          }));
+          return;
+        }
         window.dispatchEvent(new CustomEvent('local-upload', {
-          detail: { id: localTaskId, name: batchName, size: totalSize, progress: 0, status: 'FAILED' }
+          detail: { id: localTaskId, name: batchName, size: totalSize, progress: 0, status: 'FAILED', type: 'upload' }
         }));
         throw err;
+      } finally {
+        delete activeTransfersRef.current[localTaskId];
       }
       
       const r = await filesApi.getByWorkspace(workspaceId, { folderId: selectedFolder?.id || 'root' });
       setFiles(r.data?.data || []);
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to upload files');
+      if (err.name !== 'CanceledError') {
+        alert(err.response?.data?.message || 'Failed to upload files');
+      }
     } finally {
       e.target.value = null;
     }
@@ -572,12 +601,39 @@ export default function FileBrowserPage() {
       const proceed = window.confirm("Notice: The host storage connector is offline. The download may fail if the file is not currently cached. Do you want to try anyway?");
       if (!proceed) return;
     }
+    const downloadTaskId = `download-${file.id}-${Date.now()}`;
+    const controller = new AbortController();
+    activeTransfersRef.current[downloadTaskId] = controller;
     setDownloading(file.id);
+
+    window.dispatchEvent(new CustomEvent('local-upload', {
+      detail: { id: downloadTaskId, name: file.file_name, size: file.file_size || 0, progress: 0, status: 'IN_PROGRESS', type: 'download' }
+    }));
+
     try {
-      await filesApi.download(workspaceId, file.id, file.file_name, file.file_extension);
+      await filesApi.download(workspaceId, file.id, file.file_name, file.file_extension, (progressEvent) => {
+        const pct = progressEvent.total ? Math.round((progressEvent.loaded * 100) / progressEvent.total) : 50;
+        window.dispatchEvent(new CustomEvent('local-upload', {
+          detail: { id: downloadTaskId, name: file.file_name, size: file.file_size || 0, progress: pct, status: 'IN_PROGRESS', type: 'download' }
+        }));
+      }, controller.signal);
+
+      window.dispatchEvent(new CustomEvent('local-upload', {
+        detail: { id: downloadTaskId, name: file.file_name, size: file.file_size || 0, progress: 100, status: 'COMPLETED', type: 'download' }
+      }));
     } catch (e) {
+      if (controller.signal.aborted || e.name === 'CanceledError') {
+        window.dispatchEvent(new CustomEvent('local-upload', {
+          detail: { id: downloadTaskId, name: file.file_name, size: file.file_size || 0, progress: 0, status: 'CANCELLED', type: 'download' }
+        }));
+        return;
+      }
+      window.dispatchEvent(new CustomEvent('local-upload', {
+        detail: { id: downloadTaskId, name: file.file_name, size: file.file_size || 0, progress: 0, status: 'FAILED', type: 'download' }
+      }));
       alert(e.response?.data?.message || 'Download failed');
     } finally {
+      delete activeTransfersRef.current[downloadTaskId];
       setDownloading(null);
     }
   }
@@ -1031,9 +1087,26 @@ export default function FileBrowserPage() {
                                 <EyeIcon />
                               </button>
                             )}
-                            <button onClick={() => handleDownloadFile(f)} disabled={downloading === f.id} className="p-1.5 text-slate-400 hover:text-blue-400 transition-colors cursor-pointer" title="Download">
-                              <DownloadIcon />
-                            </button>
+                            {downloading === f.id ? (
+                              <button
+                                onClick={() => {
+                                  Object.keys(activeTransfersRef.current).forEach(k => {
+                                    if (k.startsWith(`download-${f.id}`)) {
+                                      activeTransfersRef.current[k].abort();
+                                      delete activeTransfersRef.current[k];
+                                    }
+                                  });
+                                }}
+                                className="p-1.5 text-rose-500 hover:text-rose-400 transition-colors cursor-pointer"
+                                title="Cancel download"
+                              >
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="6"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                              </button>
+                            ) : (
+                              <button onClick={() => handleDownloadFile(f)} className="p-1.5 text-slate-400 hover:text-blue-400 transition-colors cursor-pointer" title="Download">
+                                <DownloadIcon />
+                              </button>
+                            )}
                             {(isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && (
                               <button onClick={() => openMoveItem(f, 'file')} className="p-1.5 text-slate-400 hover:text-slate-200 transition-colors cursor-pointer" title="Move">
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 8L22 12L18 16"/><path d="M2 12H22"/></svg>

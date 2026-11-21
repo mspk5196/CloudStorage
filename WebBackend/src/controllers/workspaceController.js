@@ -371,3 +371,17 @@ export const getWorkspaceTasks = async (req, res) => {
     return res.status(500).json({ success: false, message: 'Failed to fetch tasks' });
   }
 };
+
+export const cancelWorkspaceTask = async (req, res) => {
+  try {
+    const authUserId = getAuthUserId(req);
+    const ws = await WorkspaceModel.getById(req.params.workspaceId, authUserId);
+    if (!ws) return res.status(403).json({ success: false, message: 'Not authorized or workspace not found' });
+
+    await TaskModel.cancelTask(req.params.id);
+    return res.json({ success: true, message: 'Task cancelled successfully' });
+  } catch (err) {
+    console.error('Cancel task error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to cancel task' });
+  }
+};

@@ -67,6 +67,29 @@ class FileHandlerModule(reactContext: ReactApplicationContext) : ReactContextBas
     }
 
     /**
+     * Cancel an active download in Android DownloadManager.
+     */
+    @ReactMethod
+    fun cancelDownload(downloadId: String, promise: Promise) {
+        try {
+            val dm = reactApplicationContext.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+            if (dm == null) {
+                promise.reject("ERR_DM_UNAVAILABLE", "DownloadManager service not available on device")
+                return
+            }
+            val id = downloadId.toLongOrNull()
+            if (id != null) {
+                val removed = dm.remove(id)
+                promise.resolve(removed > 0)
+            } else {
+                promise.reject("ERR_INVALID_ID", "Invalid download ID: $downloadId")
+            }
+        } catch (e: Exception) {
+            promise.reject("ERR_CANCEL", e.message, e)
+        }
+    }
+
+    /**
      * Download file to app cache and open using Android's native app selection chooser (Open with...).
      */
     @ReactMethod

@@ -97,11 +97,11 @@ export const login = async (req, res) => {
 
 export const googleAuth = async (req, res) => {
   try {
-    const { id_token } = req.body;
-    if (!id_token) {
-      return res.status(400).json({ success: false, message: 'id_token is required' });
+    const { id_token, access_token } = req.body;
+    if (!id_token && !access_token) {
+      return res.status(400).json({ success: false, message: 'id_token or access_token is required' });
     }
-    const resp = await authclient.googleAuth({ id_token });
+    const resp = await authclient.googleAuth({ id_token, access_token });
     console.log('[GOOGLE AUTH] response:', JSON.stringify(resp, null, 2));
 
     // If MFA challenge or onboarding is required, return immediately
@@ -177,6 +177,82 @@ export const googleCode = async (req, res) => {
   } catch (err) {
     console.error('[GOOGLE CODE] failed —', err.message);
     return handleError(res, err, 'Google code exchange failed');
+  }
+};
+
+export const googleCallback = async (req, res) => {
+  try {
+    const { code } = req.query;
+    if (!code) {
+      return res.status(400).send('<h3>Google authentication error: Missing code</h3>');
+    }
+
+    const host = req.get('host') || 'localhost:3001';
+    const proto = req.protocol || 'http';
+    const redirectUri = (req.query.state && req.query.state.startsWith('http'))
+      ? req.query.state
+      : `${proto}://${host}/api/auth/google-callback`;
+
+    // Exchange the auth code for Google tokens
+    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code,
+        client_id: process.env.GOOGLE_CLIENT_ID,
+        client_secret: process.env.GOOGLE_CLIENT_SECRET,
+        redirect_uri: redirectUri,
+        grant_type: 'authorization_code',
+      }).toString(),
+    });
+    const tokenData = await tokenRes.json();
+    if (tokenData.error || !tokenData.id_token) {
+      return res.status(400).send(`<h3>Google OAuth Error: ${tokenData.error_description || tokenData.error || 'Token not received'}</h3>`);
+    }
+
+    const resp = await authclient.googleAuth({ id_token: tokenData.id_token });
+    const userToken = resp?.data?.access_token || resp?.data?.accessToken || resp?.data?.user_token || resp?.user_token || resp?.token;
+
+    if (!userToken) {
+      return res.status(400).send('<h3>Authentication failed: No user token returned</h3>');
+    }
+
+    if (resp?.data?.user) {
+      const u = resp.data.user;
+      const id = u.id || u.user_id || u.userId || u.sub;
+      const name = u.name || u.username;
+      const mail = u.email;
+      WorkspaceMemberModel.syncProfile(id, name, mail).catch(e => console.error(e));
+    }
+
+    const deepLink = `mystor://auth?token=${encodeURIComponent(userToken)}`;
+    return res.send(`
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <title>MyStor Login</title>
+          <style>
+            body { font-family: sans-serif; background: #0f172a; color: #f8fafc; text-align: center; padding: 40px 20px; }
+            .card { background: #1e293b; border-radius: 16px; padding: 30px; max-width: 400px; margin: 0 auto; border: 1px solid #334155; }
+            .btn { display: inline-block; background: #2563eb; color: #fff; padding: 12px 24px; border-radius: 10px; text-decoration: none; font-weight: bold; margin-top: 20px; }
+          </style>
+        </head>
+        <body>
+          <div class="card">
+            <h2>Authentication Successful</h2>
+            <p>Redirecting you back to MyStor App...</p>
+            <a href="${deepLink}" class="btn">Open MyStor App</a>
+          </div>
+          <script>
+            window.location.href = "${deepLink}";
+          </script>
+        </body>
+      </html>
+    `);
+  } catch (err) {
+    console.error('[GOOGLE CALLBACK] Error:', err);
+    return res.status(500).send(`<h3>Authentication error: ${err.message}</h3>`);
   }
 };
 

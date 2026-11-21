@@ -121,3 +121,4 @@ class AppReleaseModel {
 }
 
 export default AppReleaseModel;
+

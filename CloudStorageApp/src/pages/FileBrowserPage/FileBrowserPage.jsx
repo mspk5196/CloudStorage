@@ -10,6 +10,7 @@ import {
     RefreshControl,
     Modal,
     ScrollView,
+    DeviceEventEmitter,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
@@ -80,11 +81,12 @@ export default function FileBrowserPage({ route, navigation }) {
 
     // Search toggle
     const [searchVisible, setSearchVisible] = useState(false);
-    // FAB bottom menu
-    const [fabOpen, setFabOpen] = useState(false);
 
     // Item actions bottom sheet
     const [actionItem, setActionItem] = useState(null);
+
+    // Opening file loading indicator
+    const [openingFile, setOpeningFile] = useState(null);
 
     // Modals
     const [shareTarget, setShareTarget] = useState(null);
@@ -95,6 +97,8 @@ export default function FileBrowserPage({ route, navigation }) {
     const [uploadFileVisible, setUploadFileVisible] = useState(false);
     const [renameTarget, setRenameTarget] = useState(null);
     const [viewingFile, setViewingFile] = useState(null);
+    const [activeDownload, setActiveDownload] = useState(null); // { downloadId, name }
+    const downloadTimerRef = useRef(null);
 
     const { themeColors } = useTheme();
     const styles = getStyles(themeColors);
@@ -192,11 +196,14 @@ export default function FileBrowserPage({ route, navigation }) {
 
     const performOpenInDefaultApp = async (file) => {
         try {
+            setOpeningFile(file);
             const token = await getAuthToken();
             const inlineUrl = `${API_URL}/files/workspace/${selectedWorkspace.id}/${file.id}/download?inline=true&token=${token}`;
             await nativeFileService.openInDefaultApp(inlineUrl, file.name, file.mimeType);
         } catch (e) {
             Alert.alert('Open Failed', e.message || 'Could not open file in device selection tool');
+        } finally {
+            setOpeningFile(null);
         }
     };
 
@@ -232,14 +239,37 @@ export default function FileBrowserPage({ route, navigation }) {
         performDownload(file);
     };
 
+    const trackActiveDownload = (downloadId, name) => {
+        if (!downloadId) return;
+        if (downloadTimerRef.current) clearTimeout(downloadTimerRef.current);
+        setActiveDownload({ downloadId, name });
+        // Auto-dismiss floating banner after 30s as Android notification manages background progress
+        downloadTimerRef.current = setTimeout(() => {
+            setActiveDownload(null);
+            downloadTimerRef.current = null;
+        }, 30000);
+    };
+
+    const handleCancelActiveDownload = async () => {
+        if (!activeDownload) return;
+        const { downloadId, name } = activeDownload;
+        if (downloadTimerRef.current) clearTimeout(downloadTimerRef.current);
+        setActiveDownload(null);
+        await nativeFileService.cancelDownload(downloadId);
+        Alert.alert('Download Cancelled', `Download of "${name}" was cancelled.`);
+    };
+
     const performDownload = async (file) => {
         try {
             const token = await getAuthToken();
             const downloadUrl = `${API_URL}/files/workspace/${selectedWorkspace.id}/${file.id}/download?token=${token}`;
-            await nativeFileService.downloadFile(downloadUrl, file.name, file.mimeType, {
+            const res = await nativeFileService.downloadFile(downloadUrl, file.name, file.mimeType, {
                 size: file.size,
                 workspaceName: selectedWorkspace?.name,
             });
+            if (res?.downloadId) {
+                trackActiveDownload(res.downloadId, file.name);
+            }
         } catch (e) {
             Alert.alert('Download Error', e.message || 'Could not start download');
         }
@@ -256,7 +286,10 @@ export default function FileBrowserPage({ route, navigation }) {
             return;
         }
         try {
-            await fileService.downloadFolder(selectedWorkspace.id, folder.id, folder.name);
+            const res = await fileService.downloadFolder(selectedWorkspace.id, folder.id, folder.name);
+            if (res?.downloadId) {
+                trackActiveDownload(res.downloadId, `${folder.name}.zip`);
+            }
         } catch (e) {
             Alert.alert('Download Error', e.message || 'Could not download folder as zip');
         }
@@ -277,16 +310,20 @@ export default function FileBrowserPage({ route, navigation }) {
         if (selectedItems.length === 0) return;
 
         try {
+            let res;
             if (selectedItems.length === 1 && selectedItems[0].isFolder) {
-                await fileService.downloadFolder(selectedWorkspace.id, selectedItems[0].id, selectedItems[0].name);
+                res = await fileService.downloadFolder(selectedWorkspace.id, selectedItems[0].id, selectedItems[0].name);
             } else if (selectedItems.length === 1 && !selectedItems[0].isFolder) {
-                await performDownload(selectedItems[0]);
+                res = await performDownload(selectedItems[0]);
             } else {
                 const fileIds = selectedItems.filter(i => !i.isFolder).map(i => i.id);
                 const folderIds = selectedItems.filter(i => i.isFolder).map(i => i.id);
                 const currentName = currentFolder?.name || selectedWorkspace.name || 'files';
                 const zipName = `${currentName.replace(/[^a-zA-Z0-9_-]/g, '_')}_archive.zip`;
-                await fileService.downloadBatch(selectedWorkspace.id, fileIds, folderIds, zipName);
+                res = await fileService.downloadBatch(selectedWorkspace.id, fileIds, folderIds, zipName);
+            }
+            if (res?.downloadId) {
+                trackActiveDownload(res.downloadId, 'Archive.zip');
             }
             setSelectionMode(false);
             setSelectedIds(new Set());
@@ -343,11 +380,25 @@ export default function FileBrowserPage({ route, navigation }) {
         setUploadFileVisible(true);
     };
 
-    const handleConfirmUploadFile = async (fileObj) => {
+    const handleConfirmUploadFile = async (files, abortSignal) => {
         if (!selectedWorkspace?.id) return;
-        await fileService.uploadFile(selectedWorkspace.id, fileObj, currentFolderId);
+        await fileService.uploadFiles(selectedWorkspace.id, files, currentFolderId, null, abortSignal);
         loadFiles();
     };
+
+    // Listen to center plus button in bottom tab bar
+    useEffect(() => {
+        const subFolder = DeviceEventEmitter.addListener('TRIGGER_CREATE_FOLDER', () => {
+            handleCreateFolder();
+        });
+        const subUpload = DeviceEventEmitter.addListener('TRIGGER_UPLOAD_FILE', () => {
+            handleUploadFile();
+        });
+        return () => {
+            subFolder.remove();
+            subUpload.remove();
+        };
+    }, [handleCreateFolder, handleUploadFile]);
 
     // ── Rename ──
     const handleConfirmRename = async (newName) => {
@@ -432,6 +483,7 @@ export default function FileBrowserPage({ route, navigation }) {
     const renderItem = ({ item }) => {
         const isSelected = selectedIds.has(item.id);
         const iconMeta = getFileIconMeta(item);
+        const isOpeningThis = openingFile?.id === item.id;
 
         return (
             <TouchableOpacity
@@ -466,7 +518,11 @@ export default function FileBrowserPage({ route, navigation }) {
                 ) : null}
 
                 <View style={[styles.iconBox, { backgroundColor: item.isFolder ? 'rgba(245, 158, 11, 0.12)' : 'rgba(59, 130, 246, 0.1)' }]}>
-                    <Icon name={iconMeta.name} size={24} color={iconMeta.color} />
+                    {isOpeningThis ? (
+                        <ActivityIndicator size="small" color={themeColors.primary} />
+                    ) : (
+                        <Icon name={iconMeta.name} size={24} color={iconMeta.color} />
+                    )}
                 </View>
 
                 <View style={styles.fileDetails}>
@@ -479,9 +535,19 @@ export default function FileBrowserPage({ route, navigation }) {
                     <TouchableOpacity
                         style={styles.openBadge}
                         onPress={() => handleOpenInDefaultApp(item)}
+                        disabled={isOpeningThis}
                     >
-                        <Icon name="open-in-new" size={12} color={themeColors.primaryLight} style={{ marginRight: 4 }} />
-                        <Text style={styles.openBadgeText}>Open</Text>
+                        {isOpeningThis ? (
+                            <>
+                                <ActivityIndicator size="small" color={themeColors.primaryLight} style={{ marginRight: 4 }} />
+                                <Text style={styles.openBadgeText}>Opening...</Text>
+                            </>
+                        ) : (
+                            <>
+                                <Icon name="open-in-new" size={12} color={themeColors.primaryLight} style={{ marginRight: 4 }} />
+                                <Text style={styles.openBadgeText}>Open</Text>
+                            </>
+                        )}
                     </TouchableOpacity>
                 ) : null}
 
@@ -532,6 +598,15 @@ export default function FileBrowserPage({ route, navigation }) {
                                 size={19}
                                 color={(searchVisible || searchQuery.length > 0) ? '#ffffff' : themeColors.text}
                             />
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            style={styles.headerIconBtn}
+                            onPress={() => navigation.navigate('Shared')}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                            activeOpacity={0.7}
+                        >
+                            <Icon name="share-variant-outline" size={19} color={themeColors.text} />
                         </TouchableOpacity>
 
                         <TouchableOpacity
@@ -1056,77 +1131,93 @@ export default function FileBrowserPage({ route, navigation }) {
                 themeColors={themeColors}
             />
 
-            {/* Floating Action Button (FAB) */}
-            {!selectionMode && (
-                <TouchableOpacity
-                    style={[styles.fab, { bottom: Math.max(insets.bottom + 16, 24) }]}
-                    onPress={() => setFabOpen(true)}
-                    activeOpacity={0.85}
-                >
-                    <Icon name="plus" size={28} color="#ffffff" />
-                </TouchableOpacity>
+            {/* Active In-Progress Download Banner with Cancel Option */}
+            {activeDownload && (
+                <View style={{
+                    position: 'absolute',
+                    bottom: 24,
+                    left: 16,
+                    right: 16,
+                    backgroundColor: themeColors.card || '#1e293b',
+                    borderColor: themeColors.primary || '#3b82f6',
+                    borderWidth: 1,
+                    borderRadius: 14,
+                    paddingHorizontal: 16,
+                    paddingVertical: 12,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    elevation: 10,
+                    shadowColor: '#000',
+                    shadowOffset: { width: 0, height: 4 },
+                    shadowOpacity: 0.35,
+                    shadowRadius: 6,
+                    zIndex: 99,
+                }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: 10 }}>
+                        <ActivityIndicator size="small" color={themeColors.primary || '#3b82f6'} style={{ marginRight: 10 }} />
+                        <View style={{ flex: 1 }}>
+                            <Text style={{ color: themeColors.text || '#fff', fontSize: 13, fontWeight: '600' }} numberOfLines={1}>
+                                Downloading {activeDownload.name}
+                            </Text>
+                            <Text style={{ color: themeColors.textMuted || '#94a3b8', fontSize: 11, marginTop: 1 }}>
+                                Saving to Downloads directory
+                            </Text>
+                        </View>
+                    </View>
+                    <TouchableOpacity
+                        onPress={handleCancelActiveDownload}
+                        style={{
+                            paddingVertical: 6,
+                            paddingHorizontal: 12,
+                            borderRadius: 8,
+                            backgroundColor: 'rgba(239, 68, 68, 0.15)',
+                            borderWidth: 1,
+                            borderColor: 'rgba(239, 68, 68, 0.3)',
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                        }}
+                    >
+                        <Icon name="close" size={14} color="#ef4444" style={{ marginRight: 4 }} />
+                        <Text style={{ color: '#ef4444', fontSize: 12, fontWeight: '700' }}>Cancel</Text>
+                    </TouchableOpacity>
+                </View>
             )}
 
-            {/* FAB Bottom Menu Sheet */}
+            {/* Opening File Full-Screen Loading Modal */}
             <Modal
-                visible={fabOpen}
+                visible={!!openingFile}
                 transparent
                 animationType="fade"
-                onRequestClose={() => setFabOpen(false)}
+                statusBarTranslucent
+                onRequestClose={() => setOpeningFile(null)}
             >
-                <TouchableOpacity
-                    style={styles.fabSheetOverlay}
-                    activeOpacity={1}
-                    onPress={() => setFabOpen(false)}
-                >
-                    <View
-                        style={[
-                            styles.fabSheetContent,
-                            { paddingBottom: Math.max(insets.bottom + 20, 28) }
-                        ]}
-                    >
-                        <View style={styles.fabSheetHeader}>
-                            <Text style={styles.fabSheetTitle}>Create or Add New</Text>
-                            <TouchableOpacity onPress={() => setFabOpen(false)}>
-                                <Icon name="close" size={20} color={themeColors.textMuted} />
-                            </TouchableOpacity>
+                <View style={styles.openingLoaderBackdrop}>
+                    <View style={styles.openingLoaderCard}>
+                        <View style={styles.openingLoaderIconWrapper}>
+                            <ActivityIndicator size="large" color={themeColors.primary} />
                         </View>
-
+                        <Text style={styles.openingLoaderTitle}>Opening File</Text>
+                        <Text style={styles.openingLoaderSubtitle} numberOfLines={2}>
+                            {openingFile?.name}
+                        </Text>
+                        <Text style={styles.openingLoaderHint}>Launching in your device default viewer...</Text>
                         <TouchableOpacity
-                            style={styles.fabActionRow}
-                            onPress={() => {
-                                setFabOpen(false);
-                                handleCreateFolder();
+                            style={{
+                                marginTop: 16,
+                                paddingVertical: 8,
+                                paddingHorizontal: 20,
+                                borderRadius: 10,
+                                backgroundColor: 'rgba(239, 68, 68, 0.15)',
+                                borderWidth: 1,
+                                borderColor: 'rgba(239, 68, 68, 0.3)',
                             }}
+                            onPress={() => setOpeningFile(null)}
                         >
-                            <View style={[styles.fabActionIconBox, { backgroundColor: 'rgba(245, 158, 11, 0.12)' }]}>
-                                <Icon name="folder-plus-outline" size={24} color="#f59e0b" />
-                            </View>
-                            <View style={styles.fabActionTextCol}>
-                                <Text style={styles.fabActionLabel}>New Folder</Text>
-                                <Text style={styles.fabActionSub}>Create a subfolder in this directory</Text>
-                            </View>
-                            <Icon name="chevron-right" size={20} color={themeColors.textMuted} />
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                            style={[styles.fabActionRow, { borderBottomWidth: 0 }]}
-                            onPress={() => {
-                                setFabOpen(false);
-                                handleUploadFile();
-                            }}
-                        >
-                            <View style={[styles.fabActionIconBox, { backgroundColor: 'rgba(59, 130, 246, 0.12)' }]}>
-                                <Icon name="cloud-upload-outline" size={24} color="#3b82f6" />
-                            </View>
-                            <View style={styles.fabActionTextCol}>
-                                <Text style={styles.fabActionLabel}>Upload File</Text>
-                                <Text style={styles.fabActionSub}>Browse device and upload documents or media</Text>
-                            </View>
-                            <Icon name="chevron-right" size={20} color={themeColors.textMuted} />
+                            <Text style={{ color: '#ef4444', fontWeight: '600', fontSize: 13 }}>Cancel</Text>
                         </TouchableOpacity>
                     </View>
-                </TouchableOpacity>
+                </View>
             </Modal>
         </SafeAreaView>
     );

@@ -17,13 +17,14 @@ import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { GoogleSignin, statusCodes } from '@react-native-google-signin/google-signin';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
-import { HOST_IP } from '../../utils/env';
+import { HOST_IP, API_URL } from '../../utils/env';
 import { authService } from '../../services/authService';
 import { getStyles } from './LoginPage.styles';
 
 export default function LoginPage({ navigation }) {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
+    const [showPassword, setShowPassword] = useState(false);
     const [submitting, setSubmitting] = useState(false);
     const [googleSubmitting, setGoogleSubmitting] = useState(false);
 
@@ -47,7 +48,8 @@ export default function LoginPage({ navigation }) {
         try {
             GoogleSignin.configure({
                 webClientId: GOOGLE_CLIENT_ID,
-                offlineAccess: true,
+                offlineAccess: false,
+                scopes: ['email', 'profile'],
             });
         } catch (e) {
             console.log('GoogleSignin configure error:', e);
@@ -92,8 +94,8 @@ export default function LoginPage({ navigation }) {
     };
 
     const launchBrowserOAuth = async () => {
-        const redirectUri = `http://${HOST_IP}:3001/api/auth/google-callback`;
-        const oauthUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${GOOGLE_CLIENT_ID}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=openid%20email%20profile&prompt=select_account`;
+        const redirectUri = `${API_URL}/auth/google-callback`;
+        const oauthUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${GOOGLE_CLIENT_ID}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=openid%20email%20profile&state=${encodeURIComponent(redirectUri)}&prompt=select_account`;
         await Linking.openURL(oauthUrl);
     };
 
@@ -104,13 +106,25 @@ export default function LoginPage({ navigation }) {
             // Clear any cached session so Google forces account selection dialog
             await GoogleSignin.signOut().catch(() => {});
             const response = await GoogleSignin.signIn();
-            const idToken = response.data?.idToken || response.idToken;
 
-            if (!idToken) {
-                throw new Error('Could not retrieve Google ID Token.');
+            let idToken = response.data?.idToken || response.idToken;
+            let accessToken = response.data?.accessToken || response.accessToken;
+
+            if (!idToken || !accessToken) {
+                try {
+                    const tokens = await GoogleSignin.getTokens();
+                    if (!idToken && tokens?.idToken) idToken = tokens.idToken;
+                    if (!accessToken && tokens?.accessToken) accessToken = tokens.accessToken;
+                } catch (tokErr) {
+                    console.log('GoogleSignin getTokens error:', tokErr);
+                }
             }
 
-            const result = await googleLogin(idToken);
+            if (!idToken && !accessToken) {
+                throw new Error('Could not retrieve Google credentials.');
+            }
+
+            const result = await googleLogin(idToken, accessToken);
 
             if (result.mfaRequired) {
                 setMfaToken(result.mfaToken);
@@ -143,14 +157,11 @@ export default function LoginPage({ navigation }) {
                 String(error.message).includes('DEVELOPER_ERROR') ||
                 String(error.message).includes('10')
             ) {
-                console.log('DEVELOPER_ERROR detected (SHA-1 missing in Google Cloud Console). Falling back to browser OAuth...');
+                console.log('DEVELOPER_ERROR detected. Falling back to browser OAuth...');
                 try {
                     await launchBrowserOAuth();
                 } catch (browserErr) {
-                    Alert.alert(
-                        'Developer Setup Required',
-                        'Google Play Services returned DEVELOPER_ERROR.\n\nTo enable native Google login, register this app SHA-1 fingerprint in Google Cloud Console:\n\n5E:8F:16:06:2E:A3:CD:2C:4A:0D:54:78:76:BA:A6:F3:8C:AB:F6:25'
-                    );
+                    Alert.alert('Google Sign-In', browserErr.message || 'Could not open browser');
                 }
             } else {
                 // Fallback to browser OAuth on any unhandled error
@@ -215,7 +226,7 @@ export default function LoginPage({ navigation }) {
                 style={{ flex: 1 }}
                 behavior={Platform.OS === 'ios' ? 'padding' : undefined}
             >
-                <ScrollView contentContainerStyle={styles.scrollContent}>
+                <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
                 <View style={styles.headerContainer}>
                     <Image
                         source={require('../../assets/logo.png')}
@@ -387,25 +398,43 @@ export default function LoginPage({ navigation }) {
                             </View>
 
                             <Text style={styles.label}>Email Address</Text>
-                            <TextInput
-                                style={styles.input}
-                                placeholder="you@example.com"
-                                placeholderTextColor={themeColors.textMuted}
-                                value={email}
-                                onChangeText={setEmail}
-                                keyboardType="email-address"
-                                autoCapitalize="none"
-                            />
+                            <View style={styles.inputContainer}>
+                                <Icon name="email-outline" size={20} color={themeColors.textMuted} />
+                                <TextInput
+                                    style={styles.inputWithIcon}
+                                    placeholder="you@example.com"
+                                    placeholderTextColor={themeColors.textMuted}
+                                    value={email}
+                                    onChangeText={setEmail}
+                                    keyboardType="email-address"
+                                    autoCapitalize="none"
+                                    autoCorrect={false}
+                                />
+                            </View>
 
                             <Text style={styles.label}>Password</Text>
-                            <TextInput
-                                style={styles.input}
-                                placeholder="••••••••"
-                                placeholderTextColor={themeColors.textMuted}
-                                value={password}
-                                onChangeText={setPassword}
-                                secureTextEntry
-                            />
+                            <View style={styles.inputContainer}>
+                                <Icon name="lock-outline" size={20} color={themeColors.textMuted} />
+                                <TextInput
+                                    style={styles.inputWithIcon}
+                                    placeholder="••••••••"
+                                    placeholderTextColor={themeColors.textMuted}
+                                    value={password}
+                                    onChangeText={setPassword}
+                                    secureTextEntry={!showPassword}
+                                />
+                                <TouchableOpacity
+                                    style={styles.eyeBtn}
+                                    onPress={() => setShowPassword(!showPassword)}
+                                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                >
+                                    <Icon
+                                        name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                                        size={20}
+                                        color={themeColors.textMuted}
+                                    />
+                                </TouchableOpacity>
+                            </View>
 
                             <TouchableOpacity
                                 style={styles.forgotBtn}

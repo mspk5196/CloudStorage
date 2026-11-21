@@ -45,7 +45,19 @@ export default function DownloadsPage({ navigation }) {
         loadDownloads();
     }, [loadDownloads]);
 
+    const handleCancelDownload = async (item) => {
+        if (item.downloadId) {
+            await nativeFileService.cancelDownload(item.downloadId);
+        }
+        await downloadsService.updateStatus(item.id, 'CANCELLED');
+        loadDownloads();
+    };
+
     const handleOpenFile = (item) => {
+        if (item.status === 'DOWNLOADING') {
+            Alert.alert('Download In Progress', `"${item.name}" is currently downloading. You can cancel it or wait for completion.`);
+            return;
+        }
         if (!item?.url) {
             Alert.alert('Cannot Open', 'File download record has no source URL.');
             return;
@@ -105,22 +117,33 @@ export default function DownloadsPage({ navigation }) {
             ? { name: 'folder-zip', color: '#eab308' }
             : getFileIconMeta({ name: item.name, isFolder: false });
 
+        const isDownloading = item.status === 'DOWNLOADING';
+        const isCancelled = item.status === 'CANCELLED';
         const dateStr = item.downloadedAt ? new Date(item.downloadedAt).toLocaleDateString() : 'Recent';
 
         return (
             <TouchableOpacity
-                style={styles.downloadCard}
+                style={[
+                    styles.downloadCard,
+                    isCancelled && { opacity: 0.65 },
+                ]}
                 activeOpacity={0.7}
                 onPress={() => handleOpenFile(item)}
             >
-                <View style={[styles.iconBox, { backgroundColor: isZip ? 'rgba(234, 179, 8, 0.12)' : 'rgba(59, 130, 246, 0.1)' }]}>
-                    <Icon name={iconMeta.name} size={24} color={iconMeta.color} />
+                <View style={[styles.iconBox, { backgroundColor: isZip ? 'rgba(234, 179, 8, 0.12)' : isCancelled ? 'rgba(239, 68, 68, 0.1)' : 'rgba(59, 130, 246, 0.1)' }]}>
+                    {isDownloading ? (
+                        <ActivityIndicator size="small" color={themeColors.primary || '#3b82f6'} />
+                    ) : (
+                        <Icon name={isCancelled ? 'close-circle-outline' : iconMeta.name} size={24} color={isCancelled ? '#ef4444' : iconMeta.color} />
+                    )}
                 </View>
 
                 <View style={styles.fileDetails}>
                     <Text style={styles.fileName} numberOfLines={1}>{item.name}</Text>
                     <View style={styles.metaRow}>
-                        <Text style={styles.fileMeta}>{item.size} • {dateStr}</Text>
+                        <Text style={[styles.fileMeta, isCancelled && { color: '#ef4444' }]}>
+                            {isDownloading ? 'Downloading…' : isCancelled ? 'Cancelled' : `${item.size} • ${dateStr}`}
+                        </Text>
                         {item.workspaceName ? (
                             <View style={styles.workspaceTag}>
                                 <Text style={styles.workspaceTagText}>{item.workspaceName}</Text>
@@ -130,13 +153,34 @@ export default function DownloadsPage({ navigation }) {
                 </View>
 
                 <View style={styles.actionGroup}>
-                    <TouchableOpacity
-                        style={styles.actionBtn}
-                        onPress={() => handleShare(item)}
-                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                    >
-                        <Icon name="share-variant-outline" size={17} color={themeColors.textMuted} />
-                    </TouchableOpacity>
+                    {isDownloading ? (
+                        <TouchableOpacity
+                            style={{
+                                paddingHorizontal: 10,
+                                paddingVertical: 5,
+                                borderRadius: 8,
+                                backgroundColor: 'rgba(239, 68, 68, 0.15)',
+                                borderWidth: 1,
+                                borderColor: 'rgba(239, 68, 68, 0.3)',
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                marginRight: 6,
+                            }}
+                            onPress={() => handleCancelDownload(item)}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        >
+                            <Icon name="close" size={13} color="#ef4444" style={{ marginRight: 3 }} />
+                            <Text style={{ color: '#ef4444', fontSize: 11, fontWeight: '700' }}>Cancel</Text>
+                        </TouchableOpacity>
+                    ) : (
+                        <TouchableOpacity
+                            style={styles.actionBtn}
+                            onPress={() => handleShare(item)}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        >
+                            <Icon name="share-variant-outline" size={17} color={themeColors.textMuted} />
+                        </TouchableOpacity>
+                    )}
                     <TouchableOpacity
                         style={styles.actionBtn}
                         onPress={() => handleRemoveItem(item.id, item.name)}

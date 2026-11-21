@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { Linking } from 'react-native';
 import { GoogleSignin } from '@react-native-google-signin/google-signin';
-import { getAuthToken } from '../services/api';
+import { getAuthToken, setAuthToken } from '../services/api';
 import { authService } from '../services/authService';
 
 const AuthContext = createContext(null);
@@ -10,8 +11,32 @@ export const AuthProvider = ({ children }) => {
     const [token, setTokenState] = useState(null);
     const [loading, setLoading] = useState(true);
 
+    const handleDeepLink = async (url) => {
+        if (!url || !url.startsWith('mystor://auth')) return;
+        try {
+            const queryPart = url.split('?')[1];
+            if (queryPart) {
+                const params = new URLSearchParams(queryPart);
+                const userToken = params.get('token');
+                if (userToken) {
+                    await setAuthToken(userToken);
+                    setTokenState(userToken);
+                    const profile = await authService.getProfile().catch(() => ({}));
+                    setUser(profile);
+                }
+            }
+        } catch (e) {
+            console.error('Deep link auth error:', e);
+        }
+    };
+
     useEffect(() => {
         checkSession();
+
+        // Listen for deep link redirects
+        Linking.getInitialURL().then(handleDeepLink).catch(() => {});
+        const sub = Linking.addEventListener('url', ({ url }) => handleDeepLink(url));
+        return () => sub.remove();
     }, []);
 
     const checkSession = async () => {
@@ -50,8 +75,8 @@ export const AuthProvider = ({ children }) => {
         return result;
     };
 
-    const googleLogin = async (idToken) => {
-        const result = await authService.googleLogin(idToken);
+    const googleLogin = async (idToken, accessToken = null) => {
+        const result = await authService.googleLogin(idToken, accessToken);
         if (result.token) {
             setTokenState(result.token);
             setUser(result.user);

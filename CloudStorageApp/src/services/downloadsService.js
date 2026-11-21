@@ -21,17 +21,19 @@ export const downloadsService = {
     /**
      * Record a new downloaded file or zip archive
      */
-    addDownload: async ({ id, name, size = '--', mimeType = null, workspaceName = null, url = null }) => {
+    addDownload: async ({ id, downloadId = null, name, size = '--', mimeType = null, workspaceName = null, url = null, status = 'DOWNLOADING' }) => {
         try {
             const existing = await downloadsService.getDownloads();
             const newItem = {
                 id: id || `${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+                downloadId: downloadId ? String(downloadId) : null,
                 name: name || 'Downloaded file',
                 size: size || '--',
                 mimeType: mimeType || 'application/octet-stream',
                 workspaceName: workspaceName || 'Cloud Storage',
                 downloadedAt: new Date().toISOString(),
                 url: url || null,
+                status: status || 'DOWNLOADING',
             };
 
             // Avoid duplicate by id or name
@@ -42,6 +44,26 @@ export const downloadsService = {
         } catch (e) {
             console.error('Failed to record download:', e);
             return null;
+        }
+    },
+
+    /**
+     * Update the status of a download (e.g. 'COMPLETED', 'CANCELLED')
+     */
+    updateStatus: async (identifier, status) => {
+        try {
+            const existing = await downloadsService.getDownloads();
+            const updated = existing.map(item => {
+                if (item.id === identifier || (item.downloadId && item.downloadId === String(identifier))) {
+                    return { ...item, status };
+                }
+                return item;
+            });
+            await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+            return true;
+        } catch (e) {
+            console.error('Failed to update download status:', e);
+            return false;
         }
     },
 

@@ -4,8 +4,22 @@ export const getStyles = (colors) => StyleSheet.create({
     container: {
         flex: 1,
         backgroundColor: colors.bg,
+    },
+    scrollContent: {
         padding: 24,
         justifyContent: 'center',
+        flexGrow: 1,
+    },
+    backHeaderBtn: {
+        width: 38,
+        height: 38,
+        borderRadius: 19,
+        backgroundColor: colors.card,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderWidth: 1,
+        borderColor: colors.border,
+        marginBottom: 16,
     },
     headerContainer: {
         alignItems: 'center',
@@ -43,6 +57,22 @@ export const getStyles = (colors) => StyleSheet.create({
         fontSize: 15,
         borderWidth: 1,
         borderColor: colors.inputBorder,
+    },
+    inputContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: colors.inputBg,
+        borderRadius: 10,
+        paddingHorizontal: 12,
+        borderWidth: 1,
+        borderColor: colors.inputBorder,
+    },
+    inputWithIcon: {
+        flex: 1,
+        paddingVertical: 12,
+        paddingHorizontal: 8,
+        color: colors.text,
+        fontSize: 15,
     },
     button: {
         backgroundColor: colors.primary,

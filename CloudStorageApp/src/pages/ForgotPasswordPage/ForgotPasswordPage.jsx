@@ -6,7 +6,12 @@ import {
     TouchableOpacity,
     ActivityIndicator,
     Alert,
+    KeyboardAvoidingView,
+    Platform,
+    ScrollView,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { authService } from '../../services/authService';
 import { useTheme } from '../../context/ThemeContext';
 import { getStyles } from './ForgotPasswordPage.styles';
@@ -40,43 +45,67 @@ export default function ForgotPasswordPage({ navigation }) {
     };
 
     return (
-        <View style={styles.container}>
-            <View style={styles.headerContainer}>
-                <Text style={styles.title}>Reset Password</Text>
-                <Text style={styles.subtitle}>Enter your email to receive a password reset link</Text>
-            </View>
+        <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
+            <KeyboardAvoidingView
+                style={{ flex: 1 }}
+                behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            >
+                <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+                    <TouchableOpacity
+                        style={styles.backHeaderBtn}
+                        onPress={() => navigation.goBack()}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        activeOpacity={0.7}
+                    >
+                        <Icon name="arrow-left" size={20} color={themeColors.text} />
+                    </TouchableOpacity>
 
-            <View style={styles.formCard}>
-                <Text style={styles.label}>Email Address</Text>
-                <TextInput
-                    style={styles.input}
-                    placeholder="you@example.com"
-                    placeholderTextColor={themeColors.textMuted}
-                    value={email}
-                    onChangeText={setEmail}
-                    keyboardType="email-address"
-                    autoCapitalize="none"
-                />
+                    <View style={styles.headerContainer}>
+                        <Text style={styles.title}>Reset Password</Text>
+                        <Text style={styles.subtitle}>Enter your email to receive a password reset link</Text>
+                    </View>
 
-                <TouchableOpacity
-                    style={[styles.button, submitting && styles.buttonDisabled]}
-                    onPress={handleReset}
-                    disabled={submitting}
-                >
-                    {submitting ? (
-                        <ActivityIndicator color="#fff" />
-                    ) : (
-                        <Text style={styles.buttonText}>Send Reset Link</Text>
-                    )}
-                </TouchableOpacity>
+                    <View style={styles.formCard}>
+                        <Text style={styles.label}>Email Address</Text>
+                        <View style={styles.inputContainer}>
+                            <Icon name="email-outline" size={20} color={themeColors.textMuted} />
+                            <TextInput
+                                style={styles.inputWithIcon}
+                                placeholder="you@example.com"
+                                placeholderTextColor={themeColors.textMuted}
+                                value={email}
+                                onChangeText={setEmail}
+                                keyboardType="email-address"
+                                autoCapitalize="none"
+                                autoCorrect={false}
+                            />
+                        </View>
 
-                <TouchableOpacity
-                    style={styles.backBtn}
-                    onPress={() => navigation.goBack()}
-                >
-                    <Text style={styles.backText}>← Back to Login</Text>
-                </TouchableOpacity>
-            </View>
-        </View>
+                        <TouchableOpacity
+                            style={[styles.button, submitting && styles.buttonDisabled]}
+                            onPress={handleReset}
+                            disabled={submitting}
+                        >
+                            {submitting ? (
+                                <ActivityIndicator color="#fff" />
+                            ) : (
+                                <Text style={styles.buttonText}>Send Reset Link</Text>
+                            )}
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            style={styles.backBtn}
+                            onPress={() => navigation.goBack()}
+                            activeOpacity={0.7}
+                        >
+                            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
+                                <Icon name="arrow-left" size={16} color={themeColors.textSecondary} style={{ marginRight: 6 }} />
+                                <Text style={styles.backText}>Back to Login</Text>
+                            </View>
+                        </TouchableOpacity>
+                    </View>
+                </ScrollView>
+            </KeyboardAvoidingView>
+        </SafeAreaView>
     );
 }

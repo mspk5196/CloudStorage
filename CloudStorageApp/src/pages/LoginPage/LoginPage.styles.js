@@ -98,6 +98,25 @@ export const getStyles = (colors) => StyleSheet.create({
         borderWidth: 1,
         borderColor: colors.inputBorder,
     },
+    inputContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: colors.inputBg,
+        borderRadius: 10,
+        paddingHorizontal: 12,
+        borderWidth: 1,
+        borderColor: colors.inputBorder,
+    },
+    inputWithIcon: {
+        flex: 1,
+        paddingVertical: 12,
+        paddingHorizontal: 8,
+        color: colors.text,
+        fontSize: 15,
+    },
+    eyeBtn: {
+        padding: 6,
+    },
     forgotBtn: {
         alignSelf: 'flex-end',
         marginVertical: 12,

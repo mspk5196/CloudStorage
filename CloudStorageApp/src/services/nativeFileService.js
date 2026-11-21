@@ -9,31 +9,50 @@ export const nativeFileService = {
      * Shows system notification and saves directly to user's Downloads folder.
      */
     downloadFile: async (url, fileName, mimeType = null, meta = {}) => {
+        let downloadId = null;
+        if (FileHandler && FileHandler.downloadFile) {
+            try {
+                downloadId = await FileHandler.downloadFile(url, fileName, mimeType);
+            } catch (err) {
+                console.error('[NativeFileService] DownloadManager error:', err);
+            }
+        }
+
         // Record in downloads history
-        downloadsService.addDownload({
+        await downloadsService.addDownload({
+            downloadId,
             name: fileName,
             size: meta.size || '--',
             mimeType: mimeType || 'application/octet-stream',
             workspaceName: meta.workspaceName || 'MyStor',
             url,
+            status: downloadId ? 'DOWNLOADING' : 'COMPLETED',
         }).catch(() => {});
 
-        if (FileHandler && FileHandler.downloadFile) {
-            try {
-                await FileHandler.downloadFile(url, fileName, mimeType);
-                Alert.alert(
-                    'Download Started',
-                    `"${fileName}" is downloading in the background. Check your notification panel for progress.`,
-                    [{ text: 'OK' }]
-                );
-                return true;
-            } catch (err) {
-                console.error('[NativeFileService] DownloadManager error:', err);
-            }
+        if (downloadId) {
+            return { success: true, downloadId, fileName };
         }
+
         // Fallback to opening URL if native module is not ready
         await Linking.openURL(url);
-        return true;
+        return { success: true, downloadId: null, fileName };
+    },
+
+    /**
+     * Cancel an active download via Android DownloadManager.
+     */
+    cancelDownload: async (downloadId) => {
+        if (!downloadId) return false;
+        try {
+            if (FileHandler && FileHandler.cancelDownload) {
+                await FileHandler.cancelDownload(String(downloadId));
+            }
+            await downloadsService.updateStatus(downloadId, 'CANCELLED');
+            return true;
+        } catch (err) {
+            console.error('[NativeFileService] cancelDownload error:', err);
+            return false;
+        }
     },
 
     /**

@@ -71,13 +71,16 @@ export const fileService = {
         return res.data || res;
     },
 
-    // Upload file to PostgreSQL DB / Workspace Storage
-    uploadFile: async (workspaceId, fileObj, folderId = null, deviceId = null) => {
+    // Upload file(s) to PostgreSQL DB / Workspace Storage
+    uploadFiles: async (workspaceId, fileOrFiles, folderId = null, deviceId = null, abortSignal = null) => {
+        const files = Array.isArray(fileOrFiles) ? fileOrFiles : [fileOrFiles];
         const formData = new FormData();
-        formData.append('files', {
-            uri: fileObj.uri,
-            name: fileObj.name || 'document.pdf',
-            type: fileObj.type || 'application/octet-stream',
+        files.forEach((fileObj) => {
+            formData.append('files', {
+                uri: fileObj.uri,
+                name: fileObj.name || 'document',
+                type: fileObj.type || 'application/octet-stream',
+            });
         });
         if (folderId) formData.append('folderId', folderId);
         if (deviceId) formData.append('deviceId', deviceId);
@@ -85,6 +88,7 @@ export const fileService = {
         const response = await fetchWithAuth(`${API_URL}/files/workspace/${workspaceId}/upload`, {
             method: 'POST',
             body: formData,
+            signal: abortSignal,
         });
 
         const res = await response.json();
@@ -92,6 +96,10 @@ export const fileService = {
             throw new Error(res.message || 'Upload failed');
         }
         return res;
+    },
+
+    uploadFile: async (workspaceId, fileObj, folderId = null, deviceId = null, abortSignal = null) => {
+        return fileService.uploadFiles(workspaceId, [fileObj], folderId, deviceId, abortSignal);
     },
 
     // Rename a folder or file

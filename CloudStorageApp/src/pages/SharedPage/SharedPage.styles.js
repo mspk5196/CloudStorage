@@ -18,6 +18,16 @@ export const getStyles = (colors) => StyleSheet.create({
         justifyContent: 'space-between',
         alignItems: 'center',
     },
+    backBtn: {
+        width: 36,
+        height: 36,
+        borderRadius: 18,
+        backgroundColor: colors.accent,
+        justifyContent: 'center',
+        alignItems: 'center',
+        borderWidth: 1,
+        borderColor: colors.border,
+    },
     headerTitle: {
         fontSize: 20,
         fontWeight: '700',

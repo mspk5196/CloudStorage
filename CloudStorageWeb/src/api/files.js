@@ -35,25 +35,29 @@ export const filesApi = {
   },
 
   /** Upload multiple files */
-  upload(workspaceId, filesArray, folderId, deviceId, onUploadProgress) {
+  upload(workspaceId, filesArray, folderId, deviceId, onUploadProgress, signal) {
     const formData = new FormData();
     filesArray.forEach(f => formData.append('files', f));
     formData.append('folderId', folderId || '');
     formData.append('deviceId', deviceId);
     return api.post(`/files/workspace/${workspaceId}/upload`, formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
-      onUploadProgress
+      onUploadProgress,
+      signal
     });
   },
 
   /** Fetch the raw blob for a file (useful for viewing inline) */
-  async getFileBlob(workspaceId, fileId) {
-    const res = await api.get(`/files/workspace/${workspaceId}/${fileId}/download?inline=true`, { responseType: 'blob' });
+  async getFileBlob(workspaceId, fileId, signal) {
+    const res = await api.get(`/files/workspace/${workspaceId}/${fileId}/download?inline=true`, {
+      responseType: 'blob',
+      signal
+    });
     return res.data;
   },
 
   /** Download a file */
-  async download(workspaceId, fileId, fileName, fileExtension) {
+  async download(workspaceId, fileId, fileName, fileExtension, onDownloadProgress, signal) {
     let downloadName = fileName || 'download';
     if (fileExtension) {
       const extStr = fileExtension.replace(/^\./, '');
@@ -61,7 +65,11 @@ export const filesApi = {
         downloadName = `${downloadName}.${extStr}`;
       }
     }
-    const res = await api.get(`/files/workspace/${workspaceId}/${fileId}/download`, { responseType: 'blob' });
+    const res = await api.get(`/files/workspace/${workspaceId}/${fileId}/download`, {
+      responseType: 'blob',
+      onDownloadProgress,
+      signal
+    });
     const url = window.URL.createObjectURL(res.data);
     const link = document.createElement('a');
     link.href = url;

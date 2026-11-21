@@ -35,6 +35,15 @@ export const TaskModel = {
     return result.rowCount > 0;
   },
 
+  async cancelTask(taskId) {
+    const result = await pool.query(`
+      UPDATE device_tasks
+      SET status = 'FAILED', error_message = 'Cancelled by user', completed_at = CURRENT_TIMESTAMP
+      WHERE id = $1 AND status IN ('PENDING', 'IN_PROGRESS')
+    `, [taskId]);
+    return result.rowCount > 0;
+  },
+
   /** Update task progress */
   async updateProgress(taskId, deviceId, progressPercent, transferred, total) {
     await pool.query(`

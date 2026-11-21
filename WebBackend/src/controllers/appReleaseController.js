@@ -102,3 +102,4 @@ export const downloadAppRelease = async (req, res) => {
     return res.status(500).json({ success: false, message: 'Download failed' });
   }
 };
+

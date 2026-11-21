@@ -107,7 +107,7 @@ export default function TransferWidget() {
       prevTaskIdsRef.current.clear();
     }
 
-    // Listen for local browser uploads
+    // Listen for local browser uploads & downloads
     const handleLocalUpload = (e) => {
       const data = e.detail;
       setLocalTasks(prev => {
@@ -116,11 +116,11 @@ export default function TransferWidget() {
         if (existing) {
           next = prev.map(t => t.id === data.id ? { ...t, ...data } : t);
         } else {
-          next = [...prev, { ...data, action: 'DOWNLOAD_FILE' }];
+          next = [...prev, { ...data, action: data.action || (data.type === 'download' ? 'UPLOAD_FILE' : 'DOWNLOAD_FILE') }];
         }
 
-        // Auto-cleanup completed local tasks after delay
-        if (data.status === 'COMPLETED' || data.status === 'FAILED') {
+        // Auto-cleanup completed/failed/cancelled local tasks after delay
+        if (data.status === 'COMPLETED' || data.status === 'FAILED' || data.status === 'CANCELLED') {
           setTimeout(() => {
             setLocalTasks(curr => {
               const updated = curr.filter(t => t.id !== data.id);
@@ -161,6 +161,20 @@ export default function TransferWidget() {
     const fn = (t.payload?.targetPath || t.payload?.sourcePath || t.payload?.fileName || '').split('/').pop();
     return !localNames.has(fn);
   });
+
+  const handleCancelTransfer = async (task) => {
+    if (task.id.startsWith('local-') || task.id.startsWith('download-')) {
+      window.dispatchEvent(new CustomEvent('cancel-local-transfer', { detail: { id: task.id } }));
+      setLocalTasks(prev => prev.map(t => t.id === task.id ? { ...t, status: 'CANCELLED' } : t));
+    } else if (workspaceId) {
+      try {
+        await api.post(`/workspaces/${workspaceId}/tasks/${task.id}/cancel`);
+        setTasks(prev => prev.map(t => t.id === task.id ? { ...t, status: 'CANCELLED' } : t));
+      } catch (err) {
+        console.error('Failed to cancel task:', err);
+      }
+    }
+  };
 
   const allMergedTasks = [...localTasks, ...filteredBackendTasks];
 
@@ -280,13 +294,14 @@ export default function TransferWidget() {
       {isOpen && (
         <div style={{ maxHeight: 280, overflowY: 'auto' }}>
           {allMergedTasks.map(task => {
-            const isUpload     = task.action === 'DOWNLOAD_FILE';
+            const isUpload     = task.type ? task.type === 'upload' : task.action === 'DOWNLOAD_FILE';
             const fileName     = (task.name || task.payload?.fileName || task.payload?.targetPath || task.payload?.sourcePath || task.payload?.path || 'File').split('/').pop();
             const pct          = task.progress !== undefined ? task.progress : (task.progress_percent || 0);
             const totalBytes   = task.size !== undefined ? task.size : task.total_bytes;
             const transferred  = totalBytes ? Math.round((pct / 100) * totalBytes) : task.transferred_bytes;
             const isDone       = task.status === 'COMPLETED';
             const isFailed     = task.status === 'FAILED';
+            const isCancelled  = task.status === 'CANCELLED';
             const isPending    = task.status === 'PENDING';
             const isInProgress = task.status === 'IN_PROGRESS';
 
@@ -295,7 +310,7 @@ export default function TransferWidget() {
                 {/* File row */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px' }}>
                   {/* File-type icon */}
-                  <div style={{ flexShrink: 0, color: isDone ? '#10B981' : isFailed ? '#EF4444' : '#3b82f6' }}>
+                  <div style={{ flexShrink: 0, color: isDone ? '#10B981' : isFailed ? '#EF4444' : isCancelled ? '#F97316' : '#3b82f6' }}>
                     {isDone ? (
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                         <polyline points="20 6 9 17 4 12"/>
@@ -303,6 +318,10 @@ export default function TransferWidget() {
                     ) : isFailed ? (
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                         <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+                      </svg>
+                    ) : isCancelled ? (
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/>
                       </svg>
                     ) : (
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -332,20 +351,49 @@ export default function TransferWidget() {
                       )}
                       {isDone && <span style={{ color: '#10B981' }}>• Done</span>}
                       {isFailed && <span style={{ color: '#EF4444' }}>• Failed</span>}
+                      {isCancelled && <span style={{ color: '#F97316' }}>• Cancelled</span>}
                       {isPending && <span>• Waiting…</span>}
                     </div>
                   </div>
 
-                  {/* Percentage */}
-                  {!isDone && !isFailed && (
-                    <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary, #94a3b8)', flexShrink: 0 }}>
-                      {pct}%
+                  {/* Percentage & Cancel button */}
+                  {!isDone && !isFailed && !isCancelled && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                      <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary, #94a3b8)' }}>
+                        {pct}%
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleCancelTransfer(task);
+                        }}
+                        style={{
+                          background: 'rgba(239, 68, 68, 0.12)',
+                          border: '1px solid rgba(239, 68, 68, 0.25)',
+                          borderRadius: 4,
+                          padding: '3px 4px',
+                          cursor: 'pointer',
+                          color: '#EF4444',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          lineHeight: 1,
+                          transition: 'background 0.15s ease',
+                        }}
+                        title="Cancel transfer"
+                      >
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                          <line x1="18" y1="6" x2="6" y2="6"/>
+                          <line x1="6" y1="6" x2="18" y2="18"/>
+                        </svg>
+                      </button>
                     </div>
                   )}
                 </div>
 
                 {/* Progress bar */}
-                {!isDone && !isFailed && (
+                {!isDone && !isFailed && !isCancelled && (
                   <div style={{ height: 3, background: 'var(--border-default, rgba(255,255,255,0.08))' }}>
                     <div style={{
                       height: '100%',
@@ -360,6 +408,11 @@ export default function TransferWidget() {
                 {isDone && (
                   <div style={{ height: 3, background: 'rgba(16,185,129,0.3)' }}>
                     <div style={{ height: '100%', width: '100%', background: '#10B981' }}/>
+                  </div>
+                )}
+                {isCancelled && (
+                  <div style={{ height: 3, background: 'rgba(249,115,22,0.3)' }}>
+                    <div style={{ height: '100%', width: '100%', background: '#F97316' }}/>
                   </div>
                 )}
               </div>

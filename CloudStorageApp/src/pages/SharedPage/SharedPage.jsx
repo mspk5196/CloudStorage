@@ -11,10 +11,11 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { fileService } from '../../services/fileService';
+import { nativeFileService } from '../../services/nativeFileService';
 import { useTheme } from '../../context/ThemeContext';
 import { getStyles } from './SharedPage.styles';
 
-export default function SharedPage() {
+export default function SharedPage({ navigation }) {
     const { themeColors } = useTheme();
     const styles = getStyles(themeColors);
 
@@ -40,8 +41,22 @@ export default function SharedPage() {
         }
     };
 
-    const handleCopy = (link) => {
-        Alert.alert('Share Link', link);
+    const handleCopy = async (link) => {
+        if (!link) return;
+        try {
+            await nativeFileService.copyToClipboard(link);
+            Alert.alert('Link Copied', 'Share link has been copied to your clipboard.');
+        } catch {
+            Alert.alert('Share Link', link);
+        }
+    };
+
+    const handleBack = () => {
+        if (navigation && navigation.canGoBack && navigation.canGoBack()) {
+            navigation.goBack();
+        } else if (navigation && navigation.navigate) {
+            navigation.navigate('MainApp');
+        }
     };
 
     const renderItem = ({ item }) => (
@@ -50,7 +65,7 @@ export default function SharedPage() {
                 <Icon name="link-variant" size={24} color={themeColors.primary} style={{ marginRight: 12 }} />
                 <View style={styles.headerDetails}>
                     <Text style={styles.fileName}>{item.fileName || item.file_name || item.name}</Text>
-                    <Text style={styles.linkText}>{item.link || item.shareUrl}</Text>
+                    <Text style={styles.linkText} numberOfLines={1} ellipsizeMode="middle">{item.link || item.shareUrl}</Text>
                 </View>
             </View>
             <View style={styles.cardFooter}>
@@ -58,7 +73,8 @@ export default function SharedPage() {
                     <Icon name="download-outline" size={14} color={themeColors.textMuted} />
                     <Text style={styles.metaText}>{item.downloads || 0} downloads • {item.createdAt || 'Shared'}</Text>
                 </View>
-                <TouchableOpacity style={styles.copyBtn} onPress={() => handleCopy(item.link || item.shareUrl)}>
+                <TouchableOpacity style={styles.copyBtn} onPress={() => handleCopy(item.link || item.shareUrl)} activeOpacity={0.7}>
+                    <Icon name="content-copy" size={14} color={themeColors.primaryLight} style={{ marginRight: 4 }} />
                     <Text style={styles.copyBtnText}>Copy Link</Text>
                 </TouchableOpacity>
             </View>
@@ -69,14 +85,24 @@ export default function SharedPage() {
         <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
             <View style={styles.header}>
                 <View style={styles.headerTopRow}>
-                    <View>
-                        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                            <Icon name="share-variant-outline" size={22} color={themeColors.primary} style={{ marginRight: 8 }} />
-                            <Text style={styles.headerTitle}>Shared Files & Links</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                        <TouchableOpacity
+                            style={styles.backBtn}
+                            onPress={handleBack}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                            activeOpacity={0.7}
+                        >
+                            <Icon name="arrow-left" size={20} color={themeColors.text} />
+                        </TouchableOpacity>
+                        <View style={{ flex: 1, marginLeft: 8 }}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                                <Icon name="share-variant-outline" size={20} color={themeColors.primary} style={{ marginRight: 6 }} />
+                                <Text style={styles.headerTitle}>Shared Items</Text>
+                            </View>
+                            <Text style={styles.headerSubtitle}>
+                                {sharedLinks.length} active public {sharedLinks.length === 1 ? 'share link' : 'share links'}
+                            </Text>
                         </View>
-                        <Text style={styles.headerSubtitle}>
-                            {sharedLinks.length} active public {sharedLinks.length === 1 ? 'share link' : 'share links'}
-                        </Text>
                     </View>
                     <TouchableOpacity
                         style={styles.refreshHeaderBtn}
@@ -104,6 +130,7 @@ export default function SharedPage() {
                     }
                     ListEmptyComponent={
                         <View style={styles.centerContainer}>
+                            <Icon name="share-off-outline" size={48} color={themeColors.textMuted} style={{ marginBottom: 12, opacity: 0.5 }} />
                             <Text style={styles.emptyText}>No public share links created yet</Text>
                         </View>
                     }

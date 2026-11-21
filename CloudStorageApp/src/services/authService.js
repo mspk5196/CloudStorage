@@ -51,12 +51,12 @@ export const authService = {
         return { token: userToken, user: userData, raw: data };
     },
 
-    // Authenticate with Google ID token via WebBackend (/api/auth/google)
-    googleLogin: async (idToken) => {
+    // Authenticate with Google ID token or Access token via WebBackend (/api/auth/google)
+    googleLogin: async (idToken, accessToken = null) => {
         const response = await fetch(`${API_URL}/auth/google`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id_token: idToken }),
+            body: JSON.stringify({ id_token: idToken, access_token: accessToken }),
         });
 
         const data = await response.json();
@@ -195,6 +195,34 @@ export const authService = {
         }
         const data = await response.json();
         return data.data || data;
+    },
+
+    // Update current user profile (name, username, secondary email)
+    updateProfile: async (updates) => {
+        const response = await fetchWithAuth(`${API_URL}/auth/profile`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(updates),
+        });
+        const data = await response.json();
+        if (!response.ok || data.success === false) {
+            throw new Error(data.message || 'Failed to update profile');
+        }
+        return data.data || data;
+    },
+
+    // Request password reset/change email link
+    requestChangePasswordLink: async (email) => {
+        const response = await fetchWithAuth(`${API_URL}/auth/request-change-password-link`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email }),
+        });
+        const data = await response.json();
+        if (!response.ok || data.success === false) {
+            throw new Error(data.message || 'Failed to send password reset link');
+        }
+        return data;
     },
 
     // Logout session

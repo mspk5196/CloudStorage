@@ -4,11 +4,22 @@ import { TaskModel } from '../models/TaskModel.js';
 import { DeviceModel } from '../models/DeviceModel.js';
 import { ACLModel } from '../models/ACLModel.js';
 import pool from '../config/db.js';
-import archiver from 'archiver';
+import * as archiverModule from 'archiver';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
 import crypto from 'crypto';
+
+function createZipArchive(options = { zlib: { level: 5 } }) {
+  if (archiverModule.ZipArchive) {
+    return new archiverModule.ZipArchive(options);
+  }
+  const arch = archiverModule.default || archiverModule;
+  if (typeof arch === 'function') {
+    return arch('zip', options);
+  }
+  throw new Error('Could not initialize zip archiver');
+}
 
 const MSPK_MAGIC = Buffer.from('MSPK');
 const ENC_KEY = crypto
@@ -318,7 +329,7 @@ export const downloadFolder = async (req, res) => {
     res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(zipName)}"`);
     res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, Content-Type');
 
-    const archive = archiver('zip', { zlib: { level: 5 } });
+    const archive = createZipArchive({ zlib: { level: 5 } });
     archive.on('error', err => {
       console.error('[Archiver Error]:', err);
       if (!res.headersSent) res.status(500).json({ success: false, message: 'Archive error' });
@@ -482,7 +493,7 @@ export const downloadBatch = async (req, res) => {
     res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(zipName)}"`);
     res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, Content-Type');
 
-    const archive = archiver('zip', { zlib: { level: 5 } });
+    const archive = createZipArchive({ zlib: { level: 5 } });
     archive.on('error', err => {
       console.error('[Batch Archiver Error]:', err);
       if (!res.headersSent) res.status(500).json({ success: false, message: 'Archive error' });

@@ -16,17 +16,38 @@ if (!fs.existsSync(uploadDir)) {
   } catch (_) {}
 }
 
+const maxUploadSizeGb = parseFloat(process.env.MAX_UPLOAD_SIZE_GB || '5');
+const maxUploadSizeBytes = Math.round(maxUploadSizeGb * 1024 * 1024 * 1024);
+
 const upload = multer({
   dest: uploadDir,
   limits: {
-    fileSize: 10 * 1024 * 1024 * 1024, // 10 GB per file limit
+    fileSize: maxUploadSizeBytes, // Configurable via MAX_UPLOAD_SIZE_GB (default 5GB)
     files: 50
   }
 });
 
+const handleUploadMiddleware = (req, res, next) => {
+  upload.array('files', 50)(req, res, (err) => {
+    if (err) {
+      if (err.code === 'LIMIT_FILE_SIZE') {
+        return res.status(400).json({
+          success: false,
+          message: `File size exceeds the allowed limit of ${maxUploadSizeGb} GB per file.`
+        });
+      }
+      return res.status(400).json({
+        success: false,
+        message: err.message || 'File upload error'
+      });
+    }
+    next();
+  });
+};
+
 // ─── User-authenticated file browser routes ─────────────────────────────────
 router.get('/workspace/:workspaceId', requireAuth, fileController.getFiles);
-router.post('/workspace/:workspaceId/upload', requireAuth, upload.array('files', 50), fileController.uploadFiles);
+router.post('/workspace/:workspaceId/upload', requireAuth, handleUploadMiddleware, fileController.uploadFiles);
 
 // ─── Search ──────────────────────────────────────────────────────────────────
 router.get('/workspace/:workspaceId/search', requireAuth, fileController.searchFiles);

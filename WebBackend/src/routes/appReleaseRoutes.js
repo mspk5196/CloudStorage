@@ -31,3 +31,4 @@ router.get('/download/:filename', appReleaseController.downloadAppRelease);
 router.post('/publish', upload.single('file'), appReleaseController.publishAppRelease);
 
 export default router;
+

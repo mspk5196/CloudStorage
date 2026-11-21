@@ -127,6 +127,22 @@ export default function ProgressPage() {
                     </div>
 
                     <div className="flex items-center gap-3">
+                      {(isInProgress || isPending) && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await api.post(`/workspaces/${workspaceId}/tasks/${task.id}/cancel`);
+                              setTasks(prev => prev.map(t => t.id === task.id ? { ...t, status: 'FAILED', error_message: 'Cancelled by user' } : t));
+                            } catch (e) {
+                              alert('Failed to cancel task: ' + (e.response?.data?.message || e.message));
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/25 transition-colors cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      )}
                       <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
                         isCompleted
                           ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
