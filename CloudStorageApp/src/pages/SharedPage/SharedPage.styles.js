@@ -7,16 +7,35 @@ export const getStyles = (colors) => StyleSheet.create({
     },
     header: {
         paddingHorizontal: 20,
-        paddingTop: 56,
-        paddingBottom: 16,
+        paddingTop: 12,
+        paddingBottom: 14,
         backgroundColor: colors.card,
         borderBottomWidth: 1,
         borderBottomColor: colors.border,
     },
+    headerTopRow: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+    },
     headerTitle: {
         fontSize: 20,
-        fontWeight: 'bold',
+        fontWeight: '700',
         color: colors.text,
+        letterSpacing: 0.2,
+    },
+    headerSubtitle: {
+        fontSize: 12,
+        color: colors.textMuted,
+        marginTop: 1,
+    },
+    refreshHeaderBtn: {
+        width: 34,
+        height: 34,
+        borderRadius: 9,
+        backgroundColor: colors.accent,
+        alignItems: 'center',
+        justifyContent: 'center',
     },
     listContent: {
         padding: 16,

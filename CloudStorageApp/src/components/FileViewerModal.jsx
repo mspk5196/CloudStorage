@@ -8,13 +8,13 @@ import {
     Image,
     ScrollView,
     ActivityIndicator,
-    Linking,
     Share,
     Alert,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { getAuthToken } from '../services/api';
+import { nativeFileService } from '../services/nativeFileService';
 import { API_URL } from '../utils/env';
 
 function getFileExtension(name = '') {
@@ -106,19 +106,11 @@ export default function FileViewerModal({
     const downloadUrl = `${API_URL}/files/workspace/${workspaceId}/${file.id}/download?token=${token}`;
 
     const handleOpenExternal = async () => {
-        try {
-            await Linking.openURL(inlineUrl);
-        } catch (e) {
-            Alert.alert('Open Error', e.message || 'Could not open file in device selection tool');
-        }
+        await nativeFileService.openInDefaultApp(inlineUrl, file.name, file.mimeType);
     };
 
     const handleDownload = async () => {
-        try {
-            await Linking.openURL(downloadUrl);
-        } catch (e) {
-            Alert.alert('Download Error', e.message || 'Could not trigger download');
-        }
+        await nativeFileService.downloadFile(downloadUrl, file.name, file.mimeType);
     };
 
     const handleShare = async () => {

@@ -14,6 +14,7 @@ import taskRoutes      from './routes/taskRoutes.js';
 import sharedRoutes    from './routes/sharedRoutes.js';
 import auditRoutes     from './routes/auditRoutes.js';
 import releaseRoutes   from './routes/releaseRoutes.js';
+import appReleaseRoutes from './routes/appReleaseRoutes.js';
 import supportRoutes   from './routes/supportRoutes.js';
 import { auditMiddleware } from './middleware/auditMiddleware.js';
 import { apiLimiter } from './middleware/rateLimiters.js';
@@ -89,6 +90,7 @@ app.use('/api', apiLimiter);
 // ---------------------------------------------------------------------------
 app.use('/api/shared', sharedRoutes);
 app.use('/api/connector', releaseRoutes);
+app.use('/api/app-version', appReleaseRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/workspaces', workspaceRoutes);
 app.use('/api/workspaces/:workspaceId/members', memberRoutes);

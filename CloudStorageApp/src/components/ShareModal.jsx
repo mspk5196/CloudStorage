@@ -9,7 +9,6 @@ import {
     ActivityIndicator,
     ScrollView,
     Share,
-    Alert,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
@@ -31,25 +30,19 @@ export default function ShareModal({
     const [inviting, setInviting] = useState(false);
     const [updatingLink, setUpdatingLink] = useState(false);
     const [error, setError] = useState('');
+    const [success, setSuccess] = useState('');
 
     const loadAcl = useCallback(async () => {
         setLoading(true);
         try {
             const res = await fileService.getAcl(workspaceId, item.id, item.isFolder);
             setEntries(res.data || []);
-            if (res.linkInfo) {
-                setLinkInfo({
-                    enabled: !!res.linkInfo.enabled,
-                    accessLevel: res.linkInfo.accessLevel || 'READ',
-                    shareId: res.linkInfo.shareId || item.id,
-                });
-            } else {
-                setLinkInfo({
-                    enabled: !!item.link_enabled,
-                    accessLevel: item.link_access_level || 'READ',
-                    shareId: item.link_share_id || item.id,
-                });
-            }
+            const linkData = res.linkInfo || {};
+            setLinkInfo({
+                enabled: !!(linkData.link_enabled ?? linkData.enabled ?? item.link_enabled),
+                accessLevel: linkData.link_access_level || linkData.accessLevel || item.link_access_level || 'READ',
+                shareId: linkData.link_share_id || linkData.shareId || item.link_share_id || null,
+            });
         } catch (e) {
             console.log('Error loading ACL:', e.message);
         } finally {
@@ -62,6 +55,7 @@ export default function ShareModal({
             loadAcl();
             setInviteEmail('');
             setError('');
+            setSuccess('');
         }
     }, [visible, item, workspaceId, loadAcl]);
 
@@ -69,15 +63,17 @@ export default function ShareModal({
 
     const handleInvite = async () => {
         const email = inviteEmail.trim();
-        if (!email) {
-            setError('Please enter an email address');
+        if (!email || !email.includes('@')) {
+            setError('Please enter a valid email address');
             return;
         }
 
         setInviting(true);
         setError('');
+        setSuccess('');
         try {
             await fileService.shareWithEmail(workspaceId, item.id, email, inviteLevel, item.isFolder);
+            setSuccess(`Shared with ${email}`);
             setInviteEmail('');
             await loadAcl();
         } catch (e) {
@@ -88,44 +84,63 @@ export default function ShareModal({
     };
 
     const handleUpdateLevel = async (entry, newLevel) => {
+        setError('');
+        setSuccess('');
         try {
             await fileService.updateAclEntry(workspaceId, item.id, entry.id, newLevel, item.isFolder);
+            setSuccess(`Updated access to ${newLevel === 'WRITE' ? 'Editor' : 'Viewer'}`);
             await loadAcl();
         } catch (e) {
-            Alert.alert('Error', e.message || 'Failed to update access level');
+            setError(e.message || 'Failed to update access level');
         }
     };
 
     const handleRevoke = async (entry) => {
+        setError('');
+        setSuccess('');
         try {
             await fileService.revokeAclEntry(workspaceId, item.id, entry.id, item.isFolder);
+            setSuccess('Access revoked');
             await loadAcl();
         } catch (e) {
-            Alert.alert('Error', e.message || 'Failed to revoke access');
+            setError(e.message || 'Failed to revoke access');
         }
     };
 
     const handleToggleLink = async (enable) => {
         setUpdatingLink(true);
+        setError('');
+        setSuccess('');
         try {
-            await fileService.setLinkSharing(workspaceId, item.id, enable, linkInfo.accessLevel, item.isFolder);
-            setLinkInfo(prev => ({ ...prev, enabled: enable }));
+            const res = await fileService.setLinkSharing(workspaceId, item.id, enable, 'READ', item.isFolder);
+            setLinkInfo(prev => ({
+                ...prev,
+                enabled: enable,
+                shareId: res.linkShareId || prev.shareId,
+            }));
+            setSuccess(enable ? 'Public link sharing enabled' : 'Public link sharing disabled');
+            await loadAcl();
         } catch (e) {
-            Alert.alert('Error', e.message || 'Failed to update link sharing');
+            setError(e.message || 'Failed to update link sharing');
         } finally {
             setUpdatingLink(false);
         }
     };
 
     const handleShareLink = async () => {
+        if (!linkInfo.enabled || !linkInfo.shareId) {
+            setError('Please enable General Access toggle first before sharing public link');
+            return;
+        }
         const typeStr = item.isFolder ? 'folder' : 'file';
-        const url = `https://cloudstorage.mspk.in/shared/${typeStr}/${linkInfo.shareId || item.id}`;
+        const url = `https://cloudstorage.mspk.in/shared/${typeStr}/${linkInfo.shareId}`;
         try {
             await Share.share({
                 title: item.name,
                 message: `Check out ${item.name} on MyStor: ${url}`,
                 url,
             });
+            setSuccess('Public link shared');
         } catch (e) {
             console.log('Share error:', e.message);
         }
@@ -166,6 +181,7 @@ export default function ShareModal({
                     </View>
 
                     <ScrollView style={styles.scrollArea}>
+                        {success ? <Text style={styles.successText}>{success}</Text> : null}
                         {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
                         {/* Invite People Section */}
@@ -367,6 +383,12 @@ const styles = StyleSheet.create({
         color: '#ef4444',
         fontSize: 13,
         marginBottom: 10,
+    },
+    successText: {
+        color: '#10b981',
+        fontSize: 13,
+        marginBottom: 10,
+        fontWeight: '600',
     },
     sectionHeading: {
         fontSize: 11,

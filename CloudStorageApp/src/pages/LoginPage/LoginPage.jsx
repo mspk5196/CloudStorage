@@ -12,6 +12,8 @@ import {
     Linking,
     Image,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { GoogleSignin, statusCodes } from '@react-native-google-signin/google-signin';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -208,11 +210,12 @@ export default function LoginPage({ navigation }) {
     };
 
     return (
-        <KeyboardAvoidingView
-            style={styles.container}
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        >
-            <ScrollView contentContainerStyle={styles.scrollContent}>
+        <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
+            <KeyboardAvoidingView
+                style={{ flex: 1 }}
+                behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            >
+                <ScrollView contentContainerStyle={styles.scrollContent}>
                 <View style={styles.headerContainer}>
                     <Image
                         source={require('../../assets/logo.png')}
@@ -371,7 +374,7 @@ export default function LoginPage({ navigation }) {
                                     <ActivityIndicator color={themeColors.text} />
                                 ) : (
                                     <>
-                                        <Text style={styles.googleIcon}>🌐</Text>
+                                        <Icon name="google" size={18} color={themeColors.text} style={{ marginRight: 8 }} />
                                         <Text style={styles.googleBtnText}>Sign in with Google</Text>
                                     </>
                                 )}
@@ -434,5 +437,6 @@ export default function LoginPage({ navigation }) {
                 </View>
             </ScrollView>
         </KeyboardAvoidingView>
+    </SafeAreaView>
     );
 }

@@ -1,5 +1,6 @@
-import { fetchWithAuth } from './api';
+import { fetchWithAuth, getAuthToken } from './api';
 import { API_URL } from '../utils/env';
+import { nativeFileService } from './nativeFileService';
 
 export function formatBytes(bytes) {
     const b = Number(bytes);
@@ -196,6 +197,32 @@ export const fileService = {
             throw new Error(res.message || 'Failed to copy item');
         }
         return res;
+    },
+
+    // Download an entire folder zipped
+    downloadFolder: async (workspaceId, folderId, folderName = 'folder') => {
+        const token = await getAuthToken();
+        const cleanName = `${(folderName || 'folder').replace(/[/\\?%*:|"<>]/g, '_')}.zip`;
+        const url = `${API_URL}/workspaces/${workspaceId}/folders/${folderId}/download?token=${encodeURIComponent(token || '')}`;
+        return await nativeFileService.downloadFile(url, cleanName, 'application/zip', {
+            size: 'ZIP Archive',
+            workspaceName: 'Workspace',
+        });
+    },
+
+    // Batch download multiple files and folders zipped
+    downloadBatch: async (workspaceId, fileIds = [], folderIds = [], archiveName = 'download.zip') => {
+        const token = await getAuthToken();
+        const params = new URLSearchParams();
+        if (token) params.append('token', token);
+        if (fileIds.length > 0) params.append('fileIds', fileIds.join(','));
+        if (folderIds.length > 0) params.append('folderIds', folderIds.join(','));
+        const cleanName = archiveName.endsWith('.zip') ? archiveName : `${archiveName}.zip`;
+        const url = `${API_URL}/workspaces/${workspaceId}/folders/download-batch?${params.toString()}`;
+        return await nativeFileService.downloadFile(url, cleanName, 'application/zip', {
+            size: 'ZIP Archive',
+            workspaceName: 'Workspace',
+        });
     },
 
     // ── ACL & Permissions Management (Matching Web ACL Drawer) ──

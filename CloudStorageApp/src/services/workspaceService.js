@@ -46,4 +46,73 @@ export const workspaceService = {
         }
         return res;
     },
+
+    // Update workspace name and description
+    updateWorkspace: async (id, name, description = '') => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ name, description }),
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to update workspace');
+        }
+        return res.data || res;
+    },
+
+    // Get workspace members
+    getMembers: async (workspaceId) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/members`);
+        if (!response.ok) {
+            return [];
+        }
+        const res = await response.json();
+        return res.data || res || [];
+    },
+
+    // Add / invite member by email
+    addMember: async (workspaceId, email, roleId = null, storageLimitBytes = null) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/members`, {
+            method: 'POST',
+            body: JSON.stringify({ email, roleId, storageLimitBytes }),
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to add member to workspace');
+        }
+        return res.data || res;
+    },
+
+    // Remove member
+    removeMember: async (workspaceId, authUserId) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/members/${authUserId}`, {
+            method: 'DELETE',
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to remove member');
+        }
+        return res;
+    },
+
+    // Change member role
+    changeMemberRole: async (workspaceId, authUserId, roleId) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/members/${authUserId}/role`, {
+            method: 'PATCH',
+            body: JSON.stringify({ roleId }),
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to change role');
+        }
+        return res;
+    },
+
+    // Get workspace devices
+    getWorkspaceDevices: async (workspaceId) => {
+        const response = await fetchWithAuth(`${API_URL}/devices/workspace/${workspaceId}`);
+        if (!response.ok) return [];
+        const res = await response.json();
+        return res.data || res || [];
+    },
 };

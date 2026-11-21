@@ -8,6 +8,8 @@ import { useTheme } from '../context/ThemeContext';
 import LoginPage from '../pages/LoginPage/LoginPage';
 import RegisterPage from '../pages/RegisterPage/RegisterPage';
 import ForgotPasswordPage from '../pages/ForgotPasswordPage/ForgotPasswordPage';
+import TrashPage from '../pages/TrashPage/TrashPage';
+import DownloadsPage from '../pages/DownloadsPage/DownloadsPage';
 import BottomTabNavigator from './BottomTabNavigator';
 
 const Stack = createNativeStackNavigator();
@@ -34,7 +36,11 @@ export default function AppNavigator() {
                         <Stack.Screen name="ForgotPassword" component={ForgotPasswordPage} />
                     </>
                 ) : (
-                    <Stack.Screen name="MainApp" component={BottomTabNavigator} />
+                    <>
+                        <Stack.Screen name="MainApp" component={BottomTabNavigator} />
+                        <Stack.Screen name="Trash" component={TrashPage} />
+                        <Stack.Screen name="Downloads" component={DownloadsPage} />
+                    </>
                 )}
             </Stack.Navigator>
         </NavigationContainer>

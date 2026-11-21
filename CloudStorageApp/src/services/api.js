@@ -1,5 +1,4 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { API_URL } from '../utils/env';
 
 export const getAuthToken = async () => {
     try {

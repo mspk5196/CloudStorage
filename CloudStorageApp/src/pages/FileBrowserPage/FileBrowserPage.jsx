@@ -10,7 +10,6 @@ import {
     RefreshControl,
     Modal,
     ScrollView,
-    Linking,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
@@ -18,6 +17,7 @@ import { fileService } from '../../services/fileService';
 import { workspaceService } from '../../services/workspaceService';
 import { deviceService } from '../../services/deviceService';
 import { getAuthToken } from '../../services/api';
+import { nativeFileService } from '../../services/nativeFileService';
 import { API_URL } from '../../utils/env';
 import { useTheme } from '../../context/ThemeContext';
 import { getStyles } from './FileBrowserPage.styles';
@@ -54,7 +54,7 @@ export function getFileIconMeta(item) {
     return { name: 'file-outline', color: '#94a3b8' };
 }
 
-export default function FileBrowserPage({ route }) {
+export default function FileBrowserPage({ route, navigation }) {
     const insets = useSafeAreaInsets();
     const routeWorkspaceId = route?.params?.workspaceId;
     const [workspaces, setWorkspaces] = useState([]);
@@ -77,6 +77,11 @@ export default function FileBrowserPage({ route }) {
     // Multi-selection state
     const [selectionMode, setSelectionMode] = useState(false);
     const [selectedIds, setSelectedIds] = useState(new Set());
+
+    // Search toggle
+    const [searchVisible, setSearchVisible] = useState(false);
+    // FAB bottom menu
+    const [fabOpen, setFabOpen] = useState(false);
 
     // Item actions bottom sheet
     const [actionItem, setActionItem] = useState(null);
@@ -189,12 +194,7 @@ export default function FileBrowserPage({ route }) {
         try {
             const token = await getAuthToken();
             const inlineUrl = `${API_URL}/files/workspace/${selectedWorkspace.id}/${file.id}/download?inline=true&token=${token}`;
-            const supported = await Linking.canOpenURL(inlineUrl).catch(() => true);
-            if (supported) {
-                await Linking.openURL(inlineUrl);
-            } else {
-                Alert.alert('Cannot Open', 'No application found on device to handle this file.');
-            }
+            await nativeFileService.openInDefaultApp(inlineUrl, file.name, file.mimeType);
         } catch (e) {
             Alert.alert('Open Failed', e.message || 'Could not open file in device selection tool');
         }
@@ -236,9 +236,62 @@ export default function FileBrowserPage({ route }) {
         try {
             const token = await getAuthToken();
             const downloadUrl = `${API_URL}/files/workspace/${selectedWorkspace.id}/${file.id}/download?token=${token}`;
-            await Linking.openURL(downloadUrl);
+            await nativeFileService.downloadFile(downloadUrl, file.name, file.mimeType, {
+                size: file.size,
+                workspaceName: selectedWorkspace?.name,
+            });
         } catch (e) {
             Alert.alert('Download Error', e.message || 'Could not start download');
+        }
+    };
+
+    // ── Download Folder as ZIP ──
+    const handleDownloadFolder = async (folder) => {
+        if (!selectedWorkspace?.id || !folder?.id) return;
+        if (!hasOnlineDevice) {
+            Alert.alert(
+                'Storage Device Offline',
+                'Cannot download folder: The storage connector for this workspace is currently offline. Please ensure the MyStor Connector app is running on the host device.'
+            );
+            return;
+        }
+        try {
+            await fileService.downloadFolder(selectedWorkspace.id, folder.id, folder.name);
+        } catch (e) {
+            Alert.alert('Download Error', e.message || 'Could not download folder as zip');
+        }
+    };
+
+    // ── Download Multi-Selected Items (Zipped) ──
+    const handleDownloadSelected = async () => {
+        if (!selectedWorkspace?.id || selectedIds.size === 0) return;
+        if (!hasOnlineDevice) {
+            Alert.alert(
+                'Storage Device Offline',
+                'Cannot download: The storage connector for this workspace is offline. Please start the MyStor Connector app on your host machine.'
+            );
+            return;
+        }
+
+        const selectedItems = files.filter(f => selectedIds.has(f.id));
+        if (selectedItems.length === 0) return;
+
+        try {
+            if (selectedItems.length === 1 && selectedItems[0].isFolder) {
+                await fileService.downloadFolder(selectedWorkspace.id, selectedItems[0].id, selectedItems[0].name);
+            } else if (selectedItems.length === 1 && !selectedItems[0].isFolder) {
+                await performDownload(selectedItems[0]);
+            } else {
+                const fileIds = selectedItems.filter(i => !i.isFolder).map(i => i.id);
+                const folderIds = selectedItems.filter(i => i.isFolder).map(i => i.id);
+                const currentName = currentFolder?.name || selectedWorkspace.name || 'files';
+                const zipName = `${currentName.replace(/[^a-zA-Z0-9_-]/g, '_')}_archive.zip`;
+                await fileService.downloadBatch(selectedWorkspace.id, fileIds, folderIds, zipName);
+            }
+            setSelectionMode(false);
+            setSelectedIds(new Set());
+        } catch (e) {
+            Alert.alert('Download Error', e.message || 'Failed to download selected items');
         }
     };
 
@@ -444,56 +497,143 @@ export default function FileBrowserPage({ route }) {
     };
 
     return (
-        <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+        <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
             {/* Top Navigation & Action Header */}
             <View style={styles.header}>
-                <View style={styles.topHeaderRow}>
-                    <View style={styles.titleGroup}>
-                        <Icon name="folder-multiple-outline" size={22} color={themeColors.primary} style={{ marginRight: 8 }} />
-                        <Text style={styles.headerTitle}>Files & Folders</Text>
-                    </View>
-                    <View style={styles.actionButtonsRow}>
-                        <TouchableOpacity style={styles.addBtn} onPress={handleCreateFolder}>
-                            <Icon name="folder-plus-outline" size={16} color="#ffffff" style={{ marginRight: 4 }} />
-                            <Text style={styles.addBtnText}>Folder</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity style={styles.uploadBtn} onPress={handleUploadFile}>
-                            <Icon name="cloud-upload-outline" size={16} color={themeColors.text} style={{ marginRight: 4 }} />
-                            <Text style={styles.uploadBtnText}>Upload</Text>
-                        </TouchableOpacity>
+                <View style={styles.headerTopRow}>
+                    {/* Workspace Selector Pill */}
+                    <TouchableOpacity
+                        style={styles.workspacePill}
+                        onPress={() => setWorkspaceModalVisible(true)}
+                        activeOpacity={0.7}
+                    >
+                        <Icon name="domain" size={17} color={themeColors.primaryLight} />
+                        <Text style={styles.workspacePillText} numberOfLines={1}>
+                            {selectedWorkspace?.name || 'Workspace'}
+                        </Text>
+                        <Icon name="chevron-down" size={16} color={themeColors.textMuted} />
+                    </TouchableOpacity>
+
+                    {/* Header Right Action Icons */}
+                    <View style={styles.headerActionsGroup}>
                         <TouchableOpacity
-                            style={[styles.selectToggleBtn, selectionMode && styles.selectToggleBtnActive]}
+                            style={[styles.headerIconBtn, (searchVisible || searchQuery.length > 0) && styles.headerIconBtnActive]}
+                            onPress={() => {
+                                if (searchVisible && searchQuery.length > 0) {
+                                    setSearchQuery('');
+                                }
+                                setSearchVisible(!searchVisible);
+                            }}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                            activeOpacity={0.7}
+                        >
+                            <Icon
+                                name="magnify"
+                                size={19}
+                                color={(searchVisible || searchQuery.length > 0) ? '#ffffff' : themeColors.text}
+                            />
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            style={styles.headerIconBtn}
+                            onPress={() => navigation.navigate('Downloads')}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                            activeOpacity={0.7}
+                        >
+                            <Icon name="download-circle-outline" size={19} color={themeColors.text} />
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            style={styles.headerIconBtn}
+                            onPress={() => navigation.navigate('Trash', { workspaceId: selectedWorkspace?.id })}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                            activeOpacity={0.7}
+                        >
+                            <Icon name="trash-can-outline" size={19} color={themeColors.text} />
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            style={[styles.headerIconBtn, selectionMode && styles.headerIconBtnActive]}
                             onPress={() => {
                                 setSelectionMode(!selectionMode);
                                 setSelectedIds(new Set());
                             }}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                            activeOpacity={0.7}
                         >
                             <Icon
-                                name={selectionMode ? "close" : "checkbox-multiple-marked-outline"}
-                                size={15}
-                                color={selectionMode ? "#ffffff" : themeColors.primaryLight}
-                                style={{ marginRight: 4 }}
+                                name={selectionMode ? 'close' : 'checkbox-multiple-marked-outline'}
+                                size={19}
+                                color={selectionMode ? '#ffffff' : themeColors.text}
                             />
-                            <Text style={[styles.selectToggleBtnText, selectionMode && styles.selectToggleBtnTextActive]}>
-                                {selectionMode ? 'Done' : 'Select'}
-                            </Text>
                         </TouchableOpacity>
                     </View>
                 </View>
+            </View>
 
-                {/* Workspace Selector Pill */}
-                <View style={styles.workspacePickerRow}>
-                    <TouchableOpacity
-                        style={styles.workspacePill}
-                        onPress={() => setWorkspaceModalVisible(true)}
-                    >
-                        <Icon name="domain" size={16} color={themeColors.primaryLight} style={{ marginRight: 6 }} />
-                        <Text style={styles.workspacePillText}>
-                            {selectedWorkspace?.name || 'Select Workspace'}
-                        </Text>
-                        <Icon name="chevron-down" size={16} color={themeColors.textMuted} />
-                    </TouchableOpacity>
+            {/* Collapsible Search Input Bar */}
+            {(searchVisible || searchQuery.length > 0) && (
+                <View style={styles.searchBar}>
+                    <View style={styles.searchInputContainer}>
+                        <Icon name="magnify" size={18} color={themeColors.textMuted} style={styles.searchIcon} />
+                        <TextInput
+                            style={styles.searchInput}
+                            placeholder="Search files & folders in this directory..."
+                            placeholderTextColor={themeColors.textMuted}
+                            value={searchQuery}
+                            onChangeText={setSearchQuery}
+                            autoFocus={searchVisible && searchQuery.length === 0}
+                        />
+                        {searchQuery.length > 0 && (
+                            <TouchableOpacity onPress={() => setSearchQuery('')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                                <Icon name="close-circle" size={18} color={themeColors.textMuted} />
+                            </TouchableOpacity>
+                        )}
+                    </View>
                 </View>
+            )}
+
+            {/* Interactive Breadcrumb Navigation & Item Count Toolbar */}
+            <View style={styles.toolbarRow}>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.breadcrumbScroll}>
+                    <TouchableOpacity
+                        style={[styles.crumbItem, folderStack.length === 0 && styles.activeCrumbItem]}
+                        onPress={() => setFolderStack([])}
+                    >
+                        <Icon
+                            name="home-outline"
+                            size={14}
+                            color={folderStack.length === 0 ? themeColors.primaryLight : themeColors.textMuted}
+                            style={{ marginRight: 4 }}
+                        />
+                        <Text style={[styles.crumbText, folderStack.length === 0 && styles.activeCrumbText]}>
+                            Root
+                        </Text>
+                    </TouchableOpacity>
+
+                    {folderStack.map((f, idx) => (
+                        <React.Fragment key={f.id}>
+                            <Icon name="chevron-right" size={14} color={themeColors.textMuted} style={styles.crumbSeparator} />
+                            <TouchableOpacity
+                                style={[styles.crumbItem, idx === folderStack.length - 1 && styles.activeCrumbItem]}
+                                onPress={() => setFolderStack(prev => prev.slice(0, idx + 1))}
+                            >
+                                <Icon
+                                    name="folder-outline"
+                                    size={14}
+                                    color={idx === folderStack.length - 1 ? themeColors.primaryLight : themeColors.textMuted}
+                                    style={{ marginRight: 4 }}
+                                />
+                                <Text style={[styles.crumbText, idx === folderStack.length - 1 && styles.activeCrumbText]}>
+                                    {f.name}
+                                </Text>
+                            </TouchableOpacity>
+                        </React.Fragment>
+                    ))}
+                </ScrollView>
+                <Text style={styles.itemCountBadge}>
+                    {filteredFiles.length} {filteredFiles.length === 1 ? 'item' : 'items'}
+                </Text>
             </View>
 
             {/* Selection Toolbar (when selection mode active) */}
@@ -503,18 +643,29 @@ export default function FileBrowserPage({ route }) {
                     <View style={styles.selectionActions}>
                         <TouchableOpacity style={styles.selectionActionBtn} onPress={handleSelectAll}>
                             <Icon
-                                name={selectedIds.size === filteredFiles.length ? "checkbox-blank-outline" : "checkbox-marked-outline"}
-                                size={15}
+                                name={selectedIds.size === filteredFiles.length ? 'checkbox-blank-outline' : 'checkbox-marked-outline'}
+                                size={14}
                                 color={themeColors.primaryLight}
                                 style={{ marginRight: 4 }}
                             />
                             <Text style={styles.selectionActionText}>
-                                {selectedIds.size === filteredFiles.length ? 'Deselect All' : 'Select All'}
+                                {selectedIds.size === filteredFiles.length ? 'Deselect' : 'All'}
                             </Text>
                         </TouchableOpacity>
+
+                        {selectedIds.size > 0 && (
+                            <TouchableOpacity
+                                style={[styles.selectionActionBtn, styles.downloadZipActionBtn]}
+                                onPress={handleDownloadSelected}
+                            >
+                                <Icon name="folder-download-outline" size={14} color="#ffffff" style={{ marginRight: 4 }} />
+                                <Text style={styles.downloadZipActionText}>ZIP</Text>
+                            </TouchableOpacity>
+                        )}
+
                         {selectedIds.size > 0 && (
                             <TouchableOpacity style={[styles.selectionActionBtn, styles.deleteActionBtn]} onPress={handleBulkDelete}>
-                                <Icon name="trash-can-outline" size={15} color="#ffffff" style={{ marginRight: 4 }} />
+                                <Icon name="trash-can-outline" size={14} color="#ffffff" style={{ marginRight: 4 }} />
                                 <Text style={styles.deleteActionText}>Delete ({selectedIds.size})</Text>
                             </TouchableOpacity>
                         )}
@@ -553,65 +704,6 @@ export default function FileBrowserPage({ route }) {
                 </View>
             )}
 
-            {/* Search Input Bar */}
-            <View style={styles.searchBar}>
-                <View style={styles.searchInputContainer}>
-                    <Icon name="magnify" size={20} color={themeColors.textMuted} style={styles.searchIcon} />
-                    <TextInput
-                        style={styles.searchInput}
-                        placeholder="Search files & folders..."
-                        placeholderTextColor={themeColors.textMuted}
-                        value={searchQuery}
-                        onChangeText={setSearchQuery}
-                    />
-                    {searchQuery.length > 0 && (
-                        <TouchableOpacity onPress={() => setSearchQuery('')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                            <Icon name="close-circle" size={18} color={themeColors.textMuted} />
-                        </TouchableOpacity>
-                    )}
-                </View>
-            </View>
-
-            {/* Interactive Breadcrumb Navigation */}
-            <View style={styles.breadcrumbBar}>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.breadcrumbScroll}>
-                    <TouchableOpacity
-                        style={[styles.crumbItem, folderStack.length === 0 && styles.activeCrumbItem]}
-                        onPress={() => setFolderStack([])}
-                    >
-                        <Icon
-                            name="home-outline"
-                            size={15}
-                            color={folderStack.length === 0 ? themeColors.primaryLight : themeColors.textMuted}
-                            style={{ marginRight: 4 }}
-                        />
-                        <Text style={[styles.crumbText, folderStack.length === 0 && styles.activeCrumbText]}>
-                            Root
-                        </Text>
-                    </TouchableOpacity>
-
-                    {folderStack.map((f, idx) => (
-                        <React.Fragment key={f.id}>
-                            <Icon name="chevron-right" size={14} color={themeColors.textMuted} style={styles.crumbSeparator} />
-                            <TouchableOpacity
-                                style={[styles.crumbItem, idx === folderStack.length - 1 && styles.activeCrumbItem]}
-                                onPress={() => setFolderStack(prev => prev.slice(0, idx + 1))}
-                            >
-                                <Icon
-                                    name="folder-outline"
-                                    size={15}
-                                    color={idx === folderStack.length - 1 ? themeColors.primaryLight : themeColors.textMuted}
-                                    style={{ marginRight: 4 }}
-                                />
-                                <Text style={[styles.crumbText, idx === folderStack.length - 1 && styles.activeCrumbText]}>
-                                    {f.name}
-                                </Text>
-                            </TouchableOpacity>
-                        </React.Fragment>
-                    ))}
-                </ScrollView>
-            </View>
-
             {/* Main File List */}
             {loading && !refreshing ? (
                 <View style={styles.centerContainer}>
@@ -624,15 +716,26 @@ export default function FileBrowserPage({ route }) {
                     renderItem={renderItem}
                     contentContainerStyle={[
                         styles.listContent,
-                        { paddingBottom: Math.max(insets.bottom + 24, 40) }
+                        { paddingBottom: Math.max(insets.bottom + 84, 100) }
                     ]}
                     refreshControl={
                         <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={themeColors.primary} />
                     }
                     ListEmptyComponent={
                         <View style={styles.centerContainer}>
-                            <Icon name="folder-open-outline" size={52} color={themeColors.textMuted} style={{ marginBottom: 12, opacity: 0.6 }} />
-                            <Text style={styles.emptyText}>No files or folders found</Text>
+                            <Icon name="folder-open-outline" size={54} color={themeColors.textMuted} style={{ opacity: 0.5, marginBottom: 8 }} />
+                            <Text style={styles.emptyTitle}>This folder is empty</Text>
+                            <Text style={styles.emptyText}>Upload files or create subfolders to start organizing</Text>
+                            <View style={styles.emptyActionRow}>
+                                <TouchableOpacity style={styles.emptyActionBtn} onPress={handleCreateFolder}>
+                                    <Icon name="folder-plus-outline" size={15} color={themeColors.text} style={{ marginRight: 6 }} />
+                                    <Text style={styles.emptyActionText}>New Folder</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity style={[styles.emptyActionBtn, styles.emptyActionBtnPrimary]} onPress={handleUploadFile}>
+                                    <Icon name="cloud-upload-outline" size={15} color="#ffffff" style={{ marginRight: 6 }} />
+                                    <Text style={[styles.emptyActionText, styles.emptyActionTextPrimary]}>Upload File</Text>
+                                </TouchableOpacity>
+                            </View>
                         </View>
                     }
                 />
@@ -780,6 +883,24 @@ export default function FileBrowserPage({ route }) {
                                     <Text style={styles.sheetActionSub}>Change file or folder title</Text>
                                 </View>
                             </TouchableOpacity>
+
+                            {/* Folder: Download as ZIP */}
+                            {actionItem?.isFolder && (
+                                <TouchableOpacity
+                                    style={styles.sheetActionRow}
+                                    onPress={() => {
+                                        const target = actionItem;
+                                        setActionItem(null);
+                                        handleDownloadFolder(target);
+                                    }}
+                                >
+                                    <Icon name="zip-box-outline" size={22} color="#0284c7" style={styles.sheetActionIcon} />
+                                    <View style={styles.sheetActionTextGroup}>
+                                        <Text style={styles.sheetActionLabel}>Download as ZIP</Text>
+                                        <Text style={styles.sheetActionSub}>Archive entire folder and save to device</Text>
+                                    </View>
+                                </TouchableOpacity>
+                            )}
 
                             {/* File-Only: Download */}
                             {!actionItem?.isFolder && (
@@ -934,6 +1055,79 @@ export default function FileBrowserPage({ route }) {
                 onConfirm={handleConfirmUploadFile}
                 themeColors={themeColors}
             />
+
+            {/* Floating Action Button (FAB) */}
+            {!selectionMode && (
+                <TouchableOpacity
+                    style={[styles.fab, { bottom: Math.max(insets.bottom + 16, 24) }]}
+                    onPress={() => setFabOpen(true)}
+                    activeOpacity={0.85}
+                >
+                    <Icon name="plus" size={28} color="#ffffff" />
+                </TouchableOpacity>
+            )}
+
+            {/* FAB Bottom Menu Sheet */}
+            <Modal
+                visible={fabOpen}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setFabOpen(false)}
+            >
+                <TouchableOpacity
+                    style={styles.fabSheetOverlay}
+                    activeOpacity={1}
+                    onPress={() => setFabOpen(false)}
+                >
+                    <View
+                        style={[
+                            styles.fabSheetContent,
+                            { paddingBottom: Math.max(insets.bottom + 20, 28) }
+                        ]}
+                    >
+                        <View style={styles.fabSheetHeader}>
+                            <Text style={styles.fabSheetTitle}>Create or Add New</Text>
+                            <TouchableOpacity onPress={() => setFabOpen(false)}>
+                                <Icon name="close" size={20} color={themeColors.textMuted} />
+                            </TouchableOpacity>
+                        </View>
+
+                        <TouchableOpacity
+                            style={styles.fabActionRow}
+                            onPress={() => {
+                                setFabOpen(false);
+                                handleCreateFolder();
+                            }}
+                        >
+                            <View style={[styles.fabActionIconBox, { backgroundColor: 'rgba(245, 158, 11, 0.12)' }]}>
+                                <Icon name="folder-plus-outline" size={24} color="#f59e0b" />
+                            </View>
+                            <View style={styles.fabActionTextCol}>
+                                <Text style={styles.fabActionLabel}>New Folder</Text>
+                                <Text style={styles.fabActionSub}>Create a subfolder in this directory</Text>
+                            </View>
+                            <Icon name="chevron-right" size={20} color={themeColors.textMuted} />
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            style={[styles.fabActionRow, { borderBottomWidth: 0 }]}
+                            onPress={() => {
+                                setFabOpen(false);
+                                handleUploadFile();
+                            }}
+                        >
+                            <View style={[styles.fabActionIconBox, { backgroundColor: 'rgba(59, 130, 246, 0.12)' }]}>
+                                <Icon name="cloud-upload-outline" size={24} color="#3b82f6" />
+                            </View>
+                            <View style={styles.fabActionTextCol}>
+                                <Text style={styles.fabActionLabel}>Upload File</Text>
+                                <Text style={styles.fabActionSub}>Browse device and upload documents or media</Text>
+                            </View>
+                            <Icon name="chevron-right" size={20} color={themeColors.textMuted} />
+                        </TouchableOpacity>
+                    </View>
+                </TouchableOpacity>
+            </Modal>
         </SafeAreaView>
     );
 }

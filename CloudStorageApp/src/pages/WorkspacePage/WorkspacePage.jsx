@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
     Text,
     View,
@@ -7,24 +7,65 @@ import {
     ActivityIndicator,
     Alert,
     RefreshControl,
+    Modal,
+    TextInput,
+    ScrollView,
 } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { workspaceService } from '../../services/workspaceService';
+import { nativeFileService } from '../../services/nativeFileService';
 import { useTheme } from '../../context/ThemeContext';
 import { getStyles } from './WorkspacePage.styles';
 
 export default function WorkspacePage({ navigation }) {
+    const insets = useSafeAreaInsets();
     const [workspaces, setWorkspaces] = useState([]);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
 
+    // Create Workspace Modal
+    const [createModalVisible, setCreateModalVisible] = useState(false);
+    const [createName, setCreateName] = useState('');
+    const [createDesc, setCreateDesc] = useState('');
+    const [creating, setCreating] = useState(false);
+
+    // Workspace Management Modal (All Website Features)
+    const [activeWorkspace, setActiveWorkspace] = useState(null);
+    const [manageTab, setManageTab] = useState('overview'); // 'overview' | 'members' | 'devices' | 'settings'
+
+    // Tab Data States
+    const [members, setMembers] = useState([]);
+    const [devices, setDevices] = useState([]);
+    const [tabLoading, setTabLoading] = useState(false);
+
+    // Invite Member Modal
+    const [inviteModalVisible, setInviteModalVisible] = useState(false);
+    const [inviteEmail, setInviteEmail] = useState('');
+    const [inviteLimitGB, setInviteLimitGB] = useState('');
+    const [inviting, setInviting] = useState(false);
+
+    // Edit Settings
+    const [editName, setEditName] = useState('');
+    const [editDesc, setEditDesc] = useState('');
+    const [savingSettings, setSavingSettings] = useState(false);
+    const [copiedWsId, setCopiedWsId] = useState(false);
+
     const { themeColors } = useTheme();
     const styles = getStyles(themeColors);
 
-    useEffect(() => {
-        loadWorkspaces();
-    }, []);
+    const handleCopyWsId = async (id) => {
+        if (!id) return;
+        try {
+            await nativeFileService.copyToClipboard(id);
+            setCopiedWsId(true);
+            setTimeout(() => setCopiedWsId(false), 2000);
+        } catch (e) {
+            console.error('Copy ws id error:', e);
+        }
+    };
 
-    const loadWorkspaces = async () => {
+    const loadWorkspaces = useCallback(async () => {
         try {
             setLoading(true);
             const data = await workspaceService.getWorkspaces();
@@ -36,54 +77,250 @@ export default function WorkspacePage({ navigation }) {
             setLoading(false);
             setRefreshing(false);
         }
+    }, []);
+
+    useEffect(() => {
+        loadWorkspaces();
+    }, [loadWorkspaces]);
+
+    // Load sub-details when management modal opens or tab changes
+    const loadWorkspaceTabDetails = useCallback(async (ws) => {
+        if (!ws?.id) return;
+        setTabLoading(true);
+        try {
+            const [mList, dList] = await Promise.all([
+                workspaceService.getMembers(ws.id).catch(() => []),
+                workspaceService.getWorkspaceDevices(ws.id).catch(() => []),
+            ]);
+            setMembers(Array.isArray(mList) ? mList : []);
+            setDevices(Array.isArray(dList) ? dList : []);
+            setEditName(ws.name || '');
+            setEditDesc(ws.description || '');
+        } catch (e) {
+            console.error('Error loading workspace details:', e);
+        } finally {
+            setTabLoading(false);
+        }
+    }, []);
+
+    const handleOpenManageModal = (ws, defaultTab = 'overview') => {
+        setActiveWorkspace(ws);
+        setManageTab(defaultTab);
+        loadWorkspaceTabDetails(ws);
     };
 
-    const handleCreateWorkspace = () => {
-        Alert.prompt('New Workspace', 'Enter workspace name:', [
+    const handleCreateWorkspace = async () => {
+        if (!createName.trim()) {
+            Alert.alert('Required Field', 'Please enter a workspace name.');
+            return;
+        }
+        setCreating(true);
+        try {
+            await workspaceService.createWorkspace(createName.trim(), createDesc.trim());
+            setCreateModalVisible(false);
+            setCreateName('');
+            setCreateDesc('');
+            loadWorkspaces();
+        } catch (e) {
+            Alert.alert('Error', e.message || 'Failed to create workspace');
+        } finally {
+            setCreating(false);
+        }
+    };
+
+    const handleSaveSettings = async () => {
+        if (!activeWorkspace?.id || !editName.trim()) return;
+        setSavingSettings(true);
+        try {
+            await workspaceService.updateWorkspace(activeWorkspace.id, editName.trim(), editDesc.trim());
+            Alert.alert('Success', 'Workspace details updated.');
+            setActiveWorkspace(prev => ({ ...prev, name: editName.trim(), description: editDesc.trim() }));
+            loadWorkspaces();
+        } catch (e) {
+            Alert.alert('Save Failed', e.message || 'Failed to update workspace');
+        } finally {
+            setSavingSettings(false);
+        }
+    };
+
+    const handleDeleteWorkspace = () => {
+        if (!activeWorkspace?.id) return;
+        Alert.alert(
+            'Delete Workspace',
+            `Are you sure you want to permanently delete "${activeWorkspace.name}"? All files, folders and member permissions will be removed.`,
+            [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                    text: 'Delete Forever',
+                    style: 'destructive',
+                    onPress: async () => {
+                        try {
+                            await workspaceService.deleteWorkspace(activeWorkspace.id);
+                            setActiveWorkspace(null);
+                            loadWorkspaces();
+                        } catch (e) {
+                            Alert.alert('Error', e.message || 'Failed to delete workspace');
+                        }
+                    },
+                },
+            ]
+        );
+    };
+
+    const handleInviteMember = async () => {
+        if (!inviteEmail.trim() || !activeWorkspace?.id) return;
+        setInviting(true);
+        try {
+            const limitBytes = inviteLimitGB ? parseFloat(inviteLimitGB) * 1073741824 : null;
+            await workspaceService.addMember(activeWorkspace.id, inviteEmail.trim(), null, limitBytes);
+            setInviteModalVisible(false);
+            setInviteEmail('');
+            setInviteLimitGB('');
+            Alert.alert('Member Added', `Added "${inviteEmail.trim()}" to workspace.`);
+            loadWorkspaceTabDetails(activeWorkspace);
+        } catch (e) {
+            Alert.alert('Invite Error', e.message || 'Failed to add member');
+        } finally {
+            setInviting(false);
+        }
+    };
+
+    const handleRemoveMember = (member) => {
+        if (!activeWorkspace?.id) return;
+        Alert.alert('Remove Member', `Remove ${member.email || 'this user'} from the workspace?`, [
             { text: 'Cancel', style: 'cancel' },
             {
-                text: 'Create',
-                onPress: async (name) => {
-                    if (!name) return;
+                text: 'Remove',
+                style: 'destructive',
+                onPress: async () => {
                     try {
-                        await workspaceService.createWorkspace(name, 'Created via Mobile App');
-                        loadWorkspaces();
+                        await workspaceService.removeMember(activeWorkspace.id, member.auth_user_id || member.id);
+                        loadWorkspaceTabDetails(activeWorkspace);
                     } catch (e) {
-                        Alert.alert('Error', e.message);
+                        Alert.alert('Error', e.message || 'Failed to remove member');
                     }
                 },
             },
         ]);
     };
 
-    const renderItem = ({ item }) => (
-        <TouchableOpacity
-            style={styles.card}
-            onPress={() => navigation.navigate('FilesTab', { screen: 'Files', params: { workspaceId: item.id } })}
-        >
-            <View style={styles.cardHeader}>
-                <View style={styles.iconBadge}>
-                    <Text style={styles.badgeText}>🏢</Text>
+    const handleChangeMemberRole = (member) => {
+        Alert.alert('Change Role', `Select role for ${member.email}:`, [
+            { text: 'Cancel', style: 'cancel' },
+            {
+                text: 'Admin',
+                onPress: async () => {
+                    await workspaceService.changeMemberRole(activeWorkspace.id, member.auth_user_id, 'ADMIN').catch(() => {});
+                    loadWorkspaceTabDetails(activeWorkspace);
+                },
+            },
+            {
+                text: 'Member (Write)',
+                onPress: async () => {
+                    await workspaceService.changeMemberRole(activeWorkspace.id, member.auth_user_id, 'MEMBER').catch(() => {});
+                    loadWorkspaceTabDetails(activeWorkspace);
+                },
+            },
+            {
+                text: 'Viewer (Read-Only)',
+                onPress: async () => {
+                    await workspaceService.changeMemberRole(activeWorkspace.id, member.auth_user_id, 'VIEWER').catch(() => {});
+                    loadWorkspaceTabDetails(activeWorkspace);
+                },
+            },
+        ]);
+    };
+
+    const renderItem = ({ item }) => {
+        const isOwner = item.role === 'OWNER' || item.role === 'Owner';
+        const hasOnline = item.device_status === 'ONLINE' || item.hasOnlineDevice;
+
+        return (
+            <View style={styles.card}>
+                <View style={styles.cardHeader}>
+                    <View style={styles.iconBadge}>
+                        <Icon name="domain" size={22} color={themeColors.primary} />
+                    </View>
+                    <View style={styles.headerTitleBox}>
+                        <Text style={styles.title} numberOfLines={1}>{item.name}</Text>
+                        <View style={styles.roleTag}>
+                            <Text style={styles.roleTagText}>{item.role || 'Member'}</Text>
+                        </View>
+                    </View>
+                    <TouchableOpacity
+                        style={styles.menuDotsBtn}
+                        onPress={() => handleOpenManageModal(item, 'settings')}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                        <Icon name="cog-outline" size={20} color={themeColors.textMuted} />
+                    </TouchableOpacity>
                 </View>
-                <View style={styles.headerTitleBox}>
-                    <Text style={styles.title}>{item.name}</Text>
-                    <Text style={styles.roleTag}>{item.role}</Text>
+
+                {item.description ? (
+                    <Text style={styles.description} numberOfLines={2}>{item.description}</Text>
+                ) : (
+                    <Text style={[styles.description, { fontStyle: 'italic', opacity: 0.6 }]}>No description set</Text>
+                )}
+
+                {/* Metadata row */}
+                <View style={styles.cardMetaRow}>
+                    <View style={styles.metaItem}>
+                        <Icon name="account-group-outline" size={15} color={themeColors.textMuted} />
+                        <Text style={styles.metaText}>{item.membersCount || 1} Members</Text>
+                    </View>
+
+                    <View style={styles.metaItem}>
+                        <View style={hasOnline ? styles.onlineDot : styles.offlineDot} />
+                        <Text style={styles.metaText}>
+                            {hasOnline ? 'Storage Online' : 'Connector Standby'}
+                        </Text>
+                    </View>
+                </View>
+
+                {/* Action Buttons */}
+                <View style={styles.cardFooter}>
+                    <TouchableOpacity
+                        style={styles.browseBtn}
+                        onPress={() => navigation.navigate('FilesTab', { screen: 'Files', params: { workspaceId: item.id } })}
+                        activeOpacity={0.8}
+                    >
+                        <Icon name="folder-open-outline" size={16} color="#ffffff" />
+                        <Text style={styles.browseBtnText}>Browse Files</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                        style={styles.manageBtn}
+                        onPress={() => handleOpenManageModal(item, 'overview')}
+                        activeOpacity={0.8}
+                    >
+                        <Icon name="tune-vertical" size={16} color={themeColors.text} />
+                        <Text style={styles.manageBtnText}>Manage</Text>
+                    </TouchableOpacity>
                 </View>
             </View>
-            <Text style={styles.description}>{item.description}</Text>
-            <View style={styles.cardFooter}>
-                <Text style={styles.footerText}>👥 {item.membersCount} Members</Text>
-                <Text style={styles.actionText}>Open Files →</Text>
-            </View>
-        </TouchableOpacity>
-    );
+        );
+    };
 
     return (
-        <View style={styles.container}>
+        <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
+            {/* Header */}
             <View style={styles.header}>
-                <Text style={styles.headerTitle}>Workspaces</Text>
-                <TouchableOpacity style={styles.addBtn} onPress={handleCreateWorkspace}>
-                    <Text style={styles.addBtnText}>+ New</Text>
+                <View>
+                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                        <Icon name="domain" size={22} color={themeColors.primary} style={{ marginRight: 8 }} />
+                        <Text style={styles.headerTitle}>Workspaces</Text>
+                    </View>
+                    <Text style={styles.headerSubtitle}>
+                        {workspaces.length} {workspaces.length === 1 ? 'workspace' : 'workspaces'} available
+                    </Text>
+                </View>
+                <TouchableOpacity
+                    style={styles.addBtn}
+                    onPress={() => setCreateModalVisible(true)}
+                    activeOpacity={0.8}
+                >
+                    <Icon name="plus" size={16} color="#ffffff" style={{ marginRight: 4 }} />
+                    <Text style={styles.addBtnText}>New</Text>
                 </TouchableOpacity>
             </View>
 
@@ -96,19 +333,432 @@ export default function WorkspacePage({ navigation }) {
                     data={workspaces}
                     keyExtractor={(item) => item.id}
                     renderItem={renderItem}
-                    contentContainerStyle={[styles.listContent, workspaces.length === 0 && { flex: 1, justifyContent: 'center' }]}
-                    ListEmptyComponent={
-                        <View style={styles.emptyContainer}>
-                            <Text style={styles.emptyIcon}>🏢</Text>
-                            <Text style={styles.emptyTitle}>No Workspaces Found</Text>
-                            <Text style={styles.emptySubtitle}>Pull down to refresh or create your first workspace.</Text>
-                        </View>
-                    }
+                    contentContainerStyle={styles.listContent}
                     refreshControl={
                         <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); loadWorkspaces(); }} tintColor={themeColors.primary} />
                     }
+                    ListEmptyComponent={
+                        <View style={styles.centerContainer}>
+                            <Icon name="domain-off" size={54} color={themeColors.textMuted} style={{ opacity: 0.5, marginBottom: 8 }} />
+                            <Text style={styles.emptyTitle}>No workspaces found</Text>
+                            <Text style={styles.emptyText}>
+                                Create a workspace to organize your files, manage storage connectors and collaborate with your team.
+                            </Text>
+                            <TouchableOpacity
+                                style={styles.addBtn}
+                                onPress={() => setCreateModalVisible(true)}
+                            >
+                                <Icon name="plus" size={16} color="#ffffff" style={{ marginRight: 4 }} />
+                                <Text style={styles.addBtnText}>Create Workspace</Text>
+                            </TouchableOpacity>
+                        </View>
+                    }
                 />
             )}
-        </View>
+
+            {/* ── Create Workspace Modal ── */}
+            <Modal
+                visible={createModalVisible}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setCreateModalVisible(false)}
+            >
+                <View style={[styles.modalOverlay, { justifyContent: 'center' }]}>
+                    <View style={styles.dialogCard}>
+                        <Text style={styles.dialogTitle}>New Workspace</Text>
+
+                        <View style={styles.inputGroup}>
+                            <Text style={styles.inputLabel}>Workspace Name</Text>
+                            <TextInput
+                                style={styles.textInput}
+                                placeholder="e.g. Personal Cloud, Engineering Vault"
+                                placeholderTextColor={themeColors.textMuted}
+                                value={createName}
+                                onChangeText={setCreateName}
+                                autoFocus
+                            />
+                        </View>
+
+                        <View style={styles.inputGroup}>
+                            <Text style={styles.inputLabel}>Description (Optional)</Text>
+                            <TextInput
+                                style={[styles.textInput, { height: 70, textAlignVertical: 'top' }]}
+                                placeholder="Purpose of this workspace..."
+                                placeholderTextColor={themeColors.textMuted}
+                                value={createDesc}
+                                onChangeText={setCreateDesc}
+                                multiline
+                            />
+                        </View>
+
+                        <View style={styles.dialogBtnRow}>
+                            <TouchableOpacity
+                                style={styles.dialogCancelBtn}
+                                onPress={() => setCreateModalVisible(false)}
+                                disabled={creating}
+                            >
+                                <Text style={styles.dialogCancelText}>Cancel</Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                style={styles.dialogConfirmBtn}
+                                onPress={handleCreateWorkspace}
+                                disabled={creating}
+                            >
+                                {creating ? (
+                                    <ActivityIndicator size="small" color="#fff" />
+                                ) : (
+                                    <Text style={styles.dialogConfirmText}>Create</Text>
+                                )}
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+                </View>
+            </Modal>
+
+            {/* ── Workspace Management Modal Sheet (Matching Web Tabs) ── */}
+            <Modal
+                visible={!!activeWorkspace}
+                transparent
+                animationType="slide"
+                onRequestClose={() => setActiveWorkspace(null)}
+            >
+                <TouchableOpacity
+                    style={styles.modalOverlay}
+                    activeOpacity={1}
+                    onPress={() => setActiveWorkspace(null)}
+                >
+                    <View
+                        style={[
+                            styles.managementModal,
+                            { paddingBottom: Math.max(insets.bottom + 16, 24) }
+                        ]}
+                    >
+                        {/* Modal Header */}
+                        <View style={styles.modalHeader}>
+                            <View>
+                                <Text style={styles.modalHeaderTitle}>{activeWorkspace?.name}</Text>
+                                <Text style={styles.headerSubtitle}>
+                                    Role: {activeWorkspace?.role || 'Member'}
+                                </Text>
+                            </View>
+                            <TouchableOpacity onPress={() => setActiveWorkspace(null)}>
+                                <Icon name="close" size={22} color={themeColors.textMuted} />
+                            </TouchableOpacity>
+                        </View>
+
+                        {/* Navigation Tabs (Overview, Members, Devices, Settings) */}
+                        <View style={styles.tabBar}>
+                            <TouchableOpacity
+                                style={[styles.tabItem, manageTab === 'overview' && styles.activeTabItem]}
+                                onPress={() => setManageTab('overview')}
+                            >
+                                <Icon
+                                    name="chart-box-outline"
+                                    size={16}
+                                    color={manageTab === 'overview' ? themeColors.primaryLight : themeColors.textMuted}
+                                />
+                                <Text style={[styles.tabText, manageTab === 'overview' && styles.activeTabText]}>
+                                    Overview
+                                </Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                style={[styles.tabItem, manageTab === 'members' && styles.activeTabItem]}
+                                onPress={() => setManageTab('members')}
+                            >
+                                <Icon
+                                    name="account-group-outline"
+                                    size={16}
+                                    color={manageTab === 'members' ? themeColors.primaryLight : themeColors.textMuted}
+                                />
+                                <Text style={[styles.tabText, manageTab === 'members' && styles.activeTabText]}>
+                                    Members ({members.length})
+                                </Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                style={[styles.tabItem, manageTab === 'devices' && styles.activeTabItem]}
+                                onPress={() => setManageTab('devices')}
+                            >
+                                <Icon
+                                    name="laptop"
+                                    size={16}
+                                    color={manageTab === 'devices' ? themeColors.primaryLight : themeColors.textMuted}
+                                />
+                                <Text style={[styles.tabText, manageTab === 'devices' && styles.activeTabText]}>
+                                    Devices ({devices.length})
+                                </Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                style={[styles.tabItem, manageTab === 'settings' && styles.activeTabItem]}
+                                onPress={() => setManageTab('settings')}
+                            >
+                                <Icon
+                                    name="cog-outline"
+                                    size={16}
+                                    color={manageTab === 'settings' ? themeColors.primaryLight : themeColors.textMuted}
+                                />
+                                <Text style={[styles.tabText, manageTab === 'settings' && styles.activeTabText]}>
+                                    Settings
+                                </Text>
+                            </TouchableOpacity>
+                        </View>
+
+                        {/* Tab Content */}
+                        <ScrollView contentContainerStyle={styles.tabContent}>
+                            {tabLoading ? (
+                                <ActivityIndicator size="large" color={themeColors.primary} style={{ marginVertical: 40 }} />
+                            ) : manageTab === 'overview' ? (
+                                <View>
+                                    <View style={styles.infoCard}>
+                                        <View style={styles.infoRow}>
+                                            <Text style={styles.infoLabel}>Workspace ID</Text>
+                                            <TouchableOpacity
+                                                style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: themeColors.accent, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, borderWidth: 1, borderColor: themeColors.border }}
+                                                onPress={() => handleCopyWsId(activeWorkspace?.id)}
+                                                activeOpacity={0.7}
+                                            >
+                                                <Text selectable style={[styles.infoValue, { fontFamily: 'monospace', fontSize: 11, marginRight: 6 }]}>
+                                                    {activeWorkspace?.id}
+                                                </Text>
+                                                <Icon
+                                                    name={copiedWsId ? 'check' : 'content-copy'}
+                                                    size={13}
+                                                    color={copiedWsId ? '#10b981' : themeColors.primaryLight}
+                                                />
+                                            </TouchableOpacity>
+                                        </View>
+                                        <View style={styles.divider} />
+                                        <View style={styles.infoRow}>
+                                            <Text style={styles.infoLabel}>Access Role</Text>
+                                            <Text style={[styles.infoValue, { color: themeColors.primaryLight }]}>
+                                                {activeWorkspace?.role || 'Member'}
+                                            </Text>
+                                        </View>
+                                        <View style={styles.divider} />
+                                        <View style={styles.infoRow}>
+                                            <Text style={styles.infoLabel}>Collaborators</Text>
+                                            <Text style={styles.infoValue}>{members.length} members</Text>
+                                        </View>
+                                        <View style={styles.divider} />
+                                        <View style={styles.infoRow}>
+                                            <Text style={styles.infoLabel}>Storage Connectors</Text>
+                                            <Text style={styles.infoValue}>{devices.length} linked</Text>
+                                        </View>
+                                    </View>
+
+                                    <TouchableOpacity
+                                        style={styles.browseBtn}
+                                        onPress={() => {
+                                            const wsId = activeWorkspace?.id;
+                                            setActiveWorkspace(null);
+                                            navigation.navigate('FilesTab', { screen: 'Files', params: { workspaceId: wsId } });
+                                        }}
+                                        activeOpacity={0.8}
+                                    >
+                                        <Icon name="folder-open-outline" size={17} color="#ffffff" />
+                                        <Text style={styles.browseBtnText}>Browse Files in Workspace</Text>
+                                    </TouchableOpacity>
+                                </View>
+                            ) : manageTab === 'members' ? (
+                                <View>
+                                    <View style={styles.membersHeaderRow}>
+                                        <Text style={styles.sectionTitle}>Collaborators & Permissions</Text>
+                                        <TouchableOpacity
+                                            style={styles.inviteMemberBtn}
+                                            onPress={() => setInviteModalVisible(true)}
+                                            activeOpacity={0.8}
+                                        >
+                                            <Icon name="account-plus-outline" size={15} color="#ffffff" />
+                                            <Text style={styles.inviteMemberBtnText}>Add Member</Text>
+                                        </TouchableOpacity>
+                                    </View>
+
+                                    {members.length === 0 ? (
+                                        <Text style={[styles.emptyText, { marginVertical: 20 }]}>No members invited yet</Text>
+                                    ) : (
+                                        members.map((m, idx) => (
+                                            <View key={m.id || idx} style={styles.memberRow}>
+                                                <View style={styles.avatarBox}>
+                                                    <Text style={styles.avatarText}>
+                                                        {(m.name || m.email || 'U').charAt(0).toUpperCase()}
+                                                    </Text>
+                                                </View>
+                                                <View style={styles.memberDetails}>
+                                                    <Text style={styles.memberEmail} numberOfLines={1}>
+                                                        {m.email || m.name}
+                                                    </Text>
+                                                    <View style={styles.memberRoleBadge}>
+                                                        <Text style={styles.memberRoleText}>{m.role || 'MEMBER'}</Text>
+                                                    </View>
+                                                </View>
+                                                <View style={styles.memberActions}>
+                                                    <TouchableOpacity
+                                                        style={styles.memberActionBtn}
+                                                        onPress={() => handleChangeMemberRole(m)}
+                                                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                                    >
+                                                        <Icon name="account-edit-outline" size={18} color={themeColors.primaryLight} />
+                                                    </TouchableOpacity>
+                                                    <TouchableOpacity
+                                                        style={styles.memberActionBtn}
+                                                        onPress={() => handleRemoveMember(m)}
+                                                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                                    >
+                                                        <Icon name="delete-outline" size={18} color="#ef4444" />
+                                                    </TouchableOpacity>
+                                                </View>
+                                            </View>
+                                        ))
+                                    )}
+                                </View>
+                            ) : manageTab === 'devices' ? (
+                                <View>
+                                    <Text style={[styles.sectionTitle, { marginBottom: 12 }]}>Connected Storage Devices</Text>
+                                    {devices.length === 0 ? (
+                                        <View style={{ alignItems: 'center', paddingVertical: 24 }}>
+                                            <Icon name="laptop-off" size={44} color={themeColors.textMuted} style={{ opacity: 0.5, marginBottom: 8 }} />
+                                            <Text style={styles.emptyTitle}>No Storage Connector Linked</Text>
+                                            <Text style={styles.emptyText}>
+                                                Install MyStor Connector on your machine to bind storage to this workspace.
+                                            </Text>
+                                        </View>
+                                    ) : (
+                                        devices.map((d, idx) => {
+                                            const isOnline = d.status === 'ONLINE';
+                                            return (
+                                                <View key={d.id || idx} style={styles.deviceRow}>
+                                                    <View style={[styles.deviceIconBox, { backgroundColor: isOnline ? 'rgba(16, 185, 129, 0.12)' : 'rgba(245, 158, 11, 0.12)' }]}>
+                                                        <Icon name="laptop" size={20} color={isOnline ? '#10b981' : '#f59e0b'} />
+                                                    </View>
+                                                    <View style={styles.deviceInfoCol}>
+                                                        <Text style={styles.deviceRowName}>{d.device_name || d.deviceName || 'Connector'}</Text>
+                                                        <Text style={styles.deviceRowPath} numberOfLines={1}>{d.storage_path || 'Default Storage'}</Text>
+                                                    </View>
+                                                    <View style={[styles.roleTag, { borderColor: isOnline ? 'rgba(16, 185, 129, 0.3)' : 'rgba(245, 158, 11, 0.3)' }]}>
+                                                        <Text style={[styles.roleTagText, { color: isOnline ? '#10b981' : '#f59e0b' }]}>
+                                                            {d.status || 'STANDBY'}
+                                                        </Text>
+                                                    </View>
+                                                </View>
+                                            );
+                                        })
+                                    )}
+                                </View>
+                            ) : (
+                                <View>
+                                    <Text style={[styles.sectionTitle, { marginBottom: 12 }]}>Workspace Settings</Text>
+
+                                    <View style={styles.inputGroup}>
+                                        <Text style={styles.inputLabel}>Workspace Name</Text>
+                                        <TextInput
+                                            style={styles.textInput}
+                                            value={editName}
+                                            onChangeText={setEditName}
+                                        />
+                                    </View>
+
+                                    <View style={styles.inputGroup}>
+                                        <Text style={styles.inputLabel}>Description</Text>
+                                        <TextInput
+                                            style={[styles.textInput, { height: 70, textAlignVertical: 'top' }]}
+                                            value={editDesc}
+                                            onChangeText={setEditDesc}
+                                            multiline
+                                        />
+                                    </View>
+
+                                    <TouchableOpacity
+                                        style={styles.saveSettingsBtn}
+                                        onPress={handleSaveSettings}
+                                        disabled={savingSettings}
+                                        activeOpacity={0.8}
+                                    >
+                                        {savingSettings ? (
+                                            <ActivityIndicator size="small" color="#fff" />
+                                        ) : (
+                                            <Text style={styles.saveSettingsBtnText}>Save Changes</Text>
+                                        )}
+                                    </TouchableOpacity>
+
+                                    <TouchableOpacity
+                                        style={styles.deleteWorkspaceBtn}
+                                        onPress={handleDeleteWorkspace}
+                                        activeOpacity={0.8}
+                                    >
+                                        <Icon name="trash-can-outline" size={17} color="#ef4444" />
+                                        <Text style={styles.deleteWorkspaceBtnText}>Delete Workspace</Text>
+                                    </TouchableOpacity>
+                                </View>
+                            )}
+                        </ScrollView>
+                    </View>
+                </TouchableOpacity>
+            </Modal>
+
+            {/* ── Invite Member Modal ── */}
+            <Modal
+                visible={inviteModalVisible}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setInviteModalVisible(false)}
+            >
+                <View style={[styles.modalOverlay, { justifyContent: 'center' }]}>
+                    <View style={styles.dialogCard}>
+                        <Text style={styles.dialogTitle}>Add Member to Workspace</Text>
+
+                        <View style={styles.inputGroup}>
+                            <Text style={styles.inputLabel}>Member Email Address</Text>
+                            <TextInput
+                                style={styles.textInput}
+                                placeholder="colleague@example.com"
+                                placeholderTextColor={themeColors.textMuted}
+                                value={inviteEmail}
+                                onChangeText={setInviteEmail}
+                                keyboardType="email-address"
+                                autoCapitalize="none"
+                                autoFocus
+                            />
+                        </View>
+
+                        <View style={styles.inputGroup}>
+                            <Text style={styles.inputLabel}>Storage Limit in GB (Optional)</Text>
+                            <TextInput
+                                style={styles.textInput}
+                                placeholder="e.g. 5, 10, or leave blank for unlimited"
+                                placeholderTextColor={themeColors.textMuted}
+                                value={inviteLimitGB}
+                                onChangeText={setInviteLimitGB}
+                                keyboardType="number-pad"
+                            />
+                        </View>
+
+                        <View style={styles.dialogBtnRow}>
+                            <TouchableOpacity
+                                style={styles.dialogCancelBtn}
+                                onPress={() => setInviteModalVisible(false)}
+                                disabled={inviting}
+                            >
+                                <Text style={styles.dialogCancelText}>Cancel</Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                style={styles.dialogConfirmBtn}
+                                onPress={handleInviteMember}
+                                disabled={inviting}
+                            >
+                                {inviting ? (
+                                    <ActivityIndicator size="small" color="#fff" />
+                                ) : (
+                                    <Text style={styles.dialogConfirmText}>Add Member</Text>
+                                )}
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+                </View>
+            </Modal>
+        </SafeAreaView>
     );
 }

@@ -10,6 +10,7 @@ import {
     Platform,
     ScrollView,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { getStyles } from './RegisterPage.styles';
@@ -44,11 +45,12 @@ export default function RegisterPage({ navigation }) {
     };
 
     return (
-        <KeyboardAvoidingView
-            style={styles.container}
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        >
-            <ScrollView contentContainerStyle={styles.scrollContent}>
+        <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
+            <KeyboardAvoidingView
+                style={{ flex: 1 }}
+                behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            >
+                <ScrollView contentContainerStyle={styles.scrollContent}>
                 <View style={styles.headerContainer}>
                     <Text style={styles.title}>Create Account</Text>
                     <Text style={styles.subtitle}>Join MyStor to manage your workspace</Text>
@@ -106,5 +108,6 @@ export default function RegisterPage({ navigation }) {
                 </View>
             </ScrollView>
         </KeyboardAvoidingView>
+    </SafeAreaView>
     );
 }

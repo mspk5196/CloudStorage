@@ -3,6 +3,18 @@ import { FolderModel } from '../models/FolderModel.js';
 import { TaskModel } from '../models/TaskModel.js';
 import { DeviceModel } from '../models/DeviceModel.js';
 import { ACLModel } from '../models/ACLModel.js';
+import pool from '../config/db.js';
+import archiver from 'archiver';
+import path from 'path';
+import fs from 'fs';
+import os from 'os';
+import crypto from 'crypto';
+
+const MSPK_MAGIC = Buffer.from('MSPK');
+const ENC_KEY = crypto
+  .createHash('sha256')
+  .update(process.env.FILE_ENC_KEY_SECRET || 'MSPK_CLOUD_AT_REST_ENC_KEY_2026')
+  .digest();
 
 function getAuthUserId(req) {
   const u = req.user;
@@ -213,5 +225,327 @@ export const copyFolder = async (req, res) => {
     return res.json({ success: true, message: 'Folder copied successfully', newFolderId });
   } catch (err) {
     return res.status(err.status || 500).json({ success: false, message: err.message });
+  }
+};
+
+/**
+ * Helper to safely stream decrypted or raw file content into an archiver zip
+ */
+function appendFileToArchive(archive, tempPath, entryName) {
+  let isEncrypted = false;
+  let iv = null;
+  try {
+    if (fs.existsSync(tempPath)) {
+      const fd = fs.openSync(tempPath, 'r');
+      const header = Buffer.alloc(20);
+      const bytesRead = fs.readSync(fd, header, 0, 20, 0);
+      fs.closeSync(fd);
+      if (bytesRead >= 20 && header.subarray(0, 4).equals(MSPK_MAGIC)) {
+        isEncrypted = true;
+        iv = header.subarray(4, 20);
+      }
+    }
+  } catch (_) {}
+
+  if (isEncrypted && iv) {
+    const readStream = fs.createReadStream(tempPath, { start: 20 });
+    const decipher = crypto.createDecipheriv('aes-256-ctr', ENC_KEY, iv);
+    archive.append(readStream.pipe(decipher), { name: entryName });
+  } else {
+    archive.append(fs.createReadStream(tempPath), { name: entryName });
+  }
+}
+
+/**
+ * Download a folder as a ZIP archive
+ * Preserves folder structure and decrypts encrypted files on-the-fly
+ */
+export const downloadFolder = async (req, res) => {
+  const createdTempPaths = [];
+  const cleanup = () => {
+    createdTempPaths.forEach(p => {
+      try { if (fs.existsSync(p)) fs.unlinkSync(p); } catch (_) {}
+    });
+  };
+  res.on('finish', cleanup);
+  res.on('close', cleanup);
+
+  try {
+    const authUserId = getAuthUserId(req);
+    await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
+
+    const folder = await FolderModel.getById(req.params.folderId, req.params.workspaceId);
+    if (!folder) return res.status(404).json({ success: false, message: 'Folder not found' });
+
+    const userEmail = getUserEmail(req);
+    const hasAccess = await ACLModel.checkInheritedAccess(folder.id, req.params.workspaceId, authUserId, userEmail, 'READ');
+    if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: READ access required' });
+
+    // Fetch all descendant folders and their files via recursive CTE
+    const { rows: files } = await pool.query(`
+      WITH RECURSIVE subfolders AS (
+        SELECT id, parent_folder_id, name,
+               CAST(name AS text) AS path
+        FROM folders
+        WHERE id = $1 AND workspace_id = $2 AND (status IS DISTINCT FROM 'DELETED')
+        UNION ALL
+        SELECT f.id, f.parent_folder_id, f.name,
+               s.path || '/' || f.name AS path
+        FROM folders f
+        JOIN subfolders s ON f.parent_folder_id = s.id
+        WHERE f.workspace_id = $2 AND (f.status IS DISTINCT FROM 'DELETED')
+      )
+      SELECT f.id, f.file_name, f.file_extension, f.file_size, f.mime_type, f.device_id, f.relative_path, f.folder_id,
+             s.path as folder_path,
+             d.status as device_status, d.device_name
+      FROM files f
+      JOIN subfolders s ON f.folder_id = s.id
+      JOIN devices d ON d.id = f.device_id
+      WHERE f.workspace_id = $2 AND f.status = 'ACTIVE'
+    `, [folder.id, req.params.workspaceId]);
+
+    // Check if any devices hosting these files are offline
+    const offlineDevice = files.find(f => f.device_status !== 'ONLINE');
+    if (offlineDevice) {
+      return res.status(503).json({
+        success: false,
+        message: `${offlineDevice.device_name || 'Storage device'} is currently offline. Please ensure the MyStor Connector app is running on the host device.`
+      });
+    }
+
+    const zipName = `${folder.name || 'folder'}.zip`;
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(zipName)}"`);
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, Content-Type');
+
+    const archive = archiver('zip', { zlib: { level: 5 } });
+    archive.on('error', err => {
+      console.error('[Archiver Error]:', err);
+      if (!res.headersSent) res.status(500).json({ success: false, message: 'Archive error' });
+    });
+    archive.pipe(res);
+
+    if (files.length === 0) {
+      // Empty folder
+      archive.append(Buffer.from(''), { name: `${folder.name}/.empty` });
+      await archive.finalize();
+      return;
+    }
+
+    for (const file of files) {
+      const tempPath = path.join(os.tmpdir(), `cloudstorage_folder_zip_${Date.now()}_${file.id}`);
+      createdTempPaths.push(tempPath);
+
+      let taskId = null;
+      try {
+        taskId = await TaskModel.create({
+          deviceId: file.device_id,
+          action: 'UPLOAD_FILE',
+          payload: {
+            sourcePath: file.relative_path,
+            tempPath: tempPath,
+            size: file.file_size || 0,
+            fileName: file.file_name
+          }
+        });
+
+        // Wait up to 30 seconds for connector to upload
+        let attempts = 0;
+        let ready = false;
+        while (attempts < 60) {
+          if (fs.existsSync(tempPath)) {
+            ready = true;
+            break;
+          }
+          await new Promise(r => setTimeout(r, 500));
+          attempts++;
+        }
+
+        if (ready) {
+          if (taskId) {
+            TaskModel.updateStatus(taskId, file.device_id, 'COMPLETED').catch(() => {});
+          }
+
+          let ext = file.file_extension ? file.file_extension.replace(/^\./, '') : '';
+          let downloadName = file.file_name || 'file';
+          if (ext && !downloadName.toLowerCase().endsWith('.' + ext.toLowerCase())) {
+            downloadName = `${downloadName}.${ext}`;
+          }
+
+          const entryName = file.folder_path
+            ? `${file.folder_path}/${downloadName}`
+            : `${folder.name}/${downloadName}`;
+
+          appendFileToArchive(archive, tempPath, entryName);
+        } else {
+          if (taskId) {
+            TaskModel.updateStatus(taskId, file.device_id, 'FAILED', 'Device timed out uploading file').catch(() => {});
+          }
+          console.warn(`[Folder Zip] Skipping file ${file.id} - device timeout`);
+        }
+      } catch (fErr) {
+        console.error(`[Folder Zip] Error retrieving file ${file.id}:`, fErr);
+      }
+    }
+
+    await archive.finalize();
+  } catch (err) {
+    console.error('[Folder Download Error]:', err);
+    cleanup();
+    if (!res.headersSent) {
+      return res.status(err.status || 500).json({ success: false, message: err.message || 'Failed to download folder as zip' });
+    }
+  }
+};
+
+/**
+ * Batch download multiple selected files & folders as a single ZIP archive
+ */
+export const downloadBatch = async (req, res) => {
+  const createdTempPaths = [];
+  const cleanup = () => {
+    createdTempPaths.forEach(p => {
+      try { if (fs.existsSync(p)) fs.unlinkSync(p); } catch (_) {}
+    });
+  };
+  res.on('finish', cleanup);
+  res.on('close', cleanup);
+
+  try {
+    const authUserId = getAuthUserId(req);
+    await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
+
+    let fileIds = req.body?.fileIds || (req.query?.fileIds ? String(req.query.fileIds).split(',').filter(Boolean) : []);
+    let folderIds = req.body?.folderIds || (req.query?.folderIds ? String(req.query.folderIds).split(',').filter(Boolean) : []);
+    if (fileIds.length === 0 && folderIds.length === 0) {
+      return res.status(400).json({ success: false, message: 'No items selected for download' });
+    }
+
+    // Collect all files: direct fileIds + descendant files from folderIds
+    let allFiles = [];
+
+    if (fileIds.length > 0) {
+      const { rows: directFiles } = await pool.query(`
+        SELECT f.id, f.file_name, f.file_extension, f.file_size, f.mime_type, f.device_id, f.relative_path, f.folder_id,
+               '' as folder_path,
+               d.status as device_status, d.device_name
+        FROM files f
+        JOIN devices d ON d.id = f.device_id
+        WHERE f.id = ANY($1::bigint[]) AND f.workspace_id = $2 AND f.status = 'ACTIVE'
+      `, [fileIds, req.params.workspaceId]);
+      allFiles.push(...directFiles);
+    }
+
+    if (folderIds.length > 0) {
+      const { rows: folderFiles } = await pool.query(`
+        WITH RECURSIVE subfolders AS (
+          SELECT id, parent_folder_id, name,
+                 CAST(name AS text) AS path
+          FROM folders
+          WHERE id = ANY($1::bigint[]) AND workspace_id = $2 AND (status IS DISTINCT FROM 'DELETED')
+          UNION ALL
+          SELECT f.id, f.parent_folder_id, f.name,
+                 s.path || '/' || f.name AS path
+          FROM folders f
+          JOIN subfolders s ON f.parent_folder_id = s.id
+          WHERE f.workspace_id = $2 AND (f.status IS DISTINCT FROM 'DELETED')
+        )
+        SELECT f.id, f.file_name, f.file_extension, f.file_size, f.mime_type, f.device_id, f.relative_path, f.folder_id,
+               s.path as folder_path,
+               d.status as device_status, d.device_name
+        FROM files f
+        JOIN subfolders s ON f.folder_id = s.id
+        JOIN devices d ON d.id = f.device_id
+        WHERE f.workspace_id = $2 AND f.status = 'ACTIVE'
+      `, [folderIds, req.params.workspaceId]);
+      allFiles.push(...folderFiles);
+    }
+
+    // Deduplicate files by id
+    const seenIds = new Set();
+    allFiles = allFiles.filter(f => {
+      if (seenIds.has(f.id)) return false;
+      seenIds.add(f.id);
+      return true;
+    });
+
+    const offlineDevice = allFiles.find(f => f.device_status !== 'ONLINE');
+    if (offlineDevice) {
+      return res.status(503).json({
+        success: false,
+        message: `${offlineDevice.device_name || 'Storage device'} is currently offline. Please ensure the MyStor Connector app is running on the host device.`
+      });
+    }
+
+    const zipName = `download_${Date.now()}.zip`;
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(zipName)}"`);
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, Content-Type');
+
+    const archive = archiver('zip', { zlib: { level: 5 } });
+    archive.on('error', err => {
+      console.error('[Batch Archiver Error]:', err);
+      if (!res.headersSent) res.status(500).json({ success: false, message: 'Archive error' });
+    });
+    archive.pipe(res);
+
+    for (const file of allFiles) {
+      const tempPath = path.join(os.tmpdir(), `cloudstorage_batch_zip_${Date.now()}_${file.id}`);
+      createdTempPaths.push(tempPath);
+
+      let taskId = null;
+      try {
+        taskId = await TaskModel.create({
+          deviceId: file.device_id,
+          action: 'UPLOAD_FILE',
+          payload: {
+            sourcePath: file.relative_path,
+            tempPath: tempPath,
+            size: file.file_size || 0,
+            fileName: file.file_name
+          }
+        });
+
+        let attempts = 0;
+        let ready = false;
+        while (attempts < 60) {
+          if (fs.existsSync(tempPath)) {
+            ready = true;
+            break;
+          }
+          await new Promise(r => setTimeout(r, 500));
+          attempts++;
+        }
+
+        if (ready) {
+          if (taskId) {
+            TaskModel.updateStatus(taskId, file.device_id, 'COMPLETED').catch(() => {});
+          }
+
+          let ext = file.file_extension ? file.file_extension.replace(/^\./, '') : '';
+          let downloadName = file.file_name || 'file';
+          if (ext && !downloadName.toLowerCase().endsWith('.' + ext.toLowerCase())) {
+            downloadName = `${downloadName}.${ext}`;
+          }
+
+          const entryName = file.folder_path ? `${file.folder_path}/${downloadName}` : downloadName;
+          appendFileToArchive(archive, tempPath, entryName);
+        } else {
+          if (taskId) {
+            TaskModel.updateStatus(taskId, file.device_id, 'FAILED', 'Device timed out uploading file').catch(() => {});
+          }
+        }
+      } catch (fErr) {
+        console.error(`[Batch Zip] Error retrieving file ${file.id}:`, fErr);
+      }
+    }
+
+    await archive.finalize();
+  } catch (err) {
+    console.error('[Batch Download Error]:', err);
+    cleanup();
+    if (!res.headersSent) {
+      return res.status(err.status || 500).json({ success: false, message: err.message || 'Batch download failed' });
+    }
   }
 };

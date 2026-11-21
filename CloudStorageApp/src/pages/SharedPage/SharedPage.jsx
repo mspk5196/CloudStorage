@@ -8,6 +8,8 @@ import {
     ActivityIndicator,
     RefreshControl,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { fileService } from '../../services/fileService';
 import { useTheme } from '../../context/ThemeContext';
 import { getStyles } from './SharedPage.styles';
@@ -45,14 +47,17 @@ export default function SharedPage() {
     const renderItem = ({ item }) => (
         <View style={styles.card}>
             <View style={styles.cardHeader}>
-                <Text style={styles.icon}>🔗</Text>
+                <Icon name="link-variant" size={24} color={themeColors.primary} style={{ marginRight: 12 }} />
                 <View style={styles.headerDetails}>
                     <Text style={styles.fileName}>{item.fileName || item.file_name || item.name}</Text>
                     <Text style={styles.linkText}>{item.link || item.shareUrl}</Text>
                 </View>
             </View>
             <View style={styles.cardFooter}>
-                <Text style={styles.metaText}>📥 {item.downloads || 0} downloads • {item.createdAt || 'Shared'}</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                    <Icon name="download-outline" size={14} color={themeColors.textMuted} />
+                    <Text style={styles.metaText}>{item.downloads || 0} downloads • {item.createdAt || 'Shared'}</Text>
+                </View>
                 <TouchableOpacity style={styles.copyBtn} onPress={() => handleCopy(item.link || item.shareUrl)}>
                     <Text style={styles.copyBtnText}>Copy Link</Text>
                 </TouchableOpacity>
@@ -61,9 +66,27 @@ export default function SharedPage() {
     );
 
     return (
-        <View style={styles.container}>
+        <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
             <View style={styles.header}>
-                <Text style={styles.headerTitle}>Shared Links & Files</Text>
+                <View style={styles.headerTopRow}>
+                    <View>
+                        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                            <Icon name="share-variant-outline" size={22} color={themeColors.primary} style={{ marginRight: 8 }} />
+                            <Text style={styles.headerTitle}>Shared Files & Links</Text>
+                        </View>
+                        <Text style={styles.headerSubtitle}>
+                            {sharedLinks.length} active public {sharedLinks.length === 1 ? 'share link' : 'share links'}
+                        </Text>
+                    </View>
+                    <TouchableOpacity
+                        style={styles.refreshHeaderBtn}
+                        onPress={loadSharedLinks}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        activeOpacity={0.7}
+                    >
+                        <Icon name="refresh" size={18} color={themeColors.primaryLight} />
+                    </TouchableOpacity>
+                </View>
             </View>
 
             {loading && !refreshing ? (
@@ -86,6 +109,6 @@ export default function SharedPage() {
                     }
                 />
             )}
-        </View>
+        </SafeAreaView>
     );
 }

@@ -11,6 +11,8 @@ import {
     ActivityIndicator,
     Platform,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { HOST_IP } from '../../utils/env';
@@ -165,9 +167,22 @@ export default function SettingsPage() {
         .toUpperCase();
 
     return (
-        <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
+        <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+            <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.scrollContent}>
             <View style={styles.header}>
-                <Text style={styles.headerTitle}>Account & Settings</Text>
+                <View style={styles.headerTopRow}>
+                    <View>
+                        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                            <Icon name="cog-outline" size={22} color={themeColors.primary} style={{ marginRight: 8 }} />
+                            <Text style={styles.headerTitle}>Account & Settings</Text>
+                        </View>
+                        <Text style={styles.headerSubtitle}>Manage profile, security & preferences</Text>
+                    </View>
+                    <View style={styles.authStatusBadge}>
+                        <View style={styles.authStatusDot} />
+                        <Text style={styles.authStatusText}>Connected</Text>
+                    </View>
+                </View>
             </View>
 
             {/* Profile Card */}
@@ -297,8 +312,13 @@ export default function SettingsPage() {
                             onPress={() => setThemePreference('system')}
                             activeOpacity={0.7}
                         >
+                            <Icon
+                                name="cellphone"
+                                size={16}
+                                color={themePreference === 'system' ? '#ffffff' : themeColors.textSecondary}
+                            />
                             <Text style={[styles.themeChipText, themePreference === 'system' && styles.activeThemeChipText]}>
-                                📱 System
+                                System
                             </Text>
                         </TouchableOpacity>
 
@@ -307,8 +327,13 @@ export default function SettingsPage() {
                             onPress={() => setThemePreference('light')}
                             activeOpacity={0.7}
                         >
+                            <Icon
+                                name="white-balance-sunny"
+                                size={16}
+                                color={themePreference === 'light' ? '#ffffff' : themeColors.textSecondary}
+                            />
                             <Text style={[styles.themeChipText, themePreference === 'light' && styles.activeThemeChipText]}>
-                                ☀️ Light
+                                Light
                             </Text>
                         </TouchableOpacity>
 
@@ -317,8 +342,13 @@ export default function SettingsPage() {
                             onPress={() => setThemePreference('dark')}
                             activeOpacity={0.7}
                         >
+                            <Icon
+                                name="moon-waning-crescent"
+                                size={16}
+                                color={themePreference === 'dark' ? '#ffffff' : themeColors.textSecondary}
+                            />
                             <Text style={[styles.themeChipText, themePreference === 'dark' && styles.activeThemeChipText]}>
-                                🌙 Dark
+                                Dark
                             </Text>
                         </TouchableOpacity>
                     </View>
@@ -594,5 +624,6 @@ export default function SettingsPage() {
                 </View>
             </Modal>
         </ScrollView>
+    </SafeAreaView>
     );
 }

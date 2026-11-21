@@ -5,103 +5,130 @@ export const getStyles = (colors) => StyleSheet.create({
         flex: 1,
         backgroundColor: colors.bg,
     },
+
+    // ── Restructured Top App Bar ──
     header: {
-        paddingHorizontal: 16,
-        paddingTop: 8,
-        paddingBottom: 12,
         backgroundColor: colors.card,
         borderBottomWidth: 1,
         borderBottomColor: colors.border,
+        paddingHorizontal: 16,
+        paddingTop: 10,
+        paddingBottom: 10,
     },
-    topHeaderRow: {
+    headerTopRow: {
         flexDirection: 'row',
+        alignItems: 'center',
         justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: 10,
-    },
-    titleGroup: {
-        flexDirection: 'row',
-        alignItems: 'center',
-    },
-    headerTitle: {
-        fontSize: 18,
-        fontWeight: 'bold',
-        color: colors.text,
-    },
-    actionButtonsRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-    },
-    addBtn: {
-        backgroundColor: colors.primary,
-        paddingHorizontal: 9,
-        paddingVertical: 6,
-        borderRadius: 8,
-        flexDirection: 'row',
-        alignItems: 'center',
-    },
-    addBtnText: {
-        color: '#ffffff',
-        fontWeight: '600',
-        fontSize: 12,
-    },
-    uploadBtn: {
-        backgroundColor: colors.accent,
-        paddingHorizontal: 9,
-        paddingVertical: 6,
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: colors.border,
-        flexDirection: 'row',
-        alignItems: 'center',
-    },
-    uploadBtnText: {
-        color: colors.text,
-        fontWeight: '600',
-        fontSize: 12,
-    },
-    selectToggleBtn: {
-        paddingHorizontal: 9,
-        paddingVertical: 6,
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: colors.border,
-        backgroundColor: colors.card,
-        flexDirection: 'row',
-        alignItems: 'center',
-    },
-    selectToggleBtnActive: {
-        backgroundColor: colors.primary,
-        borderColor: colors.primary,
-    },
-    selectToggleBtnText: {
-        color: colors.primaryLight,
-        fontWeight: '600',
-        fontSize: 12,
-    },
-    selectToggleBtnTextActive: {
-        color: '#ffffff',
-    },
-    workspacePickerRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
     },
     workspacePill: {
         flexDirection: 'row',
         alignItems: 'center',
         backgroundColor: colors.accent,
         paddingHorizontal: 12,
-        paddingVertical: 6,
+        paddingVertical: 7,
         borderRadius: 20,
         borderWidth: 1,
         borderColor: colors.border,
+        maxWidth: '58%',
     },
     workspacePillText: {
+        fontSize: 13,
+        fontWeight: '700',
+        color: colors.primaryLight,
+        marginHorizontal: 6,
+    },
+    headerActionsGroup: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+    },
+    headerIconBtn: {
+        width: 36,
+        height: 36,
+        borderRadius: 10,
+        backgroundColor: colors.accent,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderWidth: 1,
+        borderColor: colors.border,
+    },
+    headerIconBtnActive: {
+        backgroundColor: colors.primary,
+        borderColor: colors.primary,
+    },
+
+    // ── Search Input (Collapsible/Toggleable) ──
+    searchBar: {
+        paddingHorizontal: 16,
+        paddingTop: 8,
+        paddingBottom: 4,
+        backgroundColor: colors.card,
+        borderBottomWidth: 1,
+        borderBottomColor: colors.border,
+    },
+    searchInputContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: colors.inputBg || colors.accent,
+        borderRadius: 10,
+        paddingHorizontal: 10,
+        borderWidth: 1,
+        borderColor: colors.border,
+    },
+    searchIcon: {
+        marginRight: 8,
+    },
+    searchInput: {
+        flex: 1,
+        paddingVertical: 8,
+        color: colors.text,
+        fontSize: 13,
+    },
+
+    // ── Secondary Toolbar (Breadcrumbs & Counter) ──
+    toolbarRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        paddingHorizontal: 16,
+        paddingVertical: 8,
+        backgroundColor: colors.card,
+        borderBottomWidth: 1,
+        borderBottomColor: colors.border,
+    },
+    breadcrumbScroll: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        flexGrow: 1,
+    },
+    crumbItem: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+        borderRadius: 6,
+        backgroundColor: 'transparent',
+    },
+    activeCrumbItem: {
+        backgroundColor: colors.accent,
+    },
+    crumbText: {
+        color: colors.textMuted,
+        fontSize: 12,
+        fontWeight: '500',
+    },
+    activeCrumbText: {
         color: colors.primaryLight,
         fontWeight: 'bold',
-        fontSize: 13,
-        marginRight: 6,
+    },
+    crumbSeparator: {
+        marginHorizontal: 2,
+    },
+    itemCountBadge: {
+        fontSize: 11,
+        color: colors.textMuted,
+        fontWeight: '600',
+        marginLeft: 8,
     },
 
     // ── Offline Warning Banner ──
@@ -169,13 +196,13 @@ export const getStyles = (colors) => StyleSheet.create({
         color: '#f59e0b',
     },
 
-    // ── Selection Bar ──
+    // ── Selection Toolbar (When Selection Mode Active) ──
     selectionBar: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
         paddingHorizontal: 16,
-        paddingVertical: 8,
+        paddingVertical: 10,
         backgroundColor: colors.card,
         borderBottomWidth: 1,
         borderBottomColor: colors.border,
@@ -188,97 +215,54 @@ export const getStyles = (colors) => StyleSheet.create({
     selectionActions: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 8,
+        gap: 6,
     },
     selectionActionBtn: {
         flexDirection: 'row',
         alignItems: 'center',
-        paddingHorizontal: 10,
-        paddingVertical: 5,
+        paddingHorizontal: 9,
+        paddingVertical: 6,
         borderRadius: 8,
         backgroundColor: colors.accent,
+        borderWidth: 1,
+        borderColor: colors.border,
     },
     selectionActionText: {
         fontSize: 12,
         fontWeight: '600',
         color: colors.primaryLight,
     },
+    downloadZipActionBtn: {
+        backgroundColor: colors.primary,
+        borderColor: colors.primary,
+    },
+    downloadZipActionText: {
+        color: '#ffffff',
+        fontSize: 12,
+        fontWeight: 'bold',
+    },
     deleteActionBtn: {
         backgroundColor: '#ef4444',
+        borderColor: '#ef4444',
     },
     deleteActionText: {
-        color: '#fff',
+        color: '#ffffff',
         fontSize: 12,
         fontWeight: 'bold',
     },
 
-    // ── Search & Breadcrumbs ──
-    searchBar: {
-        paddingHorizontal: 16,
-        paddingTop: 10,
-        paddingBottom: 4,
-    },
-    searchInputContainer: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: colors.card,
-        borderRadius: 10,
-        paddingHorizontal: 10,
-        borderWidth: 1,
-        borderColor: colors.border,
-    },
-    searchIcon: {
-        marginRight: 8,
-    },
-    searchInput: {
-        flex: 1,
-        paddingVertical: 8,
-        color: colors.text,
-        fontSize: 13,
-    },
-    breadcrumbBar: {
-        paddingHorizontal: 16,
-        paddingVertical: 8,
-    },
-    breadcrumbScroll: {
-        flexDirection: 'row',
-        alignItems: 'center',
-    },
-    crumbItem: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 8,
-        paddingVertical: 4,
-        borderRadius: 6,
-        backgroundColor: 'transparent',
-    },
-    activeCrumbItem: {
-        backgroundColor: colors.accent,
-    },
-    crumbText: {
-        color: colors.textMuted,
-        fontSize: 12,
-        fontWeight: '500',
-    },
-    activeCrumbText: {
-        color: colors.primaryLight,
-        fontWeight: 'bold',
-    },
-    crumbSeparator: {
-        marginHorizontal: 2,
-    },
-
-    // ── File List ──
+    // ── File & Folder List ──
     listContent: {
         paddingHorizontal: 16,
-        paddingTop: 6,
+        paddingTop: 12,
+        paddingBottom: 90, // Leave room for FAB
     },
     fileCard: {
         flexDirection: 'row',
         alignItems: 'center',
         backgroundColor: colors.card,
         padding: 12,
-        borderRadius: 12,
+        borderRadius: 14,
         marginBottom: 8,
         borderWidth: 1,
         borderColor: colors.border,
@@ -302,9 +286,9 @@ export const getStyles = (colors) => StyleSheet.create({
         borderColor: colors.primary,
     },
     iconBox: {
-        width: 40,
-        height: 40,
-        borderRadius: 10,
+        width: 42,
+        height: 42,
+        borderRadius: 12,
         alignItems: 'center',
         justifyContent: 'center',
         marginRight: 12,
@@ -337,19 +321,133 @@ export const getStyles = (colors) => StyleSheet.create({
         fontWeight: '700',
     },
     menuDots: {
-        padding: 4,
+        padding: 6,
     },
+
+    // ── Empty State ──
     centerContainer: {
         padding: 40,
         alignItems: 'center',
         justifyContent: 'center',
     },
+    emptyTitle: {
+        fontSize: 16,
+        fontWeight: 'bold',
+        color: colors.text,
+        marginTop: 12,
+        marginBottom: 4,
+    },
     emptyText: {
         color: colors.textMuted,
-        fontSize: 14,
+        fontSize: 13,
+        textAlign: 'center',
+        lineHeight: 18,
+        marginBottom: 16,
+    },
+    emptyActionRow: {
+        flexDirection: 'row',
+        gap: 10,
+    },
+    emptyActionBtn: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: colors.card,
+        paddingHorizontal: 14,
+        paddingVertical: 8,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: colors.border,
+    },
+    emptyActionBtnPrimary: {
+        backgroundColor: colors.primary,
+        borderColor: colors.primary,
+    },
+    emptyActionText: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: colors.text,
+    },
+    emptyActionTextPrimary: {
+        color: '#ffffff',
     },
 
-    // ── Modals & Bottom Sheets ──
+    // ── Floating Action Button (FAB) ──
+    fab: {
+        position: 'absolute',
+        bottom: 24,
+        right: 20,
+        width: 56,
+        height: 56,
+        borderRadius: 28,
+        backgroundColor: colors.primary,
+        alignItems: 'center',
+        justifyContent: 'center',
+        elevation: 6,
+        shadowColor: colors.primary,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.35,
+        shadowRadius: 6,
+    },
+
+    // ── FAB Action Sheet Modal ──
+    fabSheetOverlay: {
+        flex: 1,
+        backgroundColor: 'rgba(0,0,0,0.55)',
+        justifyContent: 'flex-end',
+    },
+    fabSheetContent: {
+        backgroundColor: colors.card,
+        borderTopLeftRadius: 24,
+        borderTopRightRadius: 24,
+        paddingHorizontal: 20,
+        paddingTop: 16,
+        borderTopWidth: 1,
+        borderColor: colors.border,
+    },
+    fabSheetHeader: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        paddingBottom: 12,
+        borderBottomWidth: 1,
+        borderBottomColor: colors.border,
+        marginBottom: 6,
+    },
+    fabSheetTitle: {
+        fontSize: 16,
+        fontWeight: 'bold',
+        color: colors.text,
+    },
+    fabActionRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingVertical: 14,
+        borderBottomWidth: 1,
+        borderBottomColor: colors.border,
+    },
+    fabActionIconBox: {
+        width: 44,
+        height: 44,
+        borderRadius: 12,
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginRight: 14,
+    },
+    fabActionTextCol: {
+        flex: 1,
+    },
+    fabActionLabel: {
+        fontSize: 15,
+        fontWeight: '600',
+        color: colors.text,
+        marginBottom: 2,
+    },
+    fabActionSub: {
+        fontSize: 12,
+        color: colors.textMuted,
+    },
+
+    // ── Generic Modal Overlays ──
     modalOverlay: {
         flex: 1,
         backgroundColor: 'rgba(0,0,0,0.55)',
@@ -357,12 +455,12 @@ export const getStyles = (colors) => StyleSheet.create({
     },
     modalContent: {
         backgroundColor: colors.card,
-        borderTopLeftRadius: 20,
-        borderTopRightRadius: 20,
+        borderTopLeftRadius: 24,
+        borderTopRightRadius: 24,
         padding: 20,
         borderTopWidth: 1,
         borderColor: colors.border,
-        maxHeight: '70%',
+        maxHeight: '75%',
     },
     modalHeaderRow: {
         flexDirection: 'row',
@@ -395,8 +493,8 @@ export const getStyles = (colors) => StyleSheet.create({
     // ── Item Actions Bottom Sheet ──
     actionSheetContent: {
         backgroundColor: colors.card,
-        borderTopLeftRadius: 20,
-        borderTopRightRadius: 20,
+        borderTopLeftRadius: 24,
+        borderTopRightRadius: 24,
         paddingTop: 16,
         paddingHorizontal: 20,
         borderTopWidth: 1,
