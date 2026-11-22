@@ -9,7 +9,7 @@ export function auditMiddleware(req, res, next) {
   // Hook into response finish
   res.on('finish', async () => {
     try {
-      const workspaceId = req.params.workspaceId || req.body.workspaceId;
+      const workspaceId = req.params?.workspaceId || req.body?.workspaceId || req.query?.workspaceId;
       if (!workspaceId) return;
 
       const u = req.user;
@@ -18,23 +18,23 @@ export function auditMiddleware(req, res, next) {
           || u.user?.id || u.user?.userId || u.user?.sub;
 
       // Determine clean, human-readable action for end users
-      const pathLower = (req.baseUrl + req.path).toLowerCase();
+      const pathLower = ((req.baseUrl || '') + (req.path || '')).toLowerCase();
       const method = req.method;
 
       let itemType = null;
       let itemId = null;
       let itemName = null;
 
-      if (req.baseUrl.includes('/files') || pathLower.includes('/files')) itemType = 'FILE';
-      else if (req.baseUrl.includes('/folders') || pathLower.includes('/folders')) itemType = 'FOLDER';
-      else if (req.baseUrl.includes('/acl') || pathLower.includes('/acl')) itemType = 'ACCESS_CONTROL';
-      else if (req.baseUrl.includes('/members') || pathLower.includes('/members')) itemType = 'MEMBER';
+      if (req.baseUrl?.includes('/files') || pathLower.includes('/files')) itemType = 'FILE';
+      else if (req.baseUrl?.includes('/folders') || pathLower.includes('/folders')) itemType = 'FOLDER';
+      else if (req.baseUrl?.includes('/acl') || pathLower.includes('/acl')) itemType = 'ACCESS_CONTROL';
+      else if (req.baseUrl?.includes('/members') || pathLower.includes('/members')) itemType = 'MEMBER';
       else itemType = 'WORKSPACE';
 
-      if (req.params.fileId) itemId = req.params.fileId;
-      else if (req.params.folderId) itemId = req.params.folderId;
-      else if (req.params.memberId) itemId = req.params.memberId;
-      else if (itemType === 'WORKSPACE' && req.params.workspaceId) itemId = req.params.workspaceId;
+      if (req.params?.fileId) itemId = req.params.fileId;
+      else if (req.params?.folderId) itemId = req.params.folderId;
+      else if (req.params?.memberId) itemId = req.params.memberId;
+      else if (itemType === 'WORKSPACE' && req.params?.workspaceId) itemId = req.params.workspaceId;
 
       let action = 'Workspace Activity';
       if (pathLower.includes('/upload')) {
@@ -91,7 +91,7 @@ export function auditMiddleware(req, res, next) {
         itemName = 'Uploaded File(s)';
       }
 
-      const ipAddress = req.ip || req.connection.remoteAddress;
+      const ipAddress = req.ip || req.connection?.remoteAddress || req.socket?.remoteAddress || null;
       const statusCode = res.statusCode;
       const userEmail = u.email || u.user?.email || null;
 

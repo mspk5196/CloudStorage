@@ -9,7 +9,6 @@ import {
     KeyboardAvoidingView,
     Platform,
     ScrollView,
-    Linking,
     Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -93,12 +92,6 @@ export default function LoginPage({ navigation }) {
         }
     };
 
-    const launchBrowserOAuth = async () => {
-        const redirectUri = `${API_URL}/auth/google-callback`;
-        const oauthUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${GOOGLE_CLIENT_ID}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=openid%20email%20profile&state=${encodeURIComponent(redirectUri)}&prompt=select_account`;
-        await Linking.openURL(oauthUrl);
-    };
-
     const handleGoogleLogin = async () => {
         try {
             setGoogleSubmitting(true);
@@ -107,13 +100,17 @@ export default function LoginPage({ navigation }) {
             await GoogleSignin.signOut().catch(() => {});
             const response = await GoogleSignin.signIn();
 
+            if (!response || response.type === 'cancelled') {
+                return;
+            }
+
             let idToken = response.data?.idToken || response.idToken;
             let accessToken = response.data?.accessToken || response.accessToken;
 
-            if (!idToken || !accessToken) {
+            if (!idToken) {
                 try {
                     const tokens = await GoogleSignin.getTokens();
-                    if (!idToken && tokens?.idToken) idToken = tokens.idToken;
+                    if (tokens?.idToken) idToken = tokens.idToken;
                     if (!accessToken && tokens?.accessToken) accessToken = tokens.accessToken;
                 } catch (tokErr) {
                     console.log('GoogleSignin getTokens error:', tokErr);
@@ -147,30 +144,19 @@ export default function LoginPage({ navigation }) {
                 return;
             }
         } catch (error) {
-            console.log('Google Sign-In Error Code:', error.code, error.message);
+            console.log('Google Sign-In Error:', error.code, error.message);
 
-            if (error.code === statusCodes.SIGN_IN_CANCELLED) {
-                console.log('User cancelled Google Sign-In');
-            } else if (
-                error.code === statusCodes.DEVELOPER_ERROR ||
-                error.code === '10' ||
-                String(error.message).includes('DEVELOPER_ERROR') ||
-                String(error.message).includes('10')
+            if (
+                error.code === statusCodes.SIGN_IN_CANCELLED ||
+                error.code === '12501' ||
+                String(error.message).includes('12501') ||
+                String(error.message).toLowerCase().includes('cancel')
             ) {
-                console.log('DEVELOPER_ERROR detected. Falling back to browser OAuth...');
-                try {
-                    await launchBrowserOAuth();
-                } catch (browserErr) {
-                    Alert.alert('Google Sign-In', browserErr.message || 'Could not open browser');
-                }
-            } else {
-                // Fallback to browser OAuth on any unhandled error
-                try {
-                    await launchBrowserOAuth();
-                } catch (e) {
-                    Alert.alert('Google Auth Failed', error.message || 'Could not sign in with Google');
-                }
+                // User cancelled or dismissed account picker - exit silently
+                return;
             }
+
+            Alert.alert('Google Sign-In Failed', error.message || 'Could not sign in with Google');
         } finally {
             setGoogleSubmitting(false);
         }
@@ -224,9 +210,14 @@ export default function LoginPage({ navigation }) {
         <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
             <KeyboardAvoidingView
                 style={{ flex: 1 }}
-                behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+                behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+                keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
             >
-                <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+                <ScrollView
+                    contentContainerStyle={styles.scrollContent}
+                    keyboardShouldPersistTaps="handled"
+                    showsVerticalScrollIndicator={false}
+                >
                 <View style={styles.headerContainer}>
                     <Image
                         source={require('../../assets/logo.png')}

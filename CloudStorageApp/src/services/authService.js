@@ -51,12 +51,12 @@ export const authService = {
         return { token: userToken, user: userData, raw: data };
     },
 
-    // Authenticate with Google ID token or Access token via WebBackend (/api/auth/google)
+    // Authenticate with Google ID token via WebBackend (/api/auth/google -> @mspkapps/auth-client)
     googleLogin: async (idToken, accessToken = null) => {
         const response = await fetch(`${API_URL}/auth/google`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id_token: idToken, access_token: accessToken }),
+            body: JSON.stringify({ id_token: idToken, idToken: idToken, access_token: accessToken }),
         });
 
         const data = await response.json();

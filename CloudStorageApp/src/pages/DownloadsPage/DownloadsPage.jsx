@@ -279,7 +279,7 @@ export default function DownloadsPage({ navigation }) {
                             </Text>
                             <TouchableOpacity
                                 style={styles.browseBtn}
-                                onPress={() => navigation.navigate('FilesTab')}
+                                onPress={() => navigation.navigate('MainApp', { screen: 'FilesTab' })}
                                 activeOpacity={0.8}
                             >
                                 <Icon name="folder-multiple-outline" size={16} color="#ffffff" />

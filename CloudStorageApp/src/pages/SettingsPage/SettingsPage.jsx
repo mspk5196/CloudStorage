@@ -257,7 +257,7 @@ export default function SettingsPage() {
                 <View style={styles.sectionCard}>
                     <View style={styles.sectionHeader}>
                         <View style={styles.sectionIconBox}>
-                            <Icon name="account-outline" size={20} color={themeColors.primaryLight} />
+                            <Icon name="account-outline" size={20} color={themeColors.primary} />
                         </View>
                         <View style={styles.sectionHeaderTextGroup}>
                             <Text style={styles.sectionTitle}>Profile</Text>
@@ -337,7 +337,7 @@ export default function SettingsPage() {
                                 <ActivityIndicator size="small" color="#ffffff" />
                             ) : (
                                 <>
-                                    <Icon name="content-save-outline" size={16} color="#ffffff" />
+                                    <Icon name="content-save-outline" size={16} color="#ffffff" style={{ marginRight: 8 }} />
                                     <Text style={styles.saveBtnText}>Save Profile Changes</Text>
                                 </>
                             )}
@@ -349,7 +349,7 @@ export default function SettingsPage() {
                 <View style={styles.sectionCard}>
                     <View style={styles.sectionHeader}>
                         <View style={styles.sectionIconBox}>
-                            <Icon name="lock-outline" size={20} color={themeColors.primaryLight} />
+                            <Icon name="lock-outline" size={20} color={themeColors.primary} />
                         </View>
                         <View style={styles.sectionHeaderTextGroup}>
                             <Text style={styles.sectionTitle}>Security</Text>
@@ -373,7 +373,7 @@ export default function SettingsPage() {
                                 <ActivityIndicator size="small" color={themeColors.primary} />
                             ) : (
                                 <>
-                                    <Icon name="email-lock-outline" size={16} color={themeColors.primaryLight} />
+                                    <Icon name="lock-reset" size={18} color={themeColors.primary} style={{ marginRight: 8 }} />
                                     <Text style={styles.actionOutlineBtnText}>Send Password Reset Link</Text>
                                 </>
                             )}
@@ -385,7 +385,7 @@ export default function SettingsPage() {
                 <View style={styles.sectionCard}>
                     <View style={styles.sectionHeader}>
                         <View style={styles.sectionIconBox}>
-                            <Icon name="shield-key-outline" size={20} color={themeColors.primaryLight} />
+                            <Icon name="shield-key-outline" size={20} color={themeColors.primary} />
                         </View>
                         <View style={styles.sectionHeaderTextGroup}>
                             <Text style={styles.sectionTitle}>Two-Factor Authentication</Text>
@@ -416,7 +416,7 @@ export default function SettingsPage() {
                                     onPress={() => setDisableModalVisible(true)}
                                     activeOpacity={0.7}
                                 >
-                                    <Icon name="shield-off-outline" size={16} color="#ef4444" />
+                                    <Icon name="shield-off-outline" size={16} color="#ef4444" style={{ marginRight: 8 }} />
                                     <Text style={[styles.actionOutlineBtnText, { color: '#ef4444' }]}>Disable 2FA</Text>
                                 </TouchableOpacity>
                             </>
@@ -426,7 +426,7 @@ export default function SettingsPage() {
                                 onPress={handleStartMfaSetup}
                                 activeOpacity={0.7}
                             >
-                                <Icon name="shield-plus-outline" size={16} color={themeColors.primaryLight} />
+                                <Icon name="shield-plus-outline" size={16} color={themeColors.primary} style={{ marginRight: 8 }} />
                                 <Text style={styles.actionOutlineBtnText}>Enable 2FA Protection</Text>
                             </TouchableOpacity>
                         )}
@@ -437,7 +437,7 @@ export default function SettingsPage() {
                 <View style={styles.sectionCard}>
                     <View style={styles.sectionHeader}>
                         <View style={styles.sectionIconBox}>
-                            <Icon name="cellphone-arrow-down" size={20} color={themeColors.primaryLight} />
+                            <Icon name="cellphone-arrow-down" size={20} color={themeColors.primary} />
                         </View>
                         <View style={styles.sectionHeaderTextGroup}>
                             <Text style={styles.sectionTitle}>App Version & Updates</Text>
@@ -496,7 +496,7 @@ export default function SettingsPage() {
                                 <ActivityIndicator size="small" color={themeColors.primary} />
                             ) : (
                                 <>
-                                    <Icon name="sync" size={16} color={themeColors.primaryLight} />
+                                    <Icon name="sync" size={16} color={themeColors.primary} style={{ marginRight: 8 }} />
                                     <Text style={styles.actionOutlineBtnText}>Check for Updates Now</Text>
                                 </>
                             )}
@@ -508,7 +508,7 @@ export default function SettingsPage() {
                 <View style={styles.sectionCard}>
                     <View style={styles.sectionHeader}>
                         <View style={styles.sectionIconBox}>
-                            <Icon name="information-outline" size={20} color={themeColors.primaryLight} />
+                            <Icon name="information-outline" size={20} color={themeColors.primary} />
                         </View>
                         <View style={styles.sectionHeaderTextGroup}>
                             <Text style={styles.sectionTitle}>Account Info</Text>
@@ -530,7 +530,7 @@ export default function SettingsPage() {
                                 <Icon
                                     name={copiedId ? 'check' : 'content-copy'}
                                     size={13}
-                                    color={copiedId ? '#10b981' : themeColors.primaryLight}
+                                    color={copiedId ? '#10b981' : themeColors.primary}
                                 />
                             </TouchableOpacity>
                         </View>
@@ -555,7 +555,7 @@ export default function SettingsPage() {
                 <View style={styles.sectionCard}>
                     <View style={styles.sectionHeader}>
                         <View style={styles.sectionIconBox}>
-                            <Icon name="palette-outline" size={20} color={themeColors.primaryLight} />
+                            <Icon name="palette-outline" size={20} color={themeColors.primary} />
                         </View>
                         <View style={styles.sectionHeaderTextGroup}>
                             <Text style={styles.sectionTitle}>App Appearance</Text>

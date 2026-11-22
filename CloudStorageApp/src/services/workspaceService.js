@@ -35,7 +35,30 @@ export const workspaceService = {
         return res.data || res;
     },
 
-    // Delete workspace
+    // Delete workspace with security verification (mirroring web flow)
+    requestDeleteWorkspace: async (id) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${id}/delete-request`, {
+            method: 'POST',
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to send security code');
+        }
+        return res;
+    },
+
+    confirmDeleteWorkspace: async (id, code) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${id}/delete-confirm`, {
+            method: 'POST',
+            body: JSON.stringify({ code }),
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to delete workspace');
+        }
+        return res;
+    },
+
     deleteWorkspace: async (id) => {
         const response = await fetchWithAuth(`${API_URL}/workspaces/${id}`, {
             method: 'DELETE',

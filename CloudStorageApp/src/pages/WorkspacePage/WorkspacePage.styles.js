@@ -495,4 +495,29 @@ export const getStyles = (colors) => StyleSheet.create({
         fontSize: 13,
         fontWeight: 'bold',
     },
+    dialogDestructiveBtn: {
+        backgroundColor: '#ef4444',
+        paddingHorizontal: 16,
+        paddingVertical: 10,
+        borderRadius: 8,
+    },
+    deleteWarningBox: {
+        backgroundColor: 'rgba(239, 68, 68, 0.08)',
+        borderWidth: 1,
+        borderColor: 'rgba(239, 68, 68, 0.25)',
+        borderRadius: 10,
+        padding: 12,
+        marginBottom: 14,
+    },
+    deleteWarningText: {
+        fontSize: 12,
+        color: '#ef4444',
+        lineHeight: 18,
+    },
+    dialogErrorText: {
+        fontSize: 12,
+        color: '#ef4444',
+        marginTop: 6,
+        marginBottom: 8,
+    },
 });

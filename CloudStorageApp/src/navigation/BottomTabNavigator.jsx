@@ -35,7 +35,11 @@ export default function BottomTabNavigator({ navigation }) {
 
     const handleSelectAction = (actionType) => {
         setSheetVisible(false);
-        navigation.navigate('FilesTab');
+        try {
+            navigation.navigate('MainApp', { screen: 'FilesTab' });
+        } catch (_) {
+            navigation.navigate('FilesTab');
+        }
         setTimeout(() => {
             if (actionType === 'folder') {
                 DeviceEventEmitter.emit('TRIGGER_CREATE_FOLDER');

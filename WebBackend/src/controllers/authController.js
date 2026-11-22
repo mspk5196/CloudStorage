@@ -97,12 +97,15 @@ export const login = async (req, res) => {
 
 export const googleAuth = async (req, res) => {
   try {
-    const { id_token, access_token } = req.body;
-    if (!id_token && !access_token) {
-      return res.status(400).json({ success: false, message: 'id_token or access_token is required' });
+    const id_token = req.body?.id_token || req.body?.idToken || req.body?.credential;
+    const access_token = req.body?.access_token || req.body?.accessToken;
+    const token = id_token || access_token;
+    if (!token) {
+      return res.status(400).json({ success: false, message: 'Google ID token or credential is required' });
     }
-    const resp = await authclient.googleAuth({ id_token, access_token });
-    console.log('[GOOGLE AUTH] response:', JSON.stringify(resp, null, 2));
+    // Authenticate with MSPK Auth Service via @mspkapps/auth-client singleton
+    const resp = await authclient.googleAuth({ id_token: token });
+    console.log('[GOOGLE AUTH] response from MSPK Auth Service:', JSON.stringify(resp, null, 2));
 
     // If MFA challenge or onboarding is required, return immediately
     if (resp?.mfa_required || resp?.mfa_setup_required) {

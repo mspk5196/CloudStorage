@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
     Text,
     View,
@@ -789,6 +789,7 @@ export default function FileBrowserPage({ route, navigation }) {
                     data={filteredFiles}
                     keyExtractor={(item) => item.id}
                     renderItem={renderItem}
+                    keyboardShouldPersistTaps="handled"
                     contentContainerStyle={[
                         styles.listContent,
                         { paddingBottom: Math.max(insets.bottom + 84, 100) }

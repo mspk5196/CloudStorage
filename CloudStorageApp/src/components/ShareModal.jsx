@@ -151,9 +151,14 @@ export default function ShareModal({
     return (
         <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
             <KeyboardAvoidingView
-                behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+                behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
                 style={styles.overlay}
             >
+                <TouchableOpacity
+                    style={{ flex: 1, width: '100%' }}
+                    activeOpacity={1}
+                    onPress={onClose}
+                />
                 <View style={[
                     styles.card,
                     {
@@ -185,7 +190,11 @@ export default function ShareModal({
                         </TouchableOpacity>
                     </View>
 
-                    <ScrollView style={styles.scrollArea}>
+                    <ScrollView
+                        style={styles.scrollArea}
+                        keyboardShouldPersistTaps="handled"
+                        showsVerticalScrollIndicator={false}
+                    >
                         {success ? <Text style={styles.successText}>{success}</Text> : null}
                         {error ? <Text style={styles.errorText}>{error}</Text> : null}
 

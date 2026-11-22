@@ -222,7 +222,7 @@ export default function TransferWidget() {
         onClick={() => setIsOpen(o => !o)}
         style={{
           padding: '12px 16px',
-          background: allDone ? 'rgba(16,185,129,0.12)' : 'var(--bg-surface, #252839)',
+          background: allDone ? 'rgba(16,185,129,0.12)' : 'var(--bg-card-hover, rgba(255,255,255,0.06))',
           cursor: 'pointer',
           display: 'flex',
           alignItems: 'center',
@@ -238,7 +238,7 @@ export default function TransferWidget() {
             width: 22, height: 22, borderRadius: '50%',
             background: '#10B981', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0
           }}>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3.5">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
               <polyline points="20 6 9 17 4 12"/>
             </svg>
           </div>
@@ -256,9 +256,9 @@ export default function TransferWidget() {
         </div>
 
         {/* Chevron */}
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
-          style={{ color: 'var(--text-muted, #64748b)', transition: 'transform 0.2s', transform: isOpen ? 'rotate(180deg)' : 'rotate(0)' }}>
-          <polyline points="18 15 12 9 6 15"/>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
+          style={{ color: 'var(--text-secondary, #64748b)', transition: 'transform 0.2s', transform: isOpen ? 'rotate(180deg)' : 'rotate(0)' }}>
+          <polyline points="6 9 12 15 18 9"/>
         </svg>
 
         {/* Close Button */}
@@ -271,21 +271,20 @@ export default function TransferWidget() {
           style={{
             background: 'none',
             border: 'none',
-            padding: '2px 4px',
+            width: 24,
+            height: 24,
             cursor: 'pointer',
-            color: 'var(--text-muted, #94a3b8)',
+            color: 'var(--text-secondary, #94a3b8)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            borderRadius: 4,
-            transition: 'color 0.15s ease',
+            borderRadius: 6,
+            transition: 'all 0.15s ease',
           }}
           title="Close transfer widget"
         >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-            <line x1="18" y1="6" x2="6" y2="6"/>
-            <line x1="6" y1="6" x2="18" y2="18"/>
-            <line x1="18" y1="18" x2="6" y2="6"/>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M18 6 6 18M6 6l12 12" />
           </svg>
         </button>
       </div>
@@ -370,22 +369,22 @@ export default function TransferWidget() {
                         }}
                         style={{
                           background: 'rgba(239, 68, 68, 0.12)',
-                          border: '1px solid rgba(239, 68, 68, 0.25)',
-                          borderRadius: 4,
-                          padding: '3px 4px',
+                          border: '1px solid rgba(239, 68, 68, 0.28)',
+                          borderRadius: 6,
+                          width: 24,
+                          height: 24,
                           cursor: 'pointer',
                           color: '#EF4444',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
                           lineHeight: 1,
-                          transition: 'background 0.15s ease',
+                          transition: 'all 0.15s ease',
                         }}
                         title="Cancel transfer"
                       >
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                          <line x1="18" y1="6" x2="6" y2="6"/>
-                          <line x1="6" y1="6" x2="18" y2="18"/>
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M18 6 6 18M6 6l12 12" />
                         </svg>
                       </button>
                     </div>

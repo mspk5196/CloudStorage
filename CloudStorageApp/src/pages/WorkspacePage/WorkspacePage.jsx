@@ -53,6 +53,13 @@ export default function WorkspacePage({ navigation }) {
     const [savingSettings, setSavingSettings] = useState(false);
     const [copiedWsId, setCopiedWsId] = useState(false);
 
+    // Delete Workspace Modal
+    const [deleteModalVisible, setDeleteModalVisible] = useState(false);
+    const [deleteStep, setDeleteStep] = useState('request'); // 'request' | 'confirm'
+    const [deleteCode, setDeleteCode] = useState('');
+    const [deleteLoading, setDeleteLoading] = useState(false);
+    const [deleteError, setDeleteError] = useState('');
+
     const { themeColors } = useTheme();
     const styles = getStyles(themeColors);
 
@@ -145,28 +152,42 @@ export default function WorkspacePage({ navigation }) {
         }
     };
 
-    const handleDeleteWorkspace = () => {
+    const handleOpenDeleteModal = () => {
+        setDeleteStep('request');
+        setDeleteCode('');
+        setDeleteError('');
+        setDeleteModalVisible(true);
+    };
+
+    const handleRequestDeleteCode = async () => {
         if (!activeWorkspace?.id) return;
-        Alert.alert(
-            'Delete Workspace',
-            `Are you sure you want to permanently delete "${activeWorkspace.name}"? All files, folders and member permissions will be removed.`,
-            [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                    text: 'Delete Forever',
-                    style: 'destructive',
-                    onPress: async () => {
-                        try {
-                            await workspaceService.deleteWorkspace(activeWorkspace.id);
-                            setActiveWorkspace(null);
-                            loadWorkspaces();
-                        } catch (e) {
-                            Alert.alert('Error', e.message || 'Failed to delete workspace');
-                        }
-                    },
-                },
-            ]
-        );
+        setDeleteLoading(true);
+        setDeleteError('');
+        try {
+            await workspaceService.requestDeleteWorkspace(activeWorkspace.id);
+            setDeleteStep('confirm');
+        } catch (e) {
+            setDeleteError(e.message || 'Failed to send security code');
+        } finally {
+            setDeleteLoading(false);
+        }
+    };
+
+    const handleConfirmDeleteWorkspace = async () => {
+        if (!activeWorkspace?.id || !deleteCode.trim()) return;
+        setDeleteLoading(true);
+        setDeleteError('');
+        try {
+            await workspaceService.confirmDeleteWorkspace(activeWorkspace.id, deleteCode.trim());
+            setDeleteModalVisible(false);
+            setActiveWorkspace(null);
+            loadWorkspaces();
+            Alert.alert('Workspace Deleted', 'The workspace has been permanently removed.');
+        } catch (e) {
+            setDeleteError(e.message || 'Failed to delete workspace');
+        } finally {
+            setDeleteLoading(false);
+        }
     };
 
     const handleInviteMember = async () => {
@@ -283,7 +304,7 @@ export default function WorkspacePage({ navigation }) {
                 <View style={styles.cardFooter}>
                     <TouchableOpacity
                         style={styles.browseBtn}
-                        onPress={() => navigation.navigate('FilesTab', { screen: 'Files', params: { workspaceId: item.id } })}
+                        onPress={() => navigation.navigate('FilesTab', { workspaceId: item.id })}
                         activeOpacity={0.8}
                     >
                         <Icon name="folder-open-outline" size={16} color="#ffffff" />
@@ -366,7 +387,7 @@ export default function WorkspacePage({ navigation }) {
                 onRequestClose={() => setCreateModalVisible(false)}
             >
                 <KeyboardAvoidingView
-                    behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+                    behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
                     style={[styles.modalOverlay, { justifyContent: 'center' }]}
                 >
                     <View style={styles.dialogCard}>
@@ -428,91 +449,101 @@ export default function WorkspacePage({ navigation }) {
                 animationType="slide"
                 onRequestClose={() => setActiveWorkspace(null)}
             >
-                <TouchableOpacity
-                    style={styles.modalOverlay}
-                    activeOpacity={1}
-                    onPress={() => setActiveWorkspace(null)}
+                <KeyboardAvoidingView
+                    behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+                    style={{ flex: 1 }}
                 >
-                    <View
-                        style={[
-                            styles.managementModal,
-                            { paddingBottom: Math.max(insets.bottom + 16, 24) }
-                        ]}
+                    <TouchableOpacity
+                        style={styles.modalOverlay}
+                        activeOpacity={1}
+                        onPress={() => setActiveWorkspace(null)}
                     >
-                        {/* Modal Header */}
-                        <View style={styles.modalHeader}>
-                            <View>
-                                <Text style={styles.modalHeaderTitle}>{activeWorkspace?.name}</Text>
-                                <Text style={styles.headerSubtitle}>
-                                    Role: {activeWorkspace?.role || 'Member'}
-                                </Text>
+                        <TouchableOpacity
+                            activeOpacity={1}
+                            style={[
+                                styles.managementModal,
+                                { paddingBottom: Math.max(insets.bottom + 16, 24) }
+                            ]}
+                            onPress={(e) => e.stopPropagation()}
+                        >
+                            {/* Modal Header */}
+                            <View style={styles.modalHeader}>
+                                <View>
+                                    <Text style={styles.modalHeaderTitle}>{activeWorkspace?.name}</Text>
+                                    <Text style={styles.headerSubtitle}>
+                                        Role: {activeWorkspace?.role || 'Member'}
+                                    </Text>
+                                </View>
+                                <TouchableOpacity onPress={() => setActiveWorkspace(null)}>
+                                    <Icon name="close" size={22} color={themeColors.textMuted} />
+                                </TouchableOpacity>
                             </View>
-                            <TouchableOpacity onPress={() => setActiveWorkspace(null)}>
-                                <Icon name="close" size={22} color={themeColors.textMuted} />
-                            </TouchableOpacity>
-                        </View>
 
-                        {/* Navigation Tabs (Overview, Members, Devices, Settings) */}
-                        <View style={styles.tabBar}>
-                            <TouchableOpacity
-                                style={[styles.tabItem, manageTab === 'overview' && styles.activeTabItem]}
-                                onPress={() => setManageTab('overview')}
+                            {/* Navigation Tabs (Overview, Members, Devices, Settings) */}
+                            <View style={styles.tabBar}>
+                                <TouchableOpacity
+                                    style={[styles.tabItem, manageTab === 'overview' && styles.activeTabItem]}
+                                    onPress={() => setManageTab('overview')}
+                                >
+                                    <Icon
+                                        name="chart-box-outline"
+                                        size={16}
+                                        color={manageTab === 'overview' ? themeColors.primaryLight : themeColors.textMuted}
+                                    />
+                                    <Text style={[styles.tabText, manageTab === 'overview' && styles.activeTabText]}>
+                                        Overview
+                                    </Text>
+                                </TouchableOpacity>
+
+                                <TouchableOpacity
+                                    style={[styles.tabItem, manageTab === 'members' && styles.activeTabItem]}
+                                    onPress={() => setManageTab('members')}
+                                >
+                                    <Icon
+                                        name="account-group-outline"
+                                        size={16}
+                                        color={manageTab === 'members' ? themeColors.primaryLight : themeColors.textMuted}
+                                    />
+                                    <Text style={[styles.tabText, manageTab === 'members' && styles.activeTabText]}>
+                                        Members ({members.length})
+                                    </Text>
+                                </TouchableOpacity>
+
+                                <TouchableOpacity
+                                    style={[styles.tabItem, manageTab === 'devices' && styles.activeTabItem]}
+                                    onPress={() => setManageTab('devices')}
+                                >
+                                    <Icon
+                                        name="laptop"
+                                        size={16}
+                                        color={manageTab === 'devices' ? themeColors.primaryLight : themeColors.textMuted}
+                                    />
+                                    <Text style={[styles.tabText, manageTab === 'devices' && styles.activeTabText]}>
+                                        Devices ({devices.length})
+                                    </Text>
+                                </TouchableOpacity>
+
+                                <TouchableOpacity
+                                    style={[styles.tabItem, manageTab === 'settings' && styles.activeTabItem]}
+                                    onPress={() => setManageTab('settings')}
+                                >
+                                    <Icon
+                                        name="cog-outline"
+                                        size={16}
+                                        color={manageTab === 'settings' ? themeColors.primaryLight : themeColors.textMuted}
+                                    />
+                                    <Text style={[styles.tabText, manageTab === 'settings' && styles.activeTabText]}>
+                                        Settings
+                                    </Text>
+                                </TouchableOpacity>
+                            </View>
+
+                            {/* Tab Content */}
+                            <ScrollView
+                                contentContainerStyle={styles.tabContent}
+                                keyboardShouldPersistTaps="handled"
+                                showsVerticalScrollIndicator={false}
                             >
-                                <Icon
-                                    name="chart-box-outline"
-                                    size={16}
-                                    color={manageTab === 'overview' ? themeColors.primaryLight : themeColors.textMuted}
-                                />
-                                <Text style={[styles.tabText, manageTab === 'overview' && styles.activeTabText]}>
-                                    Overview
-                                </Text>
-                            </TouchableOpacity>
-
-                            <TouchableOpacity
-                                style={[styles.tabItem, manageTab === 'members' && styles.activeTabItem]}
-                                onPress={() => setManageTab('members')}
-                            >
-                                <Icon
-                                    name="account-group-outline"
-                                    size={16}
-                                    color={manageTab === 'members' ? themeColors.primaryLight : themeColors.textMuted}
-                                />
-                                <Text style={[styles.tabText, manageTab === 'members' && styles.activeTabText]}>
-                                    Members ({members.length})
-                                </Text>
-                            </TouchableOpacity>
-
-                            <TouchableOpacity
-                                style={[styles.tabItem, manageTab === 'devices' && styles.activeTabItem]}
-                                onPress={() => setManageTab('devices')}
-                            >
-                                <Icon
-                                    name="laptop"
-                                    size={16}
-                                    color={manageTab === 'devices' ? themeColors.primaryLight : themeColors.textMuted}
-                                />
-                                <Text style={[styles.tabText, manageTab === 'devices' && styles.activeTabText]}>
-                                    Devices ({devices.length})
-                                </Text>
-                            </TouchableOpacity>
-
-                            <TouchableOpacity
-                                style={[styles.tabItem, manageTab === 'settings' && styles.activeTabItem]}
-                                onPress={() => setManageTab('settings')}
-                            >
-                                <Icon
-                                    name="cog-outline"
-                                    size={16}
-                                    color={manageTab === 'settings' ? themeColors.primaryLight : themeColors.textMuted}
-                                />
-                                <Text style={[styles.tabText, manageTab === 'settings' && styles.activeTabText]}>
-                                    Settings
-                                </Text>
-                            </TouchableOpacity>
-                        </View>
-
-                        {/* Tab Content */}
-                        <ScrollView contentContainerStyle={styles.tabContent}>
                             {tabLoading ? (
                                 <ActivityIndicator size="large" color={themeColors.primary} style={{ marginVertical: 40 }} />
                             ) : manageTab === 'overview' ? (
@@ -559,7 +590,7 @@ export default function WorkspacePage({ navigation }) {
                                         onPress={() => {
                                             const wsId = activeWorkspace?.id;
                                             setActiveWorkspace(null);
-                                            navigation.navigate('FilesTab', { screen: 'Files', params: { workspaceId: wsId } });
+                                            navigation.navigate('FilesTab', { workspaceId: wsId });
                                         }}
                                         activeOpacity={0.8}
                                     >
@@ -690,7 +721,7 @@ export default function WorkspacePage({ navigation }) {
 
                                     <TouchableOpacity
                                         style={styles.deleteWorkspaceBtn}
-                                        onPress={handleDeleteWorkspace}
+                                        onPress={handleOpenDeleteModal}
                                         activeOpacity={0.8}
                                     >
                                         <Icon name="trash-can-outline" size={17} color="#ef4444" />
@@ -699,8 +730,9 @@ export default function WorkspacePage({ navigation }) {
                                 </View>
                             )}
                         </ScrollView>
-                    </View>
-                </TouchableOpacity>
+                        </TouchableOpacity>
+                    </TouchableOpacity>
+                </KeyboardAvoidingView>
             </Modal>
 
             {/* ── Invite Member Modal ── */}
@@ -711,7 +743,7 @@ export default function WorkspacePage({ navigation }) {
                 onRequestClose={() => setInviteModalVisible(false)}
             >
                 <KeyboardAvoidingView
-                    behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+                    behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
                     style={[styles.modalOverlay, { justifyContent: 'center' }]}
                 >
                     <View style={styles.dialogCard}>
@@ -764,6 +796,114 @@ export default function WorkspacePage({ navigation }) {
                                 )}
                             </TouchableOpacity>
                         </View>
+                    </View>
+                </KeyboardAvoidingView>
+            </Modal>
+
+            {/* ── Delete Workspace Verification Modal ── */}
+            <Modal
+                visible={deleteModalVisible}
+                transparent
+                animationType="fade"
+                onRequestClose={() => !deleteLoading && setDeleteModalVisible(false)}
+            >
+                <KeyboardAvoidingView
+                    behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+                    style={[styles.modalOverlay, { justifyContent: 'center' }]}
+                >
+                    <View style={styles.dialogCard}>
+                        <Text style={styles.dialogTitle}>Delete Workspace</Text>
+
+                        {deleteStep === 'request' ? (
+                            <>
+                                <View style={styles.deleteWarningBox}>
+                                    <Text style={styles.deleteWarningText}>
+                                        Warning: This action is permanent. All devices, files, and members associated with this workspace will be disconnected or removed immediately.
+                                    </Text>
+                                </View>
+
+                                <Text style={{ fontSize: 13, color: themeColors.textSecondary, marginBottom: 14, lineHeight: 19 }}>
+                                    To proceed, click "Send Code" below. A 6-digit security code will be sent to your email to authorize the deletion.
+                                </Text>
+
+                                {deleteError ? <Text style={styles.dialogErrorText}>{deleteError}</Text> : null}
+
+                                <View style={styles.dialogBtnRow}>
+                                    <TouchableOpacity
+                                        style={styles.dialogCancelBtn}
+                                        onPress={() => setDeleteModalVisible(false)}
+                                        disabled={deleteLoading}
+                                    >
+                                        <Text style={styles.dialogCancelText}>Cancel</Text>
+                                    </TouchableOpacity>
+
+                                    <TouchableOpacity
+                                        style={styles.dialogDestructiveBtn}
+                                        onPress={handleRequestDeleteCode}
+                                        disabled={deleteLoading}
+                                    >
+                                        {deleteLoading ? (
+                                            <ActivityIndicator size="small" color="#ffffff" />
+                                        ) : (
+                                            <Text style={styles.dialogConfirmText}>Send Code</Text>
+                                        )}
+                                    </TouchableOpacity>
+                                </View>
+                            </>
+                        ) : (
+                            <>
+                                <Text style={{ fontSize: 13, color: themeColors.textSecondary, marginBottom: 12, lineHeight: 18 }}>
+                                    Enter the 6-digit security code sent to your email to permanently delete this workspace.
+                                </Text>
+
+                                <TextInput
+                                    style={[styles.textInput, { textAlign: 'center', letterSpacing: 4, fontSize: 18, fontWeight: '700' }]}
+                                    placeholder="000000"
+                                    placeholderTextColor={themeColors.textMuted}
+                                    value={deleteCode}
+                                    onChangeText={setDeleteCode}
+                                    keyboardType="number-pad"
+                                    maxLength={6}
+                                    autoFocus
+                                />
+
+                                {deleteError ? <Text style={styles.dialogErrorText}>{deleteError}</Text> : null}
+
+                                <View style={[styles.dialogBtnRow, { justifyContent: 'space-between', alignItems: 'center' }]}>
+                                    <TouchableOpacity
+                                        onPress={handleRequestDeleteCode}
+                                        disabled={deleteLoading}
+                                        style={{ paddingVertical: 10 }}
+                                    >
+                                        <Text style={{ fontSize: 12, color: themeColors.primaryLight, textDecorationLine: 'underline' }}>
+                                            Resend Code
+                                        </Text>
+                                    </TouchableOpacity>
+
+                                    <View style={{ flexDirection: 'row', gap: 10 }}>
+                                        <TouchableOpacity
+                                            style={styles.dialogCancelBtn}
+                                            onPress={() => setDeleteStep('request')}
+                                            disabled={deleteLoading}
+                                        >
+                                            <Text style={styles.dialogCancelText}>Back</Text>
+                                        </TouchableOpacity>
+
+                                        <TouchableOpacity
+                                            style={[styles.dialogDestructiveBtn, { opacity: deleteCode.trim().length !== 6 || deleteLoading ? 0.6 : 1 }]}
+                                            onPress={handleConfirmDeleteWorkspace}
+                                            disabled={deleteLoading || deleteCode.trim().length !== 6}
+                                        >
+                                            {deleteLoading ? (
+                                                <ActivityIndicator size="small" color="#ffffff" />
+                                            ) : (
+                                                <Text style={styles.dialogConfirmText}>Confirm Delete</Text>
+                                            )}
+                                        </TouchableOpacity>
+                                    </View>
+                                </View>
+                            </>
+                        )}
                     </View>
                 </KeyboardAvoidingView>
             </Modal>
