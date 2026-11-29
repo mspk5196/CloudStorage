@@ -76,14 +76,22 @@ export const ACLModel = {
   async checkFileAccess(fileId, authUserId, userEmail, requiredLevel) {
     const levelRank = { READ: 1, WRITE: 2, FULL: 3 };
     const required  = levelRank[requiredLevel] || 1;
+    const uid = authUserId ? String(authUserId) : '';
+    const email = userEmail ? String(userEmail).trim() : '';
 
     const { rows: [row] } = await pool.query(`
       SELECT * FROM file_acl
-      WHERE file_id = $1 AND (auth_user_id = $2 OR email = $3)
+      WHERE file_id = $1
+        AND (
+          ($2 <> '' AND (auth_user_id = $2 OR lower(auth_user_id) = lower($2)))
+          OR ($3 <> '' AND lower(email) = lower($3))
+        )
+        AND (expires_at IS NULL OR expires_at > NOW())
       LIMIT 1
-    `, [fileId, authUserId, userEmail]);
+    `, [fileId, uid, email]);
 
     if (!row) return null;
+    if (row.access_level === 'DENY') return { ...row, denied: true };
     const granted = levelRank[row.access_level] || 0;
     return granted >= required ? row : null;
   },
@@ -92,62 +100,122 @@ export const ACLModel = {
   /**
    * Check if a user has at least the required access level on a folder.
    * Workspace owners always pass (handled at route level).
-   * Returns the ACL row or null if no access.
+   * Returns the ACL row, { denied: true } for DENY, or null if no access.
    */
   async checkAccess(folderId, authUserId, userEmail, requiredLevel) {
     const levelRank = { READ: 1, WRITE: 2, FULL: 3 };
     const required  = levelRank[requiredLevel] || 1;
+    const uid = authUserId ? String(authUserId) : '';
+    const email = userEmail ? String(userEmail).trim() : '';
 
     const { rows: [row] } = await pool.query(`
       SELECT * FROM folder_acl
-      WHERE folder_id = $1 AND (auth_user_id = $2 OR email = $3)
+      WHERE folder_id = $1
+        AND (
+          ($2 <> '' AND (auth_user_id = $2 OR lower(auth_user_id) = lower($2)))
+          OR ($3 <> '' AND lower(email) = lower($3))
+        )
+        AND (expires_at IS NULL OR expires_at > NOW())
       LIMIT 1
-    `, [folderId, authUserId, userEmail]);
+    `, [folderId, uid, email]);
 
     if (!row) return null;
+    if (row.access_level === 'DENY') return { ...row, denied: true };
     const granted = levelRank[row.access_level] || 0;
     return granted >= required ? row : null;
   },
 
   /**
+   * Check group-level ACL for a user on a folder or file.
+   * Returns 'GRANTED' | 'DENIED' | 'NONE'
+   */
+  async checkGroupAccess(itemType, itemId, authUserId, userEmail, requiredLevel) {
+    const levelRank = { READ: 1, WRITE: 2, FULL: 3 };
+    const required = levelRank[requiredLevel] || 1;
+    const uid = authUserId ? String(authUserId) : '';
+    const email = userEmail ? String(userEmail).trim() : '';
+    if (!uid && !email) return 'NONE';
+
+    const table = itemType === 'file' ? 'group_file_acl' : 'group_folder_acl';
+    const col = itemType === 'file' ? 'file_id' : 'folder_id';
+
+    const { rows } = await pool.query(`
+      SELECT ga.access_level
+      FROM ${table} ga
+      JOIN workspace_group_members wgm ON wgm.group_id = ga.group_id
+      WHERE ga.${col} = $1
+        AND (
+          ($2 <> '' AND (wgm.auth_user_id = $2 OR lower(wgm.auth_user_id) = lower($2)))
+          OR ($3 <> '' AND lower(wgm.email) = lower($3))
+        )
+        AND (ga.expires_at IS NULL OR ga.expires_at > NOW())
+        AND (wgm.expires_at IS NULL OR wgm.expires_at > NOW())
+    `, [itemId, uid, email]);
+
+    if (rows.length === 0) return 'NONE';
+    if (rows.some(r => r.access_level === 'DENY')) return 'DENIED';
+    const maxRank = Math.max(...rows.map(r => levelRank[r.access_level] || 0));
+    return maxRank >= required ? 'GRANTED' : 'DENIED';
+  },
+
+  /**
    * Check access with inheritance.
-   * 1. If user is workspace owner -> FULL
-   * 2. Walk up the folder tree; if explicit ACL found, enforce it.
-   * 3. If root reached without explicit ACL, check base workspace role.
+   * Resolution order:
+   * 1. Workspace owner -> FULL
+   * 2. Walk up folder tree:
+   *    - User explicit DENY -> false
+   *    - User explicit grant -> true (or false if lower than required)
+   *    - Group explicit DENY -> false
+   *    - Group explicit grant (highest across groups) -> true (or false if lower)
+   * 3. Fallback to base workspace role capabilities / name.
    */
   async checkInheritedAccess(folderId, workspaceId, authUserId, userEmail, requiredLevel) {
     const levelRank = { READ: 1, WRITE: 2, FULL: 3 };
     const required = levelRank[requiredLevel] || 1;
+    const uid = authUserId ? String(authUserId) : '';
+    const email = userEmail ? String(userEmail).trim() : '';
 
-    // Check if they are a workspace member and if their status is INACTIVE
-    if (authUserId) {
+    // Check if they are a workspace member and if their status is INACTIVE or expired
+    if (uid) {
       const { rows: [memberStatus] } = await pool.query(
-        "SELECT status FROM workspace_members WHERE workspace_id = $1 AND auth_user_id = $2",
-        [workspaceId, authUserId]
+        "SELECT status, expires_at FROM workspace_members WHERE workspace_id = $1 AND auth_user_id = $2",
+        [workspaceId, uid]
       );
-      if (memberStatus && memberStatus.status === 'INACTIVE') {
-        return false;
+      if (memberStatus) {
+        if (memberStatus.status === 'INACTIVE') return false;
+        if (memberStatus.expires_at && new Date(memberStatus.expires_at).getTime() <= Date.now()) return false;
       }
     }
 
     // 1. Check if workspace owner
     const { rows: [ws] } = await pool.query('SELECT owner_auth_user_id FROM workspaces WHERE id = $1', [workspaceId]);
-    if (!ws) return false; // Workspace doesn't exist
-    if (ws.owner_auth_user_id === authUserId) return true; // Owner always passes
+    if (!ws) return false;
+    if (ws.owner_auth_user_id === uid) return true;
 
     // 2. Walk up the folder tree
     let currentId = folderId;
     while (currentId) {
-      const explicit = await this.checkAccess(currentId, authUserId, userEmail, requiredLevel);
-      if (explicit) return true; // Passed explicit check
-      
-      // Check if there was ANY explicit rule for this user on this folder
-      const { rows: [row] } = await pool.query(
-        'SELECT access_level FROM folder_acl WHERE folder_id = $1 AND (auth_user_id = $2 OR email = $3)',
-        [currentId, authUserId, userEmail]
-      );
-      // If a rule exists but wasn't high enough, access is denied (overrides parent/workspace).
-      if (row) return false;
+      // User explicit ACL
+      const explicit = await this.checkAccess(currentId, uid, email, requiredLevel);
+      if (explicit?.denied) return false;
+      if (explicit) return true;
+
+      const { rows: [userRow] } = await pool.query(`
+        SELECT access_level FROM folder_acl
+        WHERE folder_id = $1
+          AND (
+            ($2 <> '' AND (auth_user_id = $2 OR lower(auth_user_id) = lower($2)))
+            OR ($3 <> '' AND lower(email) = lower($3))
+          )
+          AND (expires_at IS NULL OR expires_at > NOW())
+        LIMIT 1
+      `, [currentId, uid, email]);
+      if (userRow) return false;
+
+      // Group ACL on this folder
+      const groupStatus = await this.checkGroupAccess('folder', currentId, uid, email, requiredLevel);
+      if (groupStatus === 'DENIED') return false;
+      if (groupStatus === 'GRANTED') return true;
 
       // Move up to parent
       const { rows: [folder] } = await pool.query('SELECT parent_folder_id FROM folders WHERE id = $1', [currentId]);
@@ -157,45 +225,68 @@ export const ACLModel = {
 
     // 3. Fallback to base workspace role if no explicit folder ACL was found
     const { rows: [member] } = await pool.query(`
-      SELECT r.name as role_name 
+      SELECT r.name as role_name, r.capabilities
       FROM workspace_members wm
       JOIN roles r ON r.id = wm.role_id
       WHERE wm.workspace_id = $1 AND wm.auth_user_id = $2
-    `, [workspaceId, authUserId]);
+        AND wm.status = 'ACTIVE'
+        AND (wm.expires_at IS NULL OR wm.expires_at > NOW())
+    `, [workspaceId, uid]);
 
     if (!member || !member.role_name) return false;
-    
-    // Map base roles to access levels
+
     let baseLevel = 0;
-    const roleName = member.role_name.toLowerCase();
-    if (roleName.includes('viewer')) baseLevel = 1; // READ
-    else if (roleName.includes('editor')) baseLevel = 2; // WRITE
-    else if (roleName.includes('admin') || roleName.includes('owner')) baseLevel = 3; // FULL
-    else baseLevel = 1; // Default to READ if unknown role
+    if (member.capabilities && typeof member.capabilities === 'object') {
+      if (member.capabilities.FILES_DELETE || member.capabilities.MEMBERS_MANAGE) baseLevel = 3;
+      else if (member.capabilities.FILES_UPLOAD || member.capabilities.FOLDERS_CREATE) baseLevel = 2;
+      else if (member.capabilities.MEMBERS_VIEW !== undefined) {
+        baseLevel = member.role_name.toLowerCase().includes('restricted') ? 0 : 1;
+      }
+    } else {
+      const roleName = member.role_name.toLowerCase();
+      if (roleName.includes('restricted')) baseLevel = 0;
+      else if (roleName.includes('viewer')) baseLevel = 1;
+      else if (roleName.includes('editor')) baseLevel = 2;
+      else if (roleName.includes('admin') || roleName.includes('owner')) baseLevel = 3;
+      else baseLevel = 1;
+    }
 
     return baseLevel >= required;
   },
 
   async checkFileInheritedAccess(fileId, folderId, workspaceId, authUserId, userEmail, requiredLevel) {
+    const uid = authUserId ? String(authUserId) : '';
+    const email = userEmail ? String(userEmail).trim() : '';
+
     // 1. Check workspace owner
     const { rows: [ws] } = await pool.query('SELECT owner_auth_user_id FROM workspaces WHERE id = $1', [workspaceId]);
     if (!ws) return false;
-    if (ws.owner_auth_user_id === authUserId) return true;
+    if (ws.owner_auth_user_id === uid) return true;
 
     // 2. Check explicit file ACL
-    const explicitFile = await this.checkFileAccess(fileId, authUserId, userEmail, requiredLevel);
+    const explicitFile = await this.checkFileAccess(fileId, uid, email, requiredLevel);
+    if (explicitFile?.denied) return false;
     if (explicitFile) return true;
 
-    // Check if there was ANY explicit file rule for this user
-    const { rows: [row] } = await pool.query(
-      'SELECT access_level FROM file_acl WHERE file_id = $1 AND (auth_user_id = $2 OR email = $3)',
-      [fileId, authUserId, userEmail]
-    );
-    // If a rule exists but wasn't high enough, access is denied (overrides folder/workspace).
+    const { rows: [row] } = await pool.query(`
+      SELECT access_level FROM file_acl
+      WHERE file_id = $1
+        AND (
+          ($2 <> '' AND (auth_user_id = $2 OR lower(auth_user_id) = lower($2)))
+          OR ($3 <> '' AND lower(email) = lower($3))
+        )
+        AND (expires_at IS NULL OR expires_at > NOW())
+      LIMIT 1
+    `, [fileId, uid, email]);
     if (row) return false;
 
-    // 3. Fallback to folder inheritance
-    return await this.checkInheritedAccess(folderId, workspaceId, authUserId, userEmail, requiredLevel);
+    // 3. Check group file ACL
+    const groupFileStatus = await this.checkGroupAccess('file', fileId, uid, email, requiredLevel);
+    if (groupFileStatus === 'DENIED') return false;
+    if (groupFileStatus === 'GRANTED') return true;
+
+    // 4. Fallback to folder inheritance
+    return await this.checkInheritedAccess(folderId, workspaceId, uid, email, requiredLevel);
   },
 
   /**
@@ -219,6 +310,19 @@ export const ACLModel = {
     );
     if (member && member.storage_limit_bytes !== null && member.storage_limit_bytes !== undefined) {
       return parseInt(member.storage_limit_bytes);
+    }
+
+    // Fallback: check if member has a group-level storage limit in this workspace
+    const { rows: groupLimits } = await pool.query(`
+      SELECT wgm.storage_limit_bytes
+      FROM workspace_group_members wgm
+      JOIN workspace_groups wg ON wg.id = wgm.group_id
+      WHERE wg.workspace_id = $1 AND wgm.auth_user_id = $2
+        AND wgm.storage_limit_bytes IS NOT NULL
+        AND (wgm.expires_at IS NULL OR wgm.expires_at > NOW())
+    `, [workspaceId, authUserId]);
+    if (groupLimits.length > 0) {
+      return Math.max(...groupLimits.map(g => parseInt(g.storage_limit_bytes)));
     }
 
     return null;

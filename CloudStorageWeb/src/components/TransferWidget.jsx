@@ -293,7 +293,7 @@ export default function TransferWidget() {
       {isOpen && (
         <div style={{ maxHeight: 280, overflowY: 'auto' }}>
           {allMergedTasks.map(task => {
-            const isUpload     = task.type ? task.type === 'upload' : task.action === 'DOWNLOAD_FILE';
+            const isUpload     = task.type ? task.type === 'upload' : task.action === 'UPLOAD_FILE';
             const fileName     = (task.name || task.payload?.fileName || task.payload?.targetPath || task.payload?.sourcePath || task.payload?.path || 'File').split('/').pop();
             const pct          = task.progress !== undefined ? task.progress : (task.progress_percent || 0);
             const totalBytes   = task.size !== undefined ? task.size : task.total_bytes;

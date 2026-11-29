@@ -39,7 +39,19 @@ export default function WorkspacePage({ navigation }) {
     // Tab Data States
     const [members, setMembers] = useState([]);
     const [devices, setDevices] = useState([]);
+    const [roles, setRoles] = useState([]);
+    const [groups, setGroups] = useState([]);
     const [tabLoading, setTabLoading] = useState(false);
+
+    // Group Create State
+    const [createGroupVisible, setCreateGroupVisible] = useState(false);
+    const [newGroupName, setNewGroupName] = useState('');
+    const [newGroupPoolGB, setNewGroupPoolGB] = useState('');
+    const [creatingGroup, setCreatingGroup] = useState(false);
+
+    // Quota Edit Modal State
+    const [quotaMember, setQuotaMember] = useState(null);
+    const [quotaInputGB, setQuotaInputGB] = useState('');
 
     // Invite Member Modal
     const [inviteModalVisible, setInviteModalVisible] = useState(false);
@@ -97,12 +109,16 @@ export default function WorkspacePage({ navigation }) {
         if (!ws?.id) return;
         setTabLoading(true);
         try {
-            const [mList, dList] = await Promise.all([
+            const [mList, dList, rList, gList] = await Promise.all([
                 workspaceService.getMembers(ws.id).catch(() => []),
                 workspaceService.getWorkspaceDevices(ws.id).catch(() => []),
+                workspaceService.getRoles(ws.id).catch(() => []),
+                workspaceService.listGroups(ws.id).catch(() => []),
             ]);
             setMembers(Array.isArray(mList) ? mList : []);
             setDevices(Array.isArray(dList) ? dList : []);
+            setRoles(Array.isArray(rList) ? rList : []);
+            setGroups(Array.isArray(gList) ? gList : []);
             setEditName(ws.name || '');
             setEditDesc(ws.description || '');
         } catch (e) {
@@ -228,27 +244,103 @@ export default function WorkspacePage({ navigation }) {
     };
 
     const handleChangeMemberRole = (member) => {
-        Alert.alert('Change Role', `Select role for ${member.email}:`, [
+        if (!roles || roles.length === 0) {
+            Alert.alert('Roles Unavailable', 'No workspace roles found.');
+            return;
+        }
+        Alert.alert(
+            'Change Role',
+            `Select role for ${member.name || member.email}:`,
+            [
+                { text: 'Cancel', style: 'cancel' },
+                ...roles.map(r => ({
+                    text: r.name,
+                    onPress: async () => {
+                        try {
+                            await workspaceService.changeMemberRole(activeWorkspace.id, member.auth_user_id, r.id);
+                            loadWorkspaceTabDetails(activeWorkspace);
+                        } catch (e) {
+                            Alert.alert('Error', e.message || 'Failed to update role');
+                        }
+                    },
+                })),
+            ]
+        );
+    };
+
+    const handleSaveMemberQuota = async () => {
+        if (!quotaMember || !activeWorkspace) return;
+        try {
+            const bytes = quotaInputGB.trim() ? Math.round(parseFloat(quotaInputGB) * 1073741824) : null;
+            await workspaceService.updateStorageLimit(activeWorkspace.id, quotaMember.auth_user_id, bytes);
+            setQuotaMember(null);
+            setQuotaInputGB('');
+            loadWorkspaceTabDetails(activeWorkspace);
+        } catch (e) {
+            Alert.alert('Error', e.message || 'Failed to update storage quota');
+        }
+    };
+
+    const handleResendInvite = async (member) => {
+        try {
+            await workspaceService.resendInvite(activeWorkspace.id, member.auth_user_id);
+            Alert.alert('Invite Sent', `Invitation resent to ${member.email || member.auth_user_id}.`);
+        } catch (e) {
+            Alert.alert('Error', e.message || 'Failed to resend invite');
+        }
+    };
+
+    const handleRevokeInvite = (member) => {
+        Alert.alert('Revoke Invite', `Revoke pending invitation for ${member.email}?`, [
             { text: 'Cancel', style: 'cancel' },
             {
-                text: 'Admin',
+                text: 'Revoke',
+                style: 'destructive',
                 onPress: async () => {
-                    await workspaceService.changeMemberRole(activeWorkspace.id, member.auth_user_id, 'ADMIN').catch(() => {});
-                    loadWorkspaceTabDetails(activeWorkspace);
+                    try {
+                        await workspaceService.revokeInvite(activeWorkspace.id, member.auth_user_id);
+                        loadWorkspaceTabDetails(activeWorkspace);
+                    } catch (e) {
+                        Alert.alert('Error', e.message || 'Failed to revoke invite');
+                    }
                 },
             },
+        ]);
+    };
+
+    const handleCreateGroup = async () => {
+        if (!newGroupName.trim() || !activeWorkspace) return;
+        setCreatingGroup(true);
+        try {
+            const poolBytes = newGroupPoolGB.trim() ? Math.round(parseFloat(newGroupPoolGB) * 1073741824) : null;
+            await workspaceService.createGroup(activeWorkspace.id, {
+                name: newGroupName.trim(),
+                storageLimitBytes: poolBytes,
+            });
+            setCreateGroupVisible(false);
+            setNewGroupName('');
+            setNewGroupPoolGB('');
+            loadWorkspaceTabDetails(activeWorkspace);
+        } catch (e) {
+            Alert.alert('Error', e.message || 'Failed to create group');
+        } finally {
+            setCreatingGroup(false);
+        }
+    };
+
+    const handleDeleteGroup = (group) => {
+        Alert.alert('Delete Group', `Delete group "${group.name}"?`, [
+            { text: 'Cancel', style: 'cancel' },
             {
-                text: 'Member (Write)',
+                text: 'Delete',
+                style: 'destructive',
                 onPress: async () => {
-                    await workspaceService.changeMemberRole(activeWorkspace.id, member.auth_user_id, 'MEMBER').catch(() => {});
-                    loadWorkspaceTabDetails(activeWorkspace);
-                },
-            },
-            {
-                text: 'Viewer (Read-Only)',
-                onPress: async () => {
-                    await workspaceService.changeMemberRole(activeWorkspace.id, member.auth_user_id, 'VIEWER').catch(() => {});
-                    loadWorkspaceTabDetails(activeWorkspace);
+                    try {
+                        await workspaceService.deleteGroup(activeWorkspace.id, group.id);
+                        loadWorkspaceTabDetails(activeWorkspace);
+                    } catch (e) {
+                        Alert.alert('Error', e.message || 'Failed to delete group');
+                    }
                 },
             },
         ]);
@@ -510,6 +602,20 @@ export default function WorkspacePage({ navigation }) {
                                 </TouchableOpacity>
 
                                 <TouchableOpacity
+                                    style={[styles.tabItem, manageTab === 'groups' && styles.activeTabItem]}
+                                    onPress={() => setManageTab('groups')}
+                                >
+                                    <Icon
+                                        name="folder-account-outline"
+                                        size={16}
+                                        color={manageTab === 'groups' ? themeColors.primaryLight : themeColors.textMuted}
+                                    />
+                                    <Text style={[styles.tabText, manageTab === 'groups' && styles.activeTabText]}>
+                                        Groups ({groups.length})
+                                    </Text>
+                                </TouchableOpacity>
+
+                                <TouchableOpacity
                                     style={[styles.tabItem, manageTab === 'devices' && styles.activeTabItem]}
                                     onPress={() => setManageTab('devices')}
                                 >
@@ -615,7 +721,11 @@ export default function WorkspacePage({ navigation }) {
                                     {members.length === 0 ? (
                                         <Text style={[styles.emptyText, { marginVertical: 20 }]}>No members invited yet</Text>
                                     ) : (
-                                        members.map((m, idx) => (
+                                        members.map((m, idx) => {
+                                            const usedGB = ((parseInt(m.storage_used_bytes || 0, 10)) / 1073741824).toFixed(2);
+                                            const limitGB = m.storage_limit_bytes ? (parseInt(m.storage_limit_bytes, 10) / 1073741824).toFixed(1) : null;
+                                            const isPending = m.status !== 'ACTIVE';
+                                            return (
                                             <View key={m.id || idx} style={styles.memberRow}>
                                                 <View style={styles.avatarBox}>
                                                     <Text style={styles.avatarText}>
@@ -624,28 +734,111 @@ export default function WorkspacePage({ navigation }) {
                                                 </View>
                                                 <View style={styles.memberDetails}>
                                                     <Text style={styles.memberEmail} numberOfLines={1}>
-                                                        {m.email || m.name}
+                                                        {m.name || m.email}
                                                     </Text>
-                                                    <View style={styles.memberRoleBadge}>
-                                                        <Text style={styles.memberRoleText}>{m.role || 'MEMBER'}</Text>
+                                                    <Text style={{ fontSize: 11, color: themeColors.textMuted, marginTop: 2 }}>
+                                                        {m.is_owner ? `${usedGB} GB / Unlimited` : `${usedGB} GB / ${limitGB ? `${limitGB} GB` : 'Unlimited'}`}
+                                                        {isPending ? ' • Pending' : ''}
+                                                    </Text>
+                                                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
+                                                        <View style={styles.memberRoleBadge}>
+                                                            <Text style={styles.memberRoleText}>{m.role_name || m.role || 'Member'}</Text>
+                                                        </View>
+                                                        {Array.isArray(m.groups) && m.groups.map(g => (
+                                                            <View key={g.id} style={[styles.memberRoleBadge, { backgroundColor: (g.color || themeColors.primary) + '22' }]}>
+                                                                <Text style={[styles.memberRoleText, { color: g.color || themeColors.primaryLight }]}>{g.name}</Text>
+                                                            </View>
+                                                        ))}
                                                     </View>
                                                 </View>
                                                 <View style={styles.memberActions}>
-                                                    <TouchableOpacity
-                                                        style={styles.memberActionBtn}
-                                                        onPress={() => handleChangeMemberRole(m)}
-                                                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                                                    >
-                                                        <Icon name="account-edit-outline" size={18} color={themeColors.primaryLight} />
-                                                    </TouchableOpacity>
-                                                    <TouchableOpacity
-                                                        style={styles.memberActionBtn}
-                                                        onPress={() => handleRemoveMember(m)}
-                                                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                                                    >
-                                                        <Icon name="delete-outline" size={18} color="#ef4444" />
-                                                    </TouchableOpacity>
+                                                    {isPending && (
+                                                        <>
+                                                            <TouchableOpacity
+                                                                style={styles.memberActionBtn}
+                                                                onPress={() => handleResendInvite(m)}
+                                                                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                                            >
+                                                                <Icon name="email-fast-outline" size={18} color={themeColors.primaryLight} />
+                                                            </TouchableOpacity>
+                                                            <TouchableOpacity
+                                                                style={styles.memberActionBtn}
+                                                                onPress={() => handleRevokeInvite(m)}
+                                                                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                                            >
+                                                                <Icon name="close-circle-outline" size={18} color="#ef4444" />
+                                                            </TouchableOpacity>
+                                                        </>
+                                                    )}
+                                                    {!m.is_owner && (
+                                                        <>
+                                                            <TouchableOpacity
+                                                                style={styles.memberActionBtn}
+                                                                onPress={() => {
+                                                                    setQuotaMember(m);
+                                                                    setQuotaInputGB(m.storage_limit_bytes ? (m.storage_limit_bytes / 1073741824).toFixed(1) : '');
+                                                                }}
+                                                                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                                            >
+                                                                <Icon name="harddisk" size={18} color={themeColors.primaryLight} />
+                                                            </TouchableOpacity>
+                                                            <TouchableOpacity
+                                                                style={styles.memberActionBtn}
+                                                                onPress={() => handleChangeMemberRole(m)}
+                                                                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                                            >
+                                                                <Icon name="account-edit-outline" size={18} color={themeColors.primaryLight} />
+                                                            </TouchableOpacity>
+                                                            <TouchableOpacity
+                                                                style={styles.memberActionBtn}
+                                                                onPress={() => handleRemoveMember(m)}
+                                                                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                                            >
+                                                                <Icon name="delete-outline" size={18} color="#ef4444" />
+                                                            </TouchableOpacity>
+                                                        </>
+                                                    )}
                                                 </View>
+                                            </View>
+                                            );
+                                        })
+                                    )}
+                                </View>
+                            ) : manageTab === 'groups' ? (
+                                <View>
+                                    <View style={styles.membersHeaderRow}>
+                                        <Text style={styles.sectionTitle}>Workspace Groups</Text>
+                                        <TouchableOpacity
+                                            style={styles.inviteMemberBtn}
+                                            onPress={() => setCreateGroupVisible(true)}
+                                            activeOpacity={0.8}
+                                        >
+                                            <Icon name="plus" size={15} color="#ffffff" />
+                                            <Text style={styles.inviteMemberBtnText}>Create Group</Text>
+                                        </TouchableOpacity>
+                                    </View>
+                                    {groups.length === 0 ? (
+                                        <Text style={[styles.emptyText, { marginVertical: 20 }]}>No groups created yet</Text>
+                                    ) : (
+                                        groups.map((g) => (
+                                            <View key={g.id} style={styles.memberRow}>
+                                                <View style={[styles.avatarBox, { backgroundColor: (g.color || themeColors.primary) + '25' }]}>
+                                                    <Icon name="account-multiple-outline" size={18} color={g.color || themeColors.primary} />
+                                                </View>
+                                                <View style={styles.memberDetails}>
+                                                    <Text style={styles.memberEmail} numberOfLines={1}>{g.name}</Text>
+                                                    <Text style={{ fontSize: 11, color: themeColors.textMuted, marginTop: 2 }}>
+                                                        {g.member_count || 0} member{g.member_count === 1 ? '' : 's'}
+                                                        {g.storage_limit_bytes ? ` • Pool ${(g.storage_limit_bytes / 1073741824).toFixed(1)} GB` : ' • Unlimited pool'}
+                                                    </Text>
+                                                </View>
+                                                <TouchableOpacity
+                                                    style={styles.memberActionBtn}
+                                                    onPress={() => handleDeleteGroup(g)}
+                                                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                                >
+                                                    <Icon name="delete-outline" size={18} color="#ef4444" />
+                                                </TouchableOpacity>
                                             </View>
                                         ))
                                     )}
@@ -904,6 +1097,70 @@ export default function WorkspacePage({ navigation }) {
                                 </View>
                             </>
                         )}
+                    </View>
+                </KeyboardAvoidingView>
+            </Modal>
+
+            {/* Member Quota Edit Modal */}
+            <Modal visible={!!quotaMember} transparent animationType="fade" onRequestClose={() => setQuotaMember(null)}>
+                <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.dialogBackdrop}>
+                    <View style={styles.dialogCard}>
+                        <Text style={styles.dialogTitle}>Edit Storage Quota</Text>
+                        <Text style={[styles.emptyText, { marginBottom: 10 }]}>
+                            {quotaMember?.name || quotaMember?.email} (leave empty for unlimited)
+                        </Text>
+                        <TextInput
+                            style={styles.input}
+                            placeholder="Storage limit in GB (e.g. 10)"
+                            placeholderTextColor={themeColors.textMuted}
+                            keyboardType="decimal-pad"
+                            value={quotaInputGB}
+                            onChangeText={setQuotaInputGB}
+                        />
+                        <View style={styles.dialogActions}>
+                            <TouchableOpacity style={styles.dialogCancelBtn} onPress={() => setQuotaMember(null)}>
+                                <Text style={styles.dialogCancelText}>Cancel</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity style={styles.dialogConfirmBtn} onPress={handleSaveMemberQuota}>
+                                <Text style={styles.dialogConfirmText}>Save</Text>
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+                </KeyboardAvoidingView>
+            </Modal>
+
+            {/* Create Group Modal */}
+            <Modal visible={createGroupVisible} transparent animationType="fade" onRequestClose={() => setCreateGroupVisible(false)}>
+                <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.dialogBackdrop}>
+                    <View style={styles.dialogCard}>
+                        <Text style={styles.dialogTitle}>Create Group</Text>
+                        <TextInput
+                            style={styles.input}
+                            placeholder="Group name (e.g. Engineering)"
+                            placeholderTextColor={themeColors.textMuted}
+                            value={newGroupName}
+                            onChangeText={setNewGroupName}
+                        />
+                        <TextInput
+                            style={styles.input}
+                            placeholder="Storage pool in GB (optional)"
+                            placeholderTextColor={themeColors.textMuted}
+                            keyboardType="decimal-pad"
+                            value={newGroupPoolGB}
+                            onChangeText={setNewGroupPoolGB}
+                        />
+                        <View style={styles.dialogActions}>
+                            <TouchableOpacity style={styles.dialogCancelBtn} onPress={() => setCreateGroupVisible(false)}>
+                                <Text style={styles.dialogCancelText}>Cancel</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                                style={[styles.dialogConfirmBtn, { opacity: !newGroupName.trim() || creatingGroup ? 0.6 : 1 }]}
+                                onPress={handleCreateGroup}
+                                disabled={!newGroupName.trim() || creatingGroup}
+                            >
+                                <Text style={styles.dialogConfirmText}>{creatingGroup ? 'Creating…' : 'Create'}</Text>
+                            </TouchableOpacity>
+                        </View>
                     </View>
                 </KeyboardAvoidingView>
             </Modal>

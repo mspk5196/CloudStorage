@@ -320,31 +320,78 @@ export const FolderModel = {
     return await cloneFolder(srcFolder, targetFolderId || null);
   },
 
-  /** Get folders explicitly shared with a user (inbound) */
+  /** Get folders explicitly shared with a user (inbound: direct ACL + group ACL) */
   async getSharedFolders(authUserId, userEmail) {
+    const uid = authUserId ? String(authUserId) : '';
+    const email = userEmail ? String(userEmail).trim() : '';
     const { rows } = await pool.query(`
-      SELECT fd.*, w.name as workspace_name, fa.access_level
+      SELECT DISTINCT ON (fd.id)
+        fd.*,
+        w.name AS workspace_name,
+        src.access_level,
+        src.shared_via_group,
+        src.expires_at AS share_expires_at,
+        src.granted_by
       FROM folders fd
-      JOIN folder_acl fa ON fa.folder_id = fd.id
       JOIN workspaces w ON w.id = fd.workspace_id
-      WHERE (fa.auth_user_id = $1 OR (fa.email IS NOT NULL AND lower(fa.email) = lower($2)) OR lower(fa.auth_user_id) = lower($2))
-        AND fd.status != 'DELETED'
-      ORDER BY fd.created_at DESC
-    `, [authUserId || '', userEmail || '']);
+      JOIN (
+        SELECT fa.folder_id, fa.access_level, NULL::text AS shared_via_group, fa.expires_at, fa.granted_by, 1 AS priority
+        FROM folder_acl fa
+        WHERE (
+          ($1 <> '' AND (fa.auth_user_id = $1 OR lower(fa.auth_user_id) = lower($1)))
+          OR ($2 <> '' AND (lower(fa.email) = lower($2) OR lower(fa.auth_user_id) = lower($2)))
+        )
+          AND fa.access_level <> 'DENY'
+          AND (fa.expires_at IS NULL OR fa.expires_at > NOW())
+        UNION ALL
+        SELECT gfa.folder_id, gfa.access_level, wg.name AS shared_via_group, gfa.expires_at, gfa.granted_by, 2 AS priority
+        FROM group_folder_acl gfa
+        JOIN workspace_groups wg ON wg.id = gfa.group_id
+        JOIN workspace_group_members wgm ON wgm.group_id = gfa.group_id
+        WHERE (
+          ($1 <> '' AND (wgm.auth_user_id = $1 OR lower(wgm.auth_user_id) = lower($1)))
+          OR ($2 <> '' AND lower(wgm.email) = lower($2))
+        )
+          AND gfa.access_level <> 'DENY'
+          AND (gfa.expires_at IS NULL OR gfa.expires_at > NOW())
+          AND (wgm.expires_at IS NULL OR wgm.expires_at > NOW())
+      ) src ON src.folder_id = fd.id
+      WHERE fd.status != 'DELETED'
+        AND NOT EXISTS (
+          SELECT 1 FROM folder_acl d
+          WHERE d.folder_id = fd.id
+            AND d.access_level = 'DENY'
+            AND (d.expires_at IS NULL OR d.expires_at > NOW())
+            AND (
+              ($1 <> '' AND (d.auth_user_id = $1 OR lower(d.auth_user_id) = lower($1)))
+              OR ($2 <> '' AND lower(d.email) = lower($2))
+            )
+        )
+      ORDER BY fd.id, src.priority ASC, fd.created_at DESC
+    `, [uid, email]);
     return rows;
   },
 
   /** Get folders shared by this user with others (outbound) */
   async getOutboundSharedFolders(authUserId) {
+    const uid = authUserId ? String(authUserId) : '';
+    if (!uid) return [];
     const { rows } = await pool.query(`
-      SELECT DISTINCT fd.*, w.name as workspace_name, fa.access_level
+      SELECT
+        fd.*,
+        w.name AS workspace_name,
+        MAX(fa.access_level) AS access_level,
+        COUNT(DISTINCT fa.id)::int AS recipient_count,
+        ARRAY_REMOVE(ARRAY_AGG(DISTINCT COALESCE(fa.email, fa.auth_user_id)), NULL) AS shared_with
       FROM folders fd
       JOIN folder_acl fa ON fa.folder_id = fd.id
       JOIN workspaces w ON w.id = fd.workspace_id
       WHERE (fd.created_by_auth_user_id = $1 OR w.owner_auth_user_id = $1 OR fa.granted_by = $1)
         AND fd.status != 'DELETED'
+        AND fa.access_level <> 'DENY'
+      GROUP BY fd.id, w.name
       ORDER BY fd.created_at DESC
-    `, [authUserId || '']);
+    `, [uid]);
     return rows;
   }
 };

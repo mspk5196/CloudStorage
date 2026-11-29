@@ -69,6 +69,95 @@ function linkCapReached(item) {
   return item.link_max_downloads != null && item.link_download_count >= item.link_max_downloads;
 }
 
+/** Verify targetFolderId is equal to or a descendant of rootFolderId within workspaceId */
+async function isFolderDescendant(targetFolderId, rootFolderId, workspaceId) {
+  const target = parseInt(targetFolderId, 10);
+  const root = parseInt(rootFolderId, 10);
+  if (!target || target === root) return target === root;
+  let currentId = target;
+  let depth = 0;
+  while (currentId && depth < 50) {
+    const { rows: [row] } = await pool.query(
+      'SELECT id, parent_folder_id FROM folders WHERE id = $1 AND workspace_id = $2',
+      [currentId, workspaceId]
+    );
+    if (!row) return false;
+    if (row.parent_folder_id === root) return true;
+    currentId = row.parent_folder_id;
+    depth++;
+  }
+  return false;
+}
+
+/** Public metadata preview (no auth required) for restricted/password link cards */
+export const getSharedMeta = async (req, res) => {
+  try {
+    const { type, linkShareId } = req.params;
+    if (type === 'file') {
+      const { rows: [row] } = await pool.query(`
+        SELECT f.id, f.file_name, f.file_extension, f.file_size, f.mime_type, f.workspace_id,
+               f.link_enabled, f.link_access_level, f.link_expires_at, f.link_max_downloads, f.link_download_count,
+               (f.link_password_hash IS NOT NULL) AS requires_password,
+               w.name AS workspace_name
+        FROM files f
+        JOIN workspaces w ON w.id = f.workspace_id
+        WHERE f.link_share_id = $1 AND f.status = 'ACTIVE'
+        LIMIT 1
+      `, [linkShareId]);
+      if (!row) return res.status(404).json({ success: false, message: 'Shared link not found' });
+      return res.json({
+        success: true,
+        data: {
+          itemType: 'file',
+          itemName: row.file_name,
+          fileSize: row.file_size,
+          fileExtension: row.file_extension,
+          mimeType: row.mime_type,
+          workspaceId: row.workspace_id,
+          workspaceName: row.workspace_name,
+          accessMode: row.link_enabled ? 'public' : 'restricted',
+          requiresPassword: !!row.requires_password,
+          expiresAt: row.link_expires_at || null,
+          maxDownloads: row.link_max_downloads ?? null,
+          downloadCount: row.link_download_count ?? 0,
+        },
+      });
+    }
+
+    if (type === 'folder') {
+      const { rows: [row] } = await pool.query(`
+        SELECT fd.id, fd.name, fd.workspace_id,
+               fd.link_enabled, fd.link_access_level, fd.link_expires_at, fd.link_max_downloads, fd.link_download_count,
+               (fd.link_password_hash IS NOT NULL) AS requires_password,
+               w.name AS workspace_name
+        FROM folders fd
+        JOIN workspaces w ON w.id = fd.workspace_id
+        WHERE fd.link_share_id = $1 AND fd.status != 'DELETED'
+        LIMIT 1
+      `, [linkShareId]);
+      if (!row) return res.status(404).json({ success: false, message: 'Shared link not found' });
+      return res.json({
+        success: true,
+        data: {
+          itemType: 'folder',
+          itemName: row.name,
+          workspaceId: row.workspace_id,
+          workspaceName: row.workspace_name,
+          accessMode: row.link_enabled ? 'public' : 'restricted',
+          requiresPassword: !!row.requires_password,
+          expiresAt: row.link_expires_at || null,
+          maxDownloads: row.link_max_downloads ?? null,
+          downloadCount: row.link_download_count ?? 0,
+        },
+      });
+    }
+
+    return res.status(400).json({ success: false, message: 'Invalid share type' });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+};
+
 export const getSharedFile = async (req, res) => {
   try {
     // First try public access
@@ -188,9 +277,16 @@ export const downloadSharedFile = async (req, res) => {
         }
         res.setHeader('Content-Type', file.mime_type || 'application/octet-stream');
         res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
-        res.download(tempPath, downloadName, (err) => {
-          if (!err) fs.unlink(tempPath, () => {});
-        });
+        if (req.query.inline === 'true') {
+          res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(downloadName)}"`);
+          res.sendFile(tempPath, (err) => {
+            if (!err) fs.unlink(tempPath, () => {});
+          });
+        } else {
+          res.download(tempPath, downloadName, (err) => {
+            if (!err) fs.unlink(tempPath, () => {});
+          });
+        }
       } else {
         attempts++;
         if (attempts > 60) {
@@ -284,17 +380,26 @@ export const getSharedFolderChildren = async (req, res) => {
       folder = restricted;
     }
 
+    let targetFolderId = folder.id;
+    if (req.query.subFolderId) {
+      const valid = await isFolderDescendant(req.query.subFolderId, folder.id, folder.workspace_id);
+      if (!valid) {
+        return res.status(403).json({ success: false, message: 'Subfolder is outside shared root' });
+      }
+      targetFolderId = parseInt(req.query.subFolderId, 10);
+    }
+
     const { rows: folders } = await pool.query(`
       SELECT id, name, created_at, updated_at FROM folders
-      WHERE parent_folder_id = $1 AND workspace_id = $2 ORDER BY name ASC
-    `, [folder.id, folder.workspace_id]);
+      WHERE parent_folder_id = $1 AND workspace_id = $2 AND status != 'DELETED' ORDER BY name ASC
+    `, [targetFolderId, folder.workspace_id]);
 
     const { rows: files } = await pool.query(`
       SELECT id, file_name, file_extension, file_size, mime_type, last_modified_at, created_at
       FROM files WHERE folder_id = $1 AND workspace_id = $2 AND status = 'ACTIVE' ORDER BY file_name ASC
-    `, [folder.id, folder.workspace_id]);
+    `, [targetFolderId, folder.workspace_id]);
 
-    return res.json({ success: true, data: { folders, files } });
+    return res.json({ success: true, data: { folders, files, currentFolderId: targetFolderId } });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
   }
@@ -327,12 +432,19 @@ export const downloadSharedFolderFile = async (req, res) => {
       folder = restricted;
     }
 
+    let targetFolderId = folder.id;
+    if (req.query.subFolderId) {
+      const valid = await isFolderDescendant(req.query.subFolderId, folder.id, folder.workspace_id);
+      if (!valid) return res.status(403).json({ success: false, message: 'Subfolder is outside shared root' });
+      targetFolderId = parseInt(req.query.subFolderId, 10);
+    }
+
     const { rows: [file] } = await pool.query(`
       SELECT f.*, d.status as device_status
       FROM files f
       JOIN devices d ON d.id = f.device_id
       WHERE f.id = $1 AND f.folder_id = $2 AND f.workspace_id = $3 AND f.status = 'ACTIVE'
-    `, [req.params.fileId, folder.id, folder.workspace_id]);
+    `, [req.params.fileId, targetFolderId, folder.workspace_id]);
     
     if (!file) return res.status(404).json({ success: false, message: 'File not found in this folder' });
     if (file.device_status !== 'ONLINE') return res.status(400).json({ success: false, message: 'Source device is offline' });
@@ -358,9 +470,16 @@ export const downloadSharedFolderFile = async (req, res) => {
         }
         res.setHeader('Content-Type', file.mime_type || 'application/octet-stream');
         res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
-        res.download(tempPath, downloadName, (err) => {
-          if (!err) fs.unlink(tempPath, () => {});
-        });
+        if (req.query.inline === 'true') {
+          res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(downloadName)}"`);
+          res.sendFile(tempPath, (err) => {
+            if (!err) fs.unlink(tempPath, () => {});
+          });
+        } else {
+          res.download(tempPath, downloadName, (err) => {
+            if (!err) fs.unlink(tempPath, () => {});
+          });
+        }
       } else {
         attempts++;
         if (attempts > 60) {

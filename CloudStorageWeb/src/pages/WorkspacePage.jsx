@@ -8,6 +8,9 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { foldersApi } from '../api/folders.js';
 import { filesApi } from '../api/files.js';
 import { WorkspaceAuditPage } from './WorkspaceAuditPage.jsx';
+import WorkspaceGroupsTab from '../components/workspace/WorkspaceGroupsTab.jsx';
+import WorkspaceRolesModal from '../components/workspace/WorkspaceRolesModal.jsx';
+import MemberTreePermissionsModal from '../components/workspace/MemberTreePermissionsModal.jsx';
 
 // ── Icons ──────────────────────────────────────────────────────────────────
 const FolderIcon = () => (
@@ -168,22 +171,35 @@ export default function WorkspacePage() {
   const [workspace, setWorkspace] = useState(null);
   const [devices,   setDevices]   = useState([]);
   const [members,   setMembers]   = useState([]);
+  const [roles,     setRoles]     = useState([]);
+  const [allCapabilities, setAllCapabilities] = useState([]);
   const [loading,   setLoading]   = useState(true);
   const [error,     setError]     = useState('');
   const [activeTab, setActiveTab] = useState('devices');
+
+  const refreshRoles = useCallback(async () => {
+    try {
+      const r = await membersApi.getRoles(id);
+      setRoles(r.data?.data || []);
+      if (r.data?.allCapabilities) setAllCapabilities(r.data.allCapabilities);
+    } catch (_) {}
+  }, [id]);
 
   const load = useCallback(async () => {
     try {
       setLoading(true);
       setError('');
-      const [wsRes, devRes, memRes] = await Promise.all([
+      const [wsRes, devRes, memRes, roleRes] = await Promise.all([
         workspacesApi.getOne(id),
         devicesApi.getByWorkspace(id),
         workspacesApi.getMembers(id).catch(() => ({ data: { data: [] } })),
+        membersApi.getRoles(id).catch(() => ({ data: { data: [] } })),
       ]);
       setWorkspace(wsRes.data?.data);
       setDevices(devRes.data?.data || []);
       setMembers(memRes.data?.data || []);
+      setRoles(roleRes.data?.data || []);
+      if (roleRes.data?.allCapabilities) setAllCapabilities(roleRes.data.allCapabilities);
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to load workspace');
     } finally {
@@ -217,8 +233,14 @@ export default function WorkspacePage() {
   const [showAddMember, setShowAddMember] = useState(false);
   const [addEmail,      setAddEmail]      = useState('');
   const [addLimitGB,    setAddLimitGB]    = useState('');
+  const [addRoleId,     setAddRoleId]     = useState('');
+  const [addExpiresAt,  setAddExpiresAt]  = useState('');
   const [addingMember,  setAddingMember]  = useState(false);
   const [addError,      setAddError]      = useState('');
+  const [memberFilter,  setMemberFilter]  = useState('all'); // 'all' | 'ACTIVE' | 'INACTIVE'
+  const [memberSearch,  setMemberSearch]  = useState('');
+  const [showRolesModal, setShowRolesModal] = useState(false);
+  const [treePermMember, setTreePermMember] = useState(null);
 
   // Bulk Permissions Modal State
   const [showPermissionsModal, setShowPermissionsModal] = useState(false);
@@ -281,8 +303,8 @@ export default function WorkspacePage() {
     setAddingMember(true); setAddError('');
     try {
       const limitBytes = addLimitGB ? parseFloat(addLimitGB) * 1073741824 : null;
-      await membersApi.add(id, addEmail.trim(), null, limitBytes);
-      setAddEmail(''); setAddLimitGB(''); setShowAddMember(false);
+      await membersApi.add(id, addEmail.trim(), addRoleId || null, limitBytes, addExpiresAt || null);
+      setAddEmail(''); setAddLimitGB(''); setAddRoleId(''); setAddExpiresAt(''); setShowAddMember(false);
       const res = await workspacesApi.getMembers(id);
       setMembers(res.data?.data || []);
     } catch (e) {
@@ -297,6 +319,35 @@ export default function WorkspacePage() {
       setMembers(prev => prev.filter(m => m.auth_user_id !== authUserId));
     } catch (e) {
       alert(e.response?.data?.message || 'Failed to remove member');
+    }
+  };
+
+  const handleChangeMemberRole = async (authUserId, roleId) => {
+    try {
+      await membersApi.changeRole(id, authUserId, roleId);
+      const res = await workspacesApi.getMembers(id);
+      setMembers(res.data?.data || []);
+    } catch (e) {
+      alert(e.response?.data?.message || 'Failed to change role');
+    }
+  };
+
+  const handleResendInvite = async (authUserId) => {
+    try {
+      await membersApi.resendInvite(id, authUserId);
+      alert('Invitation email resent.');
+    } catch (e) {
+      alert(e.response?.data?.message || 'Failed to resend invite');
+    }
+  };
+
+  const handleRevokeInvite = async (authUserId) => {
+    if (!window.confirm('Revoke this pending invitation?')) return;
+    try {
+      await membersApi.revokeInvite(id, authUserId);
+      setMembers(prev => prev.filter(m => m.auth_user_id !== authUserId));
+    } catch (e) {
+      alert(e.response?.data?.message || 'Failed to revoke invite');
     }
   };
 
@@ -512,10 +563,11 @@ export default function WorkspacePage() {
             </div>
 
             {/* Tabs */}
-            <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-1">
+            <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-1 overflow-x-auto">
               {[
                 { id: 'devices', label: 'Devices', count: devices.length, icon: <ServerIcon /> },
                 { id: 'members', label: 'Members', count: members.length, icon: <UsersIcon /> },
+                { id: 'groups', label: 'Groups', icon: <UsersIcon /> },
                 { id: 'audit', label: 'Audit Logs', icon: <ActivityIcon /> },
               ].map(tab => (
                 <button
@@ -621,74 +673,185 @@ export default function WorkspacePage() {
             )}
 
             {/* ── Members Tab ── */}
-            {activeTab === 'members' && (
+            {activeTab === 'members' && (() => {
+              const activeCount = members.filter(m => m.status === 'ACTIVE').length;
+              const pendingCount = members.filter(m => m.status !== 'ACTIVE').length;
+              const filteredMembers = members.filter(m => {
+                if (memberFilter === 'ACTIVE' && m.status !== 'ACTIVE') return false;
+                if (memberFilter === 'INACTIVE' && m.status === 'ACTIVE') return false;
+                if (memberSearch.trim()) {
+                  const q = memberSearch.trim().toLowerCase();
+                  return (m.name || '').toLowerCase().includes(q) || (m.email || '').toLowerCase().includes(q);
+                }
+                return true;
+              });
+
+              return (
               <div className="space-y-4">
-                <div className="flex justify-between items-center">
-                  <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
-                    {members.length} member{members.length !== 1 ? 's' : ''}
-                  </span>
+                <div className="flex flex-wrap justify-between items-center gap-3">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-900 p-1 border border-slate-200 dark:border-slate-800">
+                      {[
+                        { id: 'all', label: `All (${members.length})` },
+                        { id: 'ACTIVE', label: `Active (${activeCount})` },
+                        { id: 'INACTIVE', label: `Pending (${pendingCount})` },
+                      ].map(f => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setMemberFilter(f.id)}
+                          className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                            memberFilter === f.id
+                              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
+                              : 'text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      type="text"
+                      value={memberSearch}
+                      onChange={e => setMemberSearch(e.target.value)}
+                      placeholder="Search members…"
+                      className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
                   {isOwner && (
-                    <button
-                      id="add-member-btn"
-                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-600/20 transition-all cursor-pointer"
-                      onClick={() => setShowAddMember(true)}
-                    >
-                      + Add Member
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowRolesModal(true)}
+                        className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition cursor-pointer"
+                      >
+                        Manage Roles
+                      </button>
+                      <button
+                        id="add-member-btn"
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-600/20 transition-all cursor-pointer"
+                        onClick={() => setShowAddMember(true)}
+                      >
+                        + Add Member
+                      </button>
+                    </div>
                   )}
                 </div>
 
-                {members.length === 0 ? (
+                {filteredMembers.length === 0 ? (
                   <div className="text-center py-16 px-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-2">
                     <div className="w-12 h-12 rounded-2xl bg-purple-500/10 text-purple-500 flex items-center justify-center mx-auto">
                       <UsersIcon />
                     </div>
-                    <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">No Members Yet</h3>
+                    <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">No Members Found</h3>
                     <p className="text-sm text-slate-500 dark:text-slate-400">Add members to this workspace by their MyStor email.</p>
                   </div>
                 ) : (
                   <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden divide-y divide-slate-100 dark:divide-slate-800/60 shadow-sm">
-                    {members.map((m, i) => (
+                    {filteredMembers.map((m, i) => {
+                      const usedBytes = parseInt(m.storage_used_bytes || 0, 10);
+                      const limitBytes = m.storage_limit_bytes ? parseInt(m.storage_limit_bytes, 10) : null;
+                      const pct = limitBytes ? Math.min(100, Math.round((usedBytes / limitBytes) * 100)) : 0;
+                      const usedGB = (usedBytes / 1073741824).toFixed(2);
+                      const limitGB = limitBytes ? (limitBytes / 1073741824).toFixed(1) : null;
+
+                      return (
                       <div key={m.id || i} className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4.5 hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors">
                         <div className="flex items-center gap-3.5 min-w-0">
                           <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center text-xs font-bold text-white shrink-0 shadow-sm">
                             {(m.name || m.email || 'U')[0].toUpperCase()}
                           </div>
-                          <div className="min-w-0">
-                            <div className="font-semibold text-sm text-slate-900 dark:text-slate-100 truncate">
-                              {m.name || m.email || `User ${m.auth_user_id?.slice(0, 8)}`}
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-semibold text-sm text-slate-900 dark:text-slate-100 truncate">
+                                {m.name || m.email || `User ${m.auth_user_id?.slice(0, 8)}`}
+                              </span>
+                              {Array.isArray(m.groups) && m.groups.map(g => (
+                                <span
+                                  key={g.id}
+                                  className="px-2 py-0.5 rounded-full text-[10px] font-semibold border"
+                                  style={{
+                                    background: `${g.color || '#3b82f6'}18`,
+                                    color: g.color || '#3b82f6',
+                                    borderColor: `${g.color || '#3b82f6'}40`,
+                                  }}
+                                >
+                                  {g.name}{g.role === 'GROUP_ADMIN' ? ' ★' : ''}
+                                </span>
+                              ))}
                             </div>
-                            <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                              <span className="font-mono text-[11px]">{m.auth_user_id?.slice(0, 14)}…</span>
+                            <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                              <span className="truncate max-w-[180px]">{m.email || m.auth_user_id?.slice(0, 14)}</span>
                               <span>•</span>
                               <span
                                 className={`${isOwner && !m.is_owner ? 'cursor-pointer hover:text-blue-400 underline decoration-dotted' : ''}`}
                                 title={isOwner && !m.is_owner ? 'Click to change storage limit' : ''}
                                 onClick={() => isOwner && !m.is_owner && handleOpenStorageLimit(m)}
                               >
-                                Quota: {m.is_owner ? 'Unlimited' : (m.storage_limit_bytes ? `${(m.storage_limit_bytes / 1073741824).toFixed(1)} GB` : 'Unlimited')}
+                                {m.is_owner ? `${usedGB} GB / Unlimited` : `${usedGB} GB / ${limitGB ? `${limitGB} GB` : 'Unlimited'}`}
                               </span>
                             </div>
+                            {limitBytes && !m.is_owner && (
+                              <div className="w-40 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full ${pct > 90 ? 'bg-rose-500' : pct > 75 ? 'bg-amber-500' : 'bg-blue-500'}`}
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            )}
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2.5 self-end sm:self-center">
+                        <div className="flex flex-wrap items-center gap-2 self-end sm:self-center">
                           <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
                             m.status === 'ACTIVE' 
                               ? 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20' 
-                              : 'bg-slate-500/10 text-slate-400 border border-slate-500/20'
+                              : 'bg-amber-500/10 text-amber-500 border border-amber-500/20'
                           }`}>
-                            {m.status === 'ACTIVE' ? 'Active' : 'Inactive'}
+                            {m.status === 'ACTIVE' ? 'Active' : 'Pending'}
                           </span>
-                          <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-500/10 text-purple-400 border border-purple-500/20">
-                            {m.role_name || 'Member'}
-                          </span>
+
+                          {isOwner && !m.is_owner && roles.length > 0 ? (
+                            <select
+                              value={m.role_id || ''}
+                              onChange={e => handleChangeMemberRole(m.auth_user_id, parseInt(e.target.value, 10))}
+                              className="px-2.5 py-1 rounded-xl text-xs font-semibold bg-purple-500/10 text-purple-400 border border-purple-500/20 cursor-pointer"
+                            >
+                              {roles.map(r => (
+                                <option key={r.id} value={r.id} className="bg-slate-900 text-slate-100">
+                                  {r.name}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-500/10 text-purple-400 border border-purple-500/20">
+                              {m.role_name || 'Member'}
+                            </span>
+                          )}
+
+                          {isOwner && m.status !== 'ACTIVE' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleResendInvite(m.auth_user_id)}
+                                className="px-2.5 py-1 rounded-xl text-xs font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20 hover:bg-blue-500/20 cursor-pointer"
+                              >
+                                Resend
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleRevokeInvite(m.auth_user_id)}
+                                className="px-2.5 py-1 rounded-xl text-xs font-semibold bg-rose-500/10 text-rose-400 border border-rose-500/20 hover:bg-rose-500/20 cursor-pointer"
+                              >
+                                Revoke
+                              </button>
+                            </>
+                          )}
 
                           {isOwner && !m.is_owner && (
                             <button
-                              className="px-3 py-1 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 disabled:opacity-40 transition-colors cursor-pointer"
-                              disabled={m.status !== 'ACTIVE'}
-                              onClick={() => handleManagePermissions(m)}
+                              className="px-3 py-1 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer"
+                              onClick={() => setTreePermMember(m)}
                             >
                               Permissions
                             </button>
@@ -706,10 +869,22 @@ export default function WorkspacePage() {
                           )}
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
+              );
+            })()}
+
+            {/* ── Groups Tab ── */}
+            {activeTab === 'groups' && (
+              <WorkspaceGroupsTab
+                workspaceId={id}
+                members={members}
+                isWorkspaceAdmin={isOwner}
+                currentUserId={user?.userId || user?.id || user?.sub}
+              />
             )}
 
             {/* ── Audit Logs Tab ── */}
@@ -756,6 +931,31 @@ export default function WorkspacePage() {
                   className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30"
                 />
               </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Role</label>
+                  <select
+                    value={addRoleId}
+                    onChange={e => setAddRoleId(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 text-xs"
+                  >
+                    <option value="">Default (Viewer)</option>
+                    {roles.map(r => (
+                      <option key={r.id} value={r.id}>{r.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Expires At (optional)</label>
+                  <input
+                    type="date"
+                    value={addExpiresAt}
+                    onChange={e => setAddExpiresAt(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 text-xs"
+                  />
+                </div>
+              </div>
             </div>
 
             {addError && <div className="text-xs text-rose-500">{addError}</div>}
@@ -780,6 +980,26 @@ export default function WorkspacePage() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* ── Roles Modal ── */}
+      {showRolesModal && (
+        <WorkspaceRolesModal
+          workspaceId={id}
+          roles={roles}
+          allCapabilities={allCapabilities}
+          onClose={() => setShowRolesModal(false)}
+          onRolesUpdated={refreshRoles}
+        />
+      )}
+
+      {/* ── Tree Permissions Modal ── */}
+      {treePermMember && (
+        <MemberTreePermissionsModal
+          workspaceId={id}
+          member={treePermMember}
+          onClose={() => setTreePermMember(null)}
+        />
       )}
 
       {/* ── Bulk Permissions Modal ── */}

@@ -5,6 +5,7 @@ import * as sharedController from '../controllers/sharedController.js';
 const router = express.Router();
 router.use(sharedLimiter);
 
+router.get('/:type/:linkShareId/meta', sharedController.getSharedMeta);
 router.get('/file/:linkShareId', sharedController.getSharedFile);
 router.get('/file/:linkShareId/download', sharedController.downloadSharedFile);
 router.get('/folder/:linkShareId', sharedController.getSharedFolder);

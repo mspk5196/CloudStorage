@@ -4,37 +4,22 @@ import authclient from '../auth/authClient.js';
 import pool from '../config/db.js';
 import crypto from 'crypto';
 import emailClient from '../services/emailClient.js';
-
-function getAuthUserId(req) {
-  const u = req.user;
-  if (!u) return null;
-  return u.userId || u.auth_user_id || u.id || u.user_id || u.sub
-      || u.user?.id || u.user?.userId || u.user?.sub;
-}
-
-function getUserEmail(req) {
-  const u = req.user;
-  if (!u) return null;
-  return u.email || u.user?.email;
-}
-
-/** Verify the requester is owner of the workspace */
-async function assertOwner(req, res) {
-  const authUserId = getAuthUserId(req);
-  const ws = await WorkspaceModel.getById(req.params.workspaceId, authUserId);
-  if (!ws) {
-    res.status(404).json({ success: false, message: 'Workspace not found' });
-    return null;
-  }
-  if (!ws.is_owner) {
-    res.status(403).json({ success: false, message: 'Only the workspace owner can manage members' });
-    return null;
-  }
-  return { ws, authUserId };
-}
+import {
+  assertCapability,
+  getAuthUserId,
+  getUserEmail,
+  getWorkspaceMemberContext,
+  ALL_CAPABILITIES,
+} from '../middleware/workspaceAuth.js';
 
 export const getMembers = async (req, res) => {
   try {
+    const authUserId = getAuthUserId(req);
+    const ctx = await getWorkspaceMemberContext(req.params.workspaceId, authUserId);
+    if (!ctx) return res.status(404).json({ success: false, message: 'Workspace not found' });
+    if (!ctx.isOwner && (!ctx.member || ctx.member.status !== 'ACTIVE' || ctx.expired)) {
+      return res.status(403).json({ success: false, message: 'Access denied' });
+    }
     const members = await WorkspaceModel.getMembers(req.params.workspaceId);
     return res.json({ success: true, data: members });
   } catch (err) {
@@ -45,10 +30,10 @@ export const getMembers = async (req, res) => {
 
 export const addMember = async (req, res) => {
   try {
-    const ctx = await assertOwner(req, res);
+    const ctx = await assertCapability(req, res, 'MEMBERS_INVITE');
     if (!ctx) return;
 
-    const { email, roleId, storageLimitBytes } = req.body;
+    const { email, roleId, storageLimitBytes, expiresAt } = req.body;
     if (!email?.trim()) {
       return res.status(400).json({ success: false, message: 'email is required' });
     }
@@ -90,15 +75,6 @@ export const addMember = async (req, res) => {
       return res.status(400).json({ success: false, message: 'This member has already been added to the workspace' });
     }
 
-    // Rule B Enforcement: Automatically prune specific file/folder ACL configs for this user
-    await pool.query(`
-      DELETE FROM file_acl WHERE workspace_id = $1 AND (lower(email) = lower($2) OR auth_user_id = $3)
-    `, [req.params.workspaceId, targetEmail, targetUserId]);
-
-    await pool.query(`
-      DELETE FROM folder_acl WHERE workspace_id = $1 AND (lower(email) = lower($2) OR auth_user_id = $3)
-    `, [req.params.workspaceId, targetEmail, targetUserId]);
-
     // Generate secure verification token
     const inviteToken = crypto.randomBytes(32).toString('hex');
     const inviteTokenExpiresAt = new Date();
@@ -114,7 +90,8 @@ export const addMember = async (req, res) => {
       'INACTIVE',
       inviteToken,
       inviteTokenExpiresAt,
-      storageLimitBytes ? parseInt(storageLimitBytes) : null
+      storageLimitBytes ? parseInt(storageLimitBytes) : null,
+      expiresAt || null
     );
 
     // Send verification email via Central Email Service
@@ -140,7 +117,7 @@ export const addMember = async (req, res) => {
 
 export const removeMember = async (req, res) => {
   try {
-    const ctx = await assertOwner(req, res);
+    const ctx = await assertCapability(req, res, 'MEMBERS_MANAGE');
     if (!ctx) return;
 
     if (req.params.authUserId === ctx.authUserId) {
@@ -162,7 +139,7 @@ export const removeMember = async (req, res) => {
 
 export const changeMemberRole = async (req, res) => {
   try {
-    const ctx = await assertOwner(req, res);
+    const ctx = await assertCapability(req, res, 'MEMBERS_MANAGE');
     if (!ctx) return;
 
     const { roleId } = req.body;
@@ -183,16 +160,129 @@ export const changeMemberRole = async (req, res) => {
 
 export const getRoles = async (req, res) => {
   try {
+    const authUserId = getAuthUserId(req);
+    await WorkspaceMemberModel.ensureDefaultRoles(req.params.workspaceId, authUserId || 'system');
     const roles = await WorkspaceMemberModel.getRoles(req.params.workspaceId);
-    return res.json({ success: true, data: roles });
+    return res.json({ success: true, data: roles, allCapabilities: ALL_CAPABILITIES });
   } catch (err) {
+    console.error('[Members] Get roles error:', err);
     return res.status(500).json({ success: false, message: 'Failed to fetch roles' });
+  }
+};
+
+export const createRole = async (req, res) => {
+  try {
+    const ctx = await assertCapability(req, res, 'WORKSPACE_SETTINGS');
+    if (!ctx) return;
+    const { name, description, capabilities } = req.body;
+    if (!name?.trim()) return res.status(400).json({ success: false, message: 'Role name is required' });
+
+    const role = await WorkspaceMemberModel.createRole(req.params.workspaceId, {
+      name,
+      description: description || '',
+      capabilities: capabilities || {},
+      createdBy: ctx.authUserId,
+    });
+    return res.status(201).json({ success: true, data: role, message: 'Role created' });
+  } catch (err) {
+    console.error('[Members] Create role error:', err);
+    return res.status(400).json({ success: false, message: err.message || 'Failed to create role' });
+  }
+};
+
+export const updateRole = async (req, res) => {
+  try {
+    const ctx = await assertCapability(req, res, 'WORKSPACE_SETTINGS');
+    if (!ctx) return;
+    const { name, description, capabilities } = req.body;
+    const updated = await WorkspaceMemberModel.updateRole(req.params.workspaceId, req.params.roleId, {
+      name,
+      description,
+      capabilities,
+    });
+    if (!updated) return res.status(404).json({ success: false, message: 'Role not found' });
+    return res.json({ success: true, data: updated, message: 'Role updated' });
+  } catch (err) {
+    console.error('[Members] Update role error:', err);
+    return res.status(400).json({ success: false, message: err.message || 'Failed to update role' });
+  }
+};
+
+export const deleteRole = async (req, res) => {
+  try {
+    const ctx = await assertCapability(req, res, 'WORKSPACE_SETTINGS');
+    if (!ctx) return;
+    const deleted = await WorkspaceMemberModel.deleteRole(req.params.workspaceId, req.params.roleId);
+    if (!deleted) return res.status(404).json({ success: false, message: 'Role not found or is default' });
+    return res.json({ success: true, message: 'Role deleted' });
+  } catch (err) {
+    return res.status(400).json({ success: false, message: err.message || 'Failed to delete role' });
+  }
+};
+
+export const resendInvite = async (req, res) => {
+  try {
+    const ctx = await assertCapability(req, res, 'MEMBERS_INVITE');
+    if (!ctx) return;
+
+    const { rows: [member] } = await pool.query(`
+      SELECT * FROM workspace_members WHERE workspace_id = $1 AND auth_user_id = $2
+    `, [req.params.workspaceId, req.params.authUserId]);
+
+    if (!member) return res.status(404).json({ success: false, message: 'Member not found' });
+    if (member.status === 'ACTIVE') {
+      return res.status(400).json({ success: false, message: 'Member has already accepted the invitation' });
+    }
+
+    const inviteToken = crypto.randomBytes(32).toString('hex');
+    const inviteTokenExpiresAt = new Date();
+    inviteTokenExpiresAt.setDate(inviteTokenExpiresAt.getDate() + 7);
+
+    await pool.query(`
+      UPDATE workspace_members
+      SET invite_token = $1, invite_token_expires_at = $2, updated_at = NOW()
+      WHERE id = $3
+    `, [inviteToken, inviteTokenExpiresAt, member.id]);
+
+    const origin = process.env.WEB_ORIGIN || 'http://localhost:5173';
+    const acceptLink = `${origin}/workspaces/verify-invite?token=${inviteToken}`;
+    await emailClient.sendWorkspaceInvitation({
+      to: member.email || member.auth_user_id,
+      inviterName: ctx.ws.name ? `Workspace "${ctx.ws.name}"` : 'MSPK Cloud Storage',
+      workspaceName: ctx.ws.name,
+      inviteLink: acceptLink,
+    });
+
+    return res.json({ success: true, message: 'Invitation resent', inviteLink: acceptLink });
+  } catch (err) {
+    console.error('[Members] Resend invite error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to resend invitation' });
+  }
+};
+
+export const revokeInvite = async (req, res) => {
+  try {
+    const ctx = await assertCapability(req, res, 'MEMBERS_INVITE');
+    if (!ctx) return;
+
+    const result = await pool.query(`
+      DELETE FROM workspace_members
+      WHERE workspace_id = $1 AND auth_user_id = $2 AND status = 'INACTIVE'
+    `, [req.params.workspaceId, req.params.authUserId]);
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({ success: false, message: 'Pending invitation not found' });
+    }
+    return res.json({ success: true, message: 'Invitation revoked' });
+  } catch (err) {
+    console.error('[Members] Revoke invite error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to revoke invitation' });
   }
 };
 
 export const updateStorageLimit = async (req, res) => {
   try {
-    const ctx = await assertOwner(req, res);
+    const ctx = await assertCapability(req, res, 'MEMBERS_MANAGE');
     if (!ctx) return;
 
     const { storageLimitBytes } = req.body;
@@ -232,7 +322,7 @@ export const updateStorageLimit = async (req, res) => {
 
 export const getMemberPermissions = async (req, res) => {
   try {
-    const ctx = await assertOwner(req, res);
+    const ctx = await assertCapability(req, res, 'MEMBERS_MANAGE');
     if (!ctx) return;
 
     const { rows: [member] } = await pool.query(
@@ -280,7 +370,7 @@ export const getMemberPermissions = async (req, res) => {
 
 export const revokeMemberPermission = async (req, res) => {
   try {
-    const ctx = await assertOwner(req, res);
+    const ctx = await assertCapability(req, res, 'MEMBERS_MANAGE');
     if (!ctx) return;
 
     const { type, itemId } = req.params;
@@ -322,7 +412,7 @@ export const revokeMemberPermission = async (req, res) => {
 
 export const bulkUpdatePermissions = async (req, res) => {
   try {
-    const ctx = await assertOwner(req, res);
+    const ctx = await assertCapability(req, res, 'MEMBERS_MANAGE');
     if (!ctx) return;
 
     const { permissions } = req.body;
@@ -346,47 +436,55 @@ export const bulkUpdatePermissions = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Workspace owner has full access, permissions are not applicable' });
     }
 
-    if (member.status !== 'ACTIVE') {
-      return res.status(400).json({ success: false, message: 'Cannot configure permissions for an Inactive member' });
-    }
-
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
       for (const p of permissions) {
-        const { id, type, accessLevel } = p;
+        const { id, type, accessLevel, expiresAt = null } = p;
         if (type === 'file') {
-          // Check if exists
+          if (accessLevel === 'REVOKE' || accessLevel === 'INHERIT') {
+            await client.query(
+              "DELETE FROM file_acl WHERE file_id = $1 AND auth_user_id = $2",
+              [id, member.auth_user_id]
+            );
+            continue;
+          }
           const { rows: [existing] } = await client.query(
             "SELECT id FROM file_acl WHERE file_id = $1 AND auth_user_id = $2",
             [id, member.auth_user_id]
           );
           if (existing) {
             await client.query(
-              "UPDATE file_acl SET access_level = $1 WHERE id = $2",
-              [accessLevel, existing.id]
+              "UPDATE file_acl SET access_level = $1, expires_at = $2 WHERE id = $3",
+              [accessLevel, expiresAt, existing.id]
             );
           } else {
             await client.query(
-              "INSERT INTO file_acl (file_id, workspace_id, auth_user_id, access_level, email, granted_by) VALUES ($1, $2, $3, $4, $5, $6)",
-              [id, req.params.workspaceId, member.auth_user_id, accessLevel, member.email, ctx.authUserId]
+              "INSERT INTO file_acl (file_id, workspace_id, auth_user_id, access_level, email, granted_by, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+              [id, req.params.workspaceId, member.auth_user_id, accessLevel, member.email, ctx.authUserId, expiresAt]
             );
           }
         } else if (type === 'folder') {
-          // Check if exists
+          if (accessLevel === 'REVOKE' || accessLevel === 'INHERIT') {
+            await client.query(
+              "DELETE FROM folder_acl WHERE folder_id = $1 AND auth_user_id = $2",
+              [id, member.auth_user_id]
+            );
+            continue;
+          }
           const { rows: [existing] } = await client.query(
             "SELECT id FROM folder_acl WHERE folder_id = $1 AND auth_user_id = $2",
             [id, member.auth_user_id]
           );
           if (existing) {
             await client.query(
-              "UPDATE folder_acl SET access_level = $1 WHERE id = $2",
-              [accessLevel, existing.id]
+              "UPDATE folder_acl SET access_level = $1, expires_at = $2 WHERE id = $3",
+              [accessLevel, expiresAt, existing.id]
             );
           } else {
             await client.query(
-              "INSERT INTO folder_acl (folder_id, workspace_id, auth_user_id, access_level, email, granted_by) VALUES ($1, $2, $3, $4, $5, $6)",
-              [id, req.params.workspaceId, member.auth_user_id, accessLevel, member.email, ctx.authUserId]
+              "INSERT INTO folder_acl (folder_id, workspace_id, auth_user_id, access_level, email, granted_by, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+              [id, req.params.workspaceId, member.auth_user_id, accessLevel, member.email, ctx.authUserId, expiresAt]
             );
           }
         }

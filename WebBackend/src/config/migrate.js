@@ -64,9 +64,94 @@ export async function autoMigrate() {
       ALTER TABLE folder_acl 
       ADD COLUMN IF NOT EXISTS email VARCHAR(255),
       ADD COLUMN IF NOT EXISTS granted_by VARCHAR(100),
-      ADD COLUMN IF NOT EXISTS storage_limit_bytes BIGINT;
+      ADD COLUMN IF NOT EXISTS storage_limit_bytes BIGINT,
+      ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP WITH TIME ZONE DEFAULT NULL;
+
+      ALTER TABLE file_acl
+      ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP WITH TIME ZONE DEFAULT NULL;
+
+      ALTER TABLE workspace_members
+      ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP WITH TIME ZONE DEFAULT NULL,
+      ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP;
+
+      ALTER TABLE roles
+      ADD COLUMN IF NOT EXISTS capabilities JSONB DEFAULT NULL;
 
       CREATE UNIQUE INDEX IF NOT EXISTS idx_device_storage_device_id ON device_storage (device_id);
+    `);
+
+    // 2d. Relax access_level check constraints on file_acl / folder_acl to allow DENY
+    await pool.query(`
+      DO $$
+      DECLARE
+        c_name TEXT;
+      BEGIN
+        FOR c_name IN
+          SELECT conname FROM pg_constraint
+          WHERE conrelid IN ('file_acl'::regclass, 'folder_acl'::regclass)
+            AND contype = 'c'
+            AND pg_get_constraintdef(oid) LIKE '%access_level%'
+        LOOP
+          EXECUTE format('ALTER TABLE %s DROP CONSTRAINT IF EXISTS %I',
+            (SELECT conrelid::regclass FROM pg_constraint WHERE conname = c_name LIMIT 1), c_name);
+        END LOOP;
+      END $$;
+    `);
+
+    // 2e. Workspace Groups, Group Members & Group ACLs
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS workspace_groups (
+        id                  SERIAL PRIMARY KEY,
+        workspace_id        INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        name                VARCHAR(120) NOT NULL,
+        description         TEXT,
+        storage_limit_bytes BIGINT DEFAULT NULL,
+        color               VARCHAR(20) DEFAULT '#3b82f6',
+        created_by          VARCHAR(255) NOT NULL,
+        created_at          TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        updated_at          TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (workspace_id, name)
+      );
+
+      CREATE TABLE IF NOT EXISTS workspace_group_members (
+        id                  SERIAL PRIMARY KEY,
+        group_id            INTEGER NOT NULL REFERENCES workspace_groups(id) ON DELETE CASCADE,
+        auth_user_id        VARCHAR(255) NOT NULL,
+        email               VARCHAR(255),
+        name                VARCHAR(255),
+        role                VARCHAR(20) NOT NULL DEFAULT 'MEMBER' CHECK (role IN ('GROUP_ADMIN', 'MEMBER')),
+        storage_limit_bytes BIGINT DEFAULT NULL,
+        expires_at          TIMESTAMP WITH TIME ZONE DEFAULT NULL,
+        joined_at           TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        added_by            VARCHAR(255),
+        UNIQUE (group_id, auth_user_id)
+      );
+
+      CREATE TABLE IF NOT EXISTS group_folder_acl (
+        id           SERIAL PRIMARY KEY,
+        group_id     INTEGER NOT NULL REFERENCES workspace_groups(id) ON DELETE CASCADE,
+        folder_id    INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+        access_level VARCHAR(20) NOT NULL DEFAULT 'READ' CHECK (access_level IN ('READ', 'WRITE', 'FULL', 'DENY')),
+        granted_by   VARCHAR(255),
+        granted_at   TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        expires_at   TIMESTAMP WITH TIME ZONE DEFAULT NULL,
+        UNIQUE (group_id, folder_id)
+      );
+
+      CREATE TABLE IF NOT EXISTS group_file_acl (
+        id           SERIAL PRIMARY KEY,
+        group_id     INTEGER NOT NULL REFERENCES workspace_groups(id) ON DELETE CASCADE,
+        file_id      INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+        access_level VARCHAR(20) NOT NULL DEFAULT 'READ' CHECK (access_level IN ('READ', 'WRITE', 'FULL', 'DENY')),
+        granted_by   VARCHAR(255),
+        granted_at   TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        expires_at   TIMESTAMP WITH TIME ZONE DEFAULT NULL,
+        UNIQUE (group_id, file_id)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_ws_groups_workspace ON workspace_groups(workspace_id);
+      CREATE INDEX IF NOT EXISTS idx_ws_group_members_user ON workspace_group_members(auth_user_id);
+      CREATE INDEX IF NOT EXISTS idx_ws_group_members_group ON workspace_group_members(group_id);
     `);
 
     // 3. audit_logs table

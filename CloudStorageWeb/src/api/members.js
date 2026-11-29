@@ -2,8 +2,16 @@ import api from './auth.js';
 
 export const membersApi = {
   /** Add a member by email */
-  add: (workspaceId, email, roleId = null, storageLimitBytes = null) =>
-    api.post(`/workspaces/${workspaceId}/members`, { email, roleId, storageLimitBytes }),
+  add: (workspaceId, email, roleId = null, storageLimitBytes = null, expiresAt = null) =>
+    api.post(`/workspaces/${workspaceId}/members`, { email, roleId, storageLimitBytes, expiresAt }),
+
+  /** Resend pending invite */
+  resendInvite: (workspaceId, authUserId) =>
+    api.post(`/workspaces/${workspaceId}/members/${authUserId}/resend-invite`),
+
+  /** Revoke pending invite */
+  revokeInvite: (workspaceId, authUserId) =>
+    api.delete(`/workspaces/${workspaceId}/members/invitations/${authUserId}`),
 
   /** Remove a member */
   remove: (workspaceId, authUserId) =>
@@ -32,6 +40,56 @@ export const membersApi = {
   /** Get all roles in a workspace */
   getRoles: (workspaceId) =>
     api.get(`/workspaces/${workspaceId}/members/roles`),
+
+  /** Create custom role */
+  createRole: (workspaceId, data) =>
+    api.post(`/workspaces/${workspaceId}/members/roles`, data),
+
+  /** Update custom role */
+  updateRole: (workspaceId, roleId, data) =>
+    api.patch(`/workspaces/${workspaceId}/members/roles/${roleId}`, data),
+
+  /** Delete custom role */
+  deleteRole: (workspaceId, roleId) =>
+    api.delete(`/workspaces/${workspaceId}/members/roles/${roleId}`),
+};
+
+export const groupsApi = {
+  list: (workspaceId) =>
+    api.get(`/workspaces/${workspaceId}/groups`),
+
+  get: (workspaceId, groupId) =>
+    api.get(`/workspaces/${workspaceId}/groups/${groupId}`),
+
+  create: (workspaceId, data) =>
+    api.post(`/workspaces/${workspaceId}/groups`, data),
+
+  update: (workspaceId, groupId, data) =>
+    api.patch(`/workspaces/${workspaceId}/groups/${groupId}`, data),
+
+  remove: (workspaceId, groupId) =>
+    api.delete(`/workspaces/${workspaceId}/groups/${groupId}`),
+
+  addMember: (workspaceId, groupId, data) =>
+    api.post(`/workspaces/${workspaceId}/groups/${groupId}/members`, data),
+
+  updateMember: (workspaceId, groupId, authUserId, data) =>
+    api.patch(`/workspaces/${workspaceId}/groups/${groupId}/members/${authUserId}`, data),
+
+  removeMember: (workspaceId, groupId, authUserId) =>
+    api.delete(`/workspaces/${workspaceId}/groups/${groupId}/members/${authUserId}`),
+
+  setFolderAcl: (workspaceId, groupId, folderId, accessLevel, expiresAt = null) =>
+    api.post(`/workspaces/${workspaceId}/groups/${groupId}/acl/folder/${folderId}`, { accessLevel, expiresAt }),
+
+  revokeFolderAcl: (workspaceId, groupId, folderId) =>
+    api.delete(`/workspaces/${workspaceId}/groups/${groupId}/acl/folder/${folderId}`),
+
+  setFileAcl: (workspaceId, groupId, fileId, accessLevel, expiresAt = null) =>
+    api.post(`/workspaces/${workspaceId}/groups/${groupId}/acl/file/${fileId}`, { accessLevel, expiresAt }),
+
+  revokeFileAcl: (workspaceId, groupId, fileId) =>
+    api.delete(`/workspaces/${workspaceId}/groups/${groupId}/acl/file/${fileId}`),
 };
 
 export const aclApi = {

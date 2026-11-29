@@ -216,34 +216,189 @@ class EmailClient {
   }
 
   /**
-   * File / Folder Share Access Notification
+   * File / Folder Share Access Notification (backwards-compatible wrapper)
    */
-  async sendAccessNotification({ toEmail, itemName, itemType, accessLevel, shareUrl, grantedBy }) {
-    const subject = `${grantedBy || 'Someone'} shared "${itemName}" with you on Cloud Storage`;
+  async sendAccessNotification({ toEmail, itemName, itemType, accessLevel, shareUrl, grantedBy, workspaceName = null, fileSize = null, fileExtension = null, expiresAt = null, hasPassword = false }) {
+    if (itemType === 'folder') {
+      return this.sendFolderShareNotification({
+        toEmail,
+        folderName: itemName,
+        workspaceName,
+        accessLevel,
+        expiresAt,
+        hasPassword,
+        shareUrl,
+        grantedByName: grantedBy,
+      });
+    }
+    return this.sendFileShareNotification({
+      toEmail,
+      fileName: itemName,
+      fileExt: fileExtension,
+      fileSize,
+      workspaceName,
+      accessLevel,
+      expiresAt,
+      hasPassword,
+      shareUrl,
+      grantedByName: grantedBy,
+    });
+  }
+
+  _accessBadge(accessLevel) {
+    const map = {
+      READ: { label: 'Viewer — can view and download', bg: '#eff6ff', color: '#1d4ed8', border: '#bfdbfe' },
+      WRITE: { label: 'Editor — can view, upload, rename', bg: '#fffbeb', color: '#b45309', border: '#fde68a' },
+      FULL: { label: 'Full Access — can manage and delete', bg: '#ecfdf5', color: '#047857', border: '#a7f3d0' },
+    };
+    return map[accessLevel] || map.READ;
+  }
+
+  _formatBytes(bytes) {
+    if (!bytes) return '';
+    const k = 1024, s = ['B', 'KB', 'MB', 'GB', 'TB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${s[i]}`;
+  }
+
+  async sendFileShareNotification({ toEmail, fileName, fileExt, fileSize, workspaceName, accessLevel, expiresAt, hasPassword, shareUrl, grantedByName }) {
+    const badge = this._accessBadge(accessLevel);
+    const sizeStr = fileSize ? this._formatBytes(fileSize) : '';
+    const metaParts = [workspaceName, fileExt ? fileExt.toUpperCase() : null, sizeStr].filter(Boolean).join(' &bull; ');
+    const expiryHtml = expiresAt ? `<p style="font-size:12px;color:#b45309;margin:8px 0 0;">&#9203; Access expires: ${new Date(expiresAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</p>` : '';
+    const pwHtml = hasPassword ? `<p style="font-size:12px;color:#475569;margin:4px 0 0;">&#128274; Password required to open</p>` : '';
+
+    const subject = `${grantedByName || 'Someone'} shared "${fileName}" with you on MSPK Cloud Storage`;
     const html = `
-      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b;">
-        <h2 style="color: #0284c7;">You have access to a ${itemType}</h2>
-        <p style="font-size: 14px;"><strong>${grantedBy || 'A user'}</strong> has shared the ${itemType} <strong>"${itemName}"</strong> with you.</p>
-        <p style="font-size: 14px;">Access level: <strong>${accessLevel}</strong></p>
-        <div style="margin: 24px 0;">
-          <a href="${shareUrl}" style="display:inline-block;padding:12px 24px;background:#0284c7;color:white;border-radius:8px;text-decoration:none;font-weight:bold;font-size:14px;">
-            Open ${itemType} &rarr;
-          </a>
+      <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:600px;margin:0 auto;color:#0f172a;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
+        <div style="background:linear-gradient(135deg,#0284c7,#2563eb);color:#ffffff;padding:18px 24px;">
+          <div style="font-size:12px;text-transform:uppercase;letter-spacing:1px;opacity:0.85;">MSPK Cloud Storage</div>
+          <h2 style="margin:4px 0 0;font-size:18px;font-weight:700;">File Shared With You</h2>
         </div>
-        <p style="margin-top:20px;color:#94a3b8;font-size:12px;">
-          If the button doesn't work, copy this link: ${shareUrl}
-        </p>
+        <div style="padding:24px;background:#ffffff;">
+          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:16px;margin-bottom:20px;">
+            <div style="font-size:16px;font-weight:700;color:#0f172a;">&#128196; ${fileName}</div>
+            ${metaParts ? `<div style="font-size:12px;color:#64748b;margin-top:4px;">${metaParts}</div>` : ''}
+            <div style="margin-top:10px;">
+              <span style="display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600;background:${badge.bg};color:${badge.color};border:1px solid ${badge.border};">
+                ${badge.label}
+              </span>
+            </div>
+            ${expiryHtml}
+            ${pwHtml}
+          </div>
+          <p style="font-size:14px;color:#334155;line-height:1.5;margin:0 0 20px;">
+            <strong>${grantedByName || 'A teammate'}</strong> shared this file with you.
+          </p>
+          <div style="text-align:center;margin:24px 0;">
+            <a href="${shareUrl}" style="display:inline-block;padding:12px 28px;background:#0284c7;color:#ffffff;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;">
+              Open File &rarr;
+            </a>
+          </div>
+          <hr style="border:none;border-top:1px solid #e2e8f0;margin:20px 0;" />
+          <p style="color:#94a3b8;font-size:12px;margin:0;word-break:break-all;">
+            Can't click? Copy this link: ${shareUrl}
+          </p>
+        </div>
       </div>
     `;
-
     return this.send({
       to: toEmail,
       subject,
       html,
       fromName: 'MSPK Cloud Storage',
       smtpProfileName: 'default',
-      metadata: { itemName, itemType, accessLevel, event: 'share_access_notification' }
+      metadata: { itemName: fileName, itemType: 'file', accessLevel, event: 'share_access_notification' },
     });
+  }
+
+  async sendFolderShareNotification({ toEmail, folderName, workspaceName, accessLevel, expiresAt, hasPassword, shareUrl, grantedByName }) {
+    const badge = this._accessBadge(accessLevel);
+    const expiryHtml = expiresAt ? `<p style="font-size:12px;color:#b45309;margin:8px 0 0;">&#9203; Access expires: ${new Date(expiresAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</p>` : '';
+    const pwHtml = hasPassword ? `<p style="font-size:12px;color:#475569;margin:4px 0 0;">&#128274; Password required to open</p>` : '';
+
+    const subject = `${grantedByName || 'Someone'} shared folder "${folderName}" with you on MSPK Cloud Storage`;
+    const html = `
+      <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:600px;margin:0 auto;color:#0f172a;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
+        <div style="background:linear-gradient(135deg,#0284c7,#2563eb);color:#ffffff;padding:18px 24px;">
+          <div style="font-size:12px;text-transform:uppercase;letter-spacing:1px;opacity:0.85;">MSPK Cloud Storage</div>
+          <h2 style="margin:4px 0 0;font-size:18px;font-weight:700;">Folder Shared With You</h2>
+        </div>
+        <div style="padding:24px;background:#ffffff;">
+          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:16px;margin-bottom:20px;">
+            <div style="font-size:16px;font-weight:700;color:#0f172a;">&#128193; ${folderName}</div>
+            ${workspaceName ? `<div style="font-size:12px;color:#64748b;margin-top:4px;">Workspace: ${workspaceName}</div>` : ''}
+            <div style="margin-top:10px;">
+              <span style="display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600;background:${badge.bg};color:${badge.color};border:1px solid ${badge.border};">
+                ${badge.label}
+              </span>
+            </div>
+            ${expiryHtml}
+            ${pwHtml}
+          </div>
+          <p style="font-size:14px;color:#334155;line-height:1.5;margin:0 0 20px;">
+            <strong>${grantedByName || 'A teammate'}</strong> shared this folder with you.
+          </p>
+          <div style="text-align:center;margin:24px 0;">
+            <a href="${shareUrl}" style="display:inline-block;padding:12px 28px;background:#0284c7;color:#ffffff;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;">
+              Open Folder &rarr;
+            </a>
+          </div>
+          <hr style="border:none;border-top:1px solid #e2e8f0;margin:20px 0;" />
+          <p style="color:#94a3b8;font-size:12px;margin:0;word-break:break-all;">
+            Can't click? Copy this link: ${shareUrl}
+          </p>
+        </div>
+      </div>
+    `;
+    return this.send({
+      to: toEmail,
+      subject,
+      html,
+      fromName: 'MSPK Cloud Storage',
+      smtpProfileName: 'default',
+      metadata: { itemName: folderName, itemType: 'folder', accessLevel, event: 'share_access_notification' },
+    });
+  }
+
+  async sendGroupShareNotification({ toEmail, groupName, itemName, itemType, workspaceName, accessLevel, shareUrl }) {
+    const badge = this._accessBadge(accessLevel);
+    const subject = `Group "${groupName}" was granted access to "${itemName}"`;
+    const html = `
+      <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:600px;margin:0 auto;color:#0f172a;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
+        <div style="background:linear-gradient(135deg,#0284c7,#2563eb);color:#ffffff;padding:18px 24px;">
+          <div style="font-size:12px;text-transform:uppercase;letter-spacing:1px;opacity:0.85;">MSPK Cloud Storage</div>
+          <h2 style="margin:4px 0 0;font-size:18px;font-weight:700;">Group Access Granted</h2>
+        </div>
+        <div style="padding:24px;background:#ffffff;">
+          <p style="font-size:14px;color:#334155;">Your group <strong>${groupName}</strong> in <strong>${workspaceName || 'Workspace'}</strong> now has access to the ${itemType} <strong>"${itemName}"</strong>.</p>
+          <span style="display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600;background:${badge.bg};color:${badge.color};border:1px solid ${badge.border};">
+            ${badge.label}
+          </span>
+          <div style="text-align:center;margin:24px 0;">
+            <a href="${shareUrl}" style="display:inline-block;padding:12px 28px;background:#0284c7;color:#ffffff;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;">
+              Open ${itemType} &rarr;
+            </a>
+          </div>
+        </div>
+      </div>
+    `;
+    return this.send({ to: toEmail, subject, html, fromName: 'MSPK Cloud Storage', smtpProfileName: 'default' });
+  }
+
+  async sendAccessRevokedNotification({ toEmail, itemName, itemType, workspaceName, revokedByName }) {
+    const subject = `Access revoked for "${itemName}" on MSPK Cloud Storage`;
+    const html = `
+      <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:600px;margin:0 auto;color:#0f172a;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
+        <div style="background:#334155;color:#ffffff;padding:18px 24px;">
+          <h2 style="margin:0;font-size:18px;font-weight:700;">Access Revoked</h2>
+        </div>
+        <div style="padding:24px;background:#ffffff;">
+          <p style="font-size:14px;color:#334155;">Your access to the ${itemType} <strong>"${itemName}"</strong>${workspaceName ? ` in <strong>${workspaceName}</strong>` : ''} was revoked by ${revokedByName || 'an administrator'}.</p>
+        </div>
+      </div>
+    `;
+    return this.send({ to: toEmail, subject, html, fromName: 'MSPK Cloud Storage', smtpProfileName: 'default' });
   }
 
   /**

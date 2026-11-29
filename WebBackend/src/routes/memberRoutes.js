@@ -6,9 +6,14 @@ const router = express.Router({ mergeParams: true }); // get :workspaceId from p
 router.use(requireAuth);
 
 router.post('/', memberController.addMember);
+router.delete('/invitations/:authUserId', memberController.revokeInvite);
+router.post('/:authUserId/resend-invite', memberController.resendInvite);
 router.delete('/:authUserId', memberController.removeMember);
 router.patch('/:authUserId/role', memberController.changeMemberRole);
 router.get('/roles', memberController.getRoles);
+router.post('/roles', memberController.createRole);
+router.patch('/roles/:roleId', memberController.updateRole);
+router.delete('/roles/:roleId', memberController.deleteRole);
 router.patch('/:authUserId/storage-limit', memberController.updateStorageLimit);
 router.get('/:authUserId/permissions', memberController.getMemberPermissions);
 router.delete('/:authUserId/permissions/:type/:itemId', memberController.revokeMemberPermission);

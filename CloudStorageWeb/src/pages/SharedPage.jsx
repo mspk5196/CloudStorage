@@ -518,6 +518,8 @@ function ACLDrawer({ workspaceId, item, itemType, onClose, currentUserEmail }) {
 export default function SharedPage() {
   const [data, setData] = useState({ inbound: [], outbound: [] });
   const [activeTab, setActiveTab] = useState('inbound');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [typeFilter, setTypeFilter] = useState('all'); // 'all' | 'file' | 'folder'
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [downloading, setDownloading] = useState(null);
@@ -531,19 +533,14 @@ export default function SharedPage() {
     setLoading(true);
     api.get('/files/shared')
       .then(res => {
-        const raw = res.data?.data ?? res.data;
+        const body = res.data || {};
         let inbound = [];
         let outbound = [];
-
-        if (Array.isArray(raw)) {
-          inbound = raw.map(x => ({ ...x, item_type: x.item_type || 'file' }));
-        } else if (raw && typeof raw === 'object') {
-          inbound = Array.isArray(raw.inbound)
-            ? raw.inbound.map(x => ({ ...x, item_type: x.item_type || 'file' }))
-            : (Array.isArray(raw.data) ? raw.data.map(x => ({ ...x, item_type: x.item_type || 'file' })) : []);
-          outbound = Array.isArray(raw.outbound)
-            ? raw.outbound.map(x => ({ ...x, item_type: x.item_type || 'file' }))
-            : [];
+        if (Array.isArray(body.inbound) || Array.isArray(body.outbound)) {
+          inbound = Array.isArray(body.inbound) ? body.inbound.map(x => ({ ...x, item_type: x.item_type || 'file' })) : [];
+          outbound = Array.isArray(body.outbound) ? body.outbound.map(x => ({ ...x, item_type: x.item_type || 'file' })) : [];
+        } else if (Array.isArray(body.data)) {
+          inbound = body.data.map(x => ({ ...x, item_type: x.item_type || 'file' }));
         }
         setData({ inbound, outbound });
       })
@@ -621,7 +618,18 @@ export default function SharedPage() {
 
   const inboundItems = Array.isArray(data?.inbound) ? data.inbound : [];
   const outboundItems = Array.isArray(data?.outbound) ? data.outbound : [];
-  const items = activeTab === 'inbound' ? inboundItems : outboundItems;
+  const rawItems = activeTab === 'inbound' ? inboundItems : outboundItems;
+  const items = rawItems.filter(item => {
+    if (typeFilter !== 'all' && (item.item_type || 'file') !== typeFilter) return false;
+    if (searchQuery.trim()) {
+      const q = searchQuery.trim().toLowerCase();
+      const name = (item.item_type === 'folder' ? item.name : item.file_name) || '';
+      const ws = item.workspace_name || '';
+      const grp = item.shared_via_group || '';
+      return name.toLowerCase().includes(q) || ws.toLowerCase().includes(q) || grp.toLowerCase().includes(q);
+    }
+    return true;
+  });
 
   return (
     <AppLayout
@@ -650,40 +658,68 @@ export default function SharedPage() {
       )}
 
       <div className="space-y-6">
-        {/* Tabs */}
-        <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-1">
-          <button 
-            type="button"
-            onClick={() => setActiveTab('inbound')}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-sm transition-all cursor-pointer ${
-              activeTab === 'inbound'
-                ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/20'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/50'
-            }`}
-          >
-            <span>Shared with me</span>
-            <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
-              activeTab === 'inbound' ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-            }`}>
-              {inboundItems.length}
-            </span>
-          </button>
-          <button 
-            type="button"
-            onClick={() => setActiveTab('outbound')}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-sm transition-all cursor-pointer ${
-              activeTab === 'outbound'
-                ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/20'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/50'
-            }`}
-          >
-            <span>Shared by me</span>
-            <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
-              activeTab === 'outbound' ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-            }`}>
-              {outboundItems.length}
-            </span>
-          </button>
+        {/* Tabs + Search & Filter */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
+          <div className="flex items-center gap-2">
+            <button 
+              type="button"
+              onClick={() => setActiveTab('inbound')}
+              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-sm transition-all cursor-pointer ${
+                activeTab === 'inbound'
+                  ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/20'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/50'
+              }`}
+            >
+              <span>Shared with me</span>
+              <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
+                activeTab === 'inbound' ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+              }`}>
+                {inboundItems.length}
+              </span>
+            </button>
+            <button 
+              type="button"
+              onClick={() => setActiveTab('outbound')}
+              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-sm transition-all cursor-pointer ${
+                activeTab === 'outbound'
+                  ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/20'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/50'
+              }`}
+            >
+              <span>Shared by me</span>
+              <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
+                activeTab === 'outbound' ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+              }`}>
+                {outboundItems.length}
+              </span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-900 p-1 border border-slate-200 dark:border-slate-800">
+              {['all', 'file', 'folder'].map(ft => (
+                <button
+                  key={ft}
+                  type="button"
+                  onClick={() => setTypeFilter(ft)}
+                  className={`px-3 py-1 rounded-lg text-xs font-semibold capitalize transition cursor-pointer ${
+                    typeFilter === ft
+                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {ft === 'all' ? 'All' : ft + 's'}
+                </button>
+              ))}
+            </div>
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              placeholder="Search shared items…"
+              className="px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-blue-500 w-48 sm:w-56"
+            />
+          </div>
         </div>
 
         {error && (
@@ -731,9 +767,22 @@ export default function SharedPage() {
                               <FileIcon />
                             )}
                           </div>
-                          <span className="font-semibold text-slate-900 dark:text-white text-sm">
-                            {f.item_type === 'folder' ? f.name : f.file_name}
-                          </span>
+                          <div>
+                            <span className="font-semibold text-slate-900 dark:text-white text-sm">
+                              {f.item_type === 'folder' ? f.name : f.file_name}
+                            </span>
+                            {f.shared_via_group && (
+                              <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-violet-500/10 text-violet-500 border border-violet-500/20">
+                                via {f.shared_via_group}
+                              </span>
+                            )}
+                            {activeTab === 'outbound' && f.recipient_count > 0 && (
+                              <div className="text-[11px] text-slate-400 mt-0.5">
+                                Shared with {f.recipient_count} recipient{f.recipient_count !== 1 ? 's' : ''}
+                                {Array.isArray(f.shared_with) && f.shared_with.length > 0 ? `: ${f.shared_with.slice(0, 2).join(', ')}${f.shared_with.length > 2 ? '…' : ''}` : ''}
+                              </div>
+                            )}
+                          </div>
                         </div>
                       </td>
                       <td className="py-4 px-6 text-xs text-slate-500 dark:text-slate-400">

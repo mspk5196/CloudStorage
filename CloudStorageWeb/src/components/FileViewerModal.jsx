@@ -525,7 +525,7 @@ export default function FileViewerModal({ file, blob, blobUrl, onClose, onDownlo
         </div>
 
         {/* Content Body */}
-        <div className="flex-1 min-h-0 bg-slate-100/50 dark:bg-slate-950/50 overflow-hidden relative flex flex-col items-center justify-center">
+        <div className="flex-1 min-h-0 w-full bg-slate-100/50 dark:bg-slate-950/50 overflow-hidden relative flex flex-col items-center justify-center">
           {loading && (
             <div className="flex flex-col items-center gap-3">
               <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" strokeWidth="2.5" className="animate-spin">
@@ -799,7 +799,7 @@ export default function FileViewerModal({ file, blob, blobUrl, onClose, onDownlo
 // ── PDF Viewer using Mozilla PDF.js Canvas Renderer ─────────────────────────
 function PdfViewer({ blob, file, blobUrl }) {
   const [numPages, setNumPages] = useState(0);
-  const [scale, setScale] = useState(1.2);
+  const [scale, setScale] = useState(1.0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [pdfDoc, setPdfDoc] = useState(null);
@@ -891,7 +891,7 @@ function PdfViewer({ blob, file, blobUrl }) {
   }
 
   return (
-    <div className="w-full h-full flex flex-col overflow-hidden bg-slate-900/40">
+    <div className="w-full h-full min-h-0 flex flex-col overflow-hidden bg-slate-900/40">
       {/* Controls Bar */}
       <div className="flex items-center justify-between px-4 py-2 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 text-xs">
         <span className="text-slate-600 dark:text-slate-300 font-medium">
@@ -901,7 +901,7 @@ function PdfViewer({ blob, file, blobUrl }) {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => setScale(s => Math.max(0.6, s - 0.2))}
+            onClick={() => setScale(s => Math.max(0.5, Number((s - 0.2).toFixed(2))))}
             className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
             title="Zoom Out"
           >
@@ -912,7 +912,7 @@ function PdfViewer({ blob, file, blobUrl }) {
           </span>
           <button
             type="button"
-            onClick={() => setScale(s => Math.min(2.5, s + 0.2))}
+            onClick={() => setScale(s => Math.min(2.5, Number((s + 0.2).toFixed(2))))}
             className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
             title="Zoom In"
           >
@@ -928,16 +928,18 @@ function PdfViewer({ blob, file, blobUrl }) {
         </div>
       </div>
 
-      {/* Pages Container - smooth vertical scroll */}
-      <div className="flex-1 overflow-auto p-4 sm:p-6 flex flex-col items-center gap-6">
-        {Array.from({ length: numPages }, (_, i) => (
-          <PdfPage
-            key={i + 1}
-            pageNum={i + 1}
-            pdfDoc={pdfDoc}
-            scale={scale}
-          />
-        ))}
+      {/* Pages Container - smooth vertical & horizontal scroll */}
+      <div className="flex-1 min-h-0 w-full overflow-auto p-4 sm:p-6">
+        <div className="flex flex-col items-center gap-6 w-max min-w-full mx-auto">
+          {Array.from({ length: numPages }, (_, i) => (
+            <PdfPage
+              key={i + 1}
+              pageNum={i + 1}
+              pdfDoc={pdfDoc}
+              scale={scale}
+            />
+          ))}
+        </div>
       </div>
     </div>
   );
@@ -965,9 +967,14 @@ function PdfPage({ pageNum, pdfDoc, scale }) {
         const viewport = page.getViewport({ scale });
         const canvas = canvasRef.current;
         const ctx = canvas.getContext('2d');
+        const dpr = window.devicePixelRatio || 1;
 
-        canvas.height = viewport.height;
-        canvas.width = viewport.width;
+        canvas.height = Math.floor(viewport.height * dpr);
+        canvas.width = Math.floor(viewport.width * dpr);
+        canvas.style.width = `${Math.floor(viewport.width)}px`;
+        canvas.style.height = `${Math.floor(viewport.height)}px`;
+
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
         const renderContext = {
           canvasContext: ctx,
@@ -993,7 +1000,7 @@ function PdfPage({ pageNum, pdfDoc, scale }) {
   }, [pdfDoc, pageNum, scale]);
 
   return (
-    <div className="flex flex-col items-center shadow-xl rounded-xl bg-white overflow-hidden transition-all">
+    <div className="shrink-0 flex flex-col items-center shadow-xl rounded-xl bg-white overflow-hidden">
       <canvas ref={canvasRef} className="block" />
       <div className="w-full text-center py-1 text-[10px] text-slate-400 bg-slate-50 border-t border-slate-100 select-none">
         Page {pageNum}

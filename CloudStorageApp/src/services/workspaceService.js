@@ -138,4 +138,144 @@ export const workspaceService = {
         const res = await response.json();
         return res.data || res || [];
     },
+
+    // Get workspace roles
+    getRoles: async (workspaceId) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/members/roles`);
+        if (!response.ok) return [];
+        const res = await response.json();
+        return res.data || [];
+    },
+
+    // Update member storage limit
+    updateStorageLimit: async (workspaceId, authUserId, storageLimitBytes) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/members/${authUserId}/storage-limit`, {
+            method: 'PATCH',
+            body: JSON.stringify({ storageLimitBytes }),
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to update storage limit');
+        }
+        return res;
+    },
+
+    // Resend pending invite
+    resendInvite: async (workspaceId, authUserId) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/members/${authUserId}/resend-invite`, {
+            method: 'POST',
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to resend invite');
+        }
+        return res;
+    },
+
+    // Revoke pending invite
+    revokeInvite: async (workspaceId, authUserId) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/members/invitations/${authUserId}`, {
+            method: 'DELETE',
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to revoke invite');
+        }
+        return res;
+    },
+
+    // Member item permissions
+    getMemberPermissions: async (workspaceId, authUserId) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/members/${authUserId}/permissions`);
+        if (!response.ok) return [];
+        const res = await response.json();
+        return res.permissions || [];
+    },
+
+    bulkUpdatePermissions: async (workspaceId, authUserId, permissions) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/members/${authUserId}/permissions/bulk`, {
+            method: 'POST',
+            body: JSON.stringify({ permissions }),
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to update permissions');
+        }
+        return res;
+    },
+
+    // Workspace Groups
+    listGroups: async (workspaceId) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/groups`);
+        if (!response.ok) return [];
+        const res = await response.json();
+        return res.data || [];
+    },
+
+    getGroup: async (workspaceId, groupId) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/groups/${groupId}`);
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to load group');
+        }
+        return res.data;
+    },
+
+    createGroup: async (workspaceId, payload) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/groups`, {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to create group');
+        }
+        return res.data;
+    },
+
+    deleteGroup: async (workspaceId, groupId) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/groups/${groupId}`, {
+            method: 'DELETE',
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to delete group');
+        }
+        return res;
+    },
+
+    addGroupMember: async (workspaceId, groupId, payload) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/groups/${groupId}/members`, {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to add member to group');
+        }
+        return res.data;
+    },
+
+    updateGroupMember: async (workspaceId, groupId, authUserId, payload) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/groups/${groupId}/members/${authUserId}`, {
+            method: 'PATCH',
+            body: JSON.stringify(payload),
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to update group member');
+        }
+        return res.data;
+    },
+
+    removeGroupMember: async (workspaceId, groupId, authUserId) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/groups/${groupId}/members/${authUserId}`, {
+            method: 'DELETE',
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to remove group member');
+        }
+        return res;
+    },
 };

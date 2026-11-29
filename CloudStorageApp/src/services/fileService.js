@@ -163,14 +163,21 @@ export const fileService = {
         return { shareUrl: `${API_URL.replace('/api', '')}/s/${itemId}` };
     },
 
-    // Fetch shared files for user
+    // Fetch shared files for user (returns { inbound, outbound })
     getSharedFiles: async () => {
         const response = await fetchWithAuth(`${API_URL}/files/shared`);
         if (!response.ok) {
-            return [];
+            return { inbound: [], outbound: [] };
         }
         const data = await response.json();
-        return data.data || data || [];
+        if (Array.isArray(data.inbound) || Array.isArray(data.outbound)) {
+            return {
+                inbound: Array.isArray(data.inbound) ? data.inbound : [],
+                outbound: Array.isArray(data.outbound) ? data.outbound : [],
+            };
+        }
+        const list = Array.isArray(data.data) ? data.data : (Array.isArray(data) ? data : []);
+        return { inbound: list, outbound: [] };
     },
 
     // Move a file or folder

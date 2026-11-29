@@ -40,7 +40,7 @@ async function lookupUserByEmail(email) {
 }
 
 /** Send access notification email */
-async function sendAccessNotification({ toEmail, itemName, itemType, accessLevel, shareUrl, grantedBy }) {
+async function sendAccessNotification({ toEmail, itemName, itemType, accessLevel, shareUrl, grantedBy, workspaceName, fileSize, fileExtension, expiresAt, hasPassword }) {
   try {
     await emailClient.sendAccessNotification({
       toEmail,
@@ -48,7 +48,12 @@ async function sendAccessNotification({ toEmail, itemName, itemType, accessLevel
       itemType,
       accessLevel,
       shareUrl,
-      grantedBy
+      grantedBy,
+      workspaceName,
+      fileSize,
+      fileExtension,
+      expiresAt,
+      hasPassword,
     });
   } catch (e) {
     console.error('[ACL] Failed to send access notification:', e.message);
@@ -147,7 +152,12 @@ export const shareFile = async (req, res) => {
       itemType: 'file',
       accessLevel,
       shareUrl,
-      grantedBy: granterEmail
+      grantedBy: granterEmail,
+      workspaceName: ctx.ws.name,
+      fileSize: fileInfo.file_size,
+      fileExtension: fileInfo.file_extension,
+      expiresAt: fileInfo.link_expires_at || null,
+      hasPassword: !!fileInfo.link_password_hash,
     });
 
     return res.json({ success: true, message: 'Access granted and notification sent', linkShareId });
@@ -333,7 +343,10 @@ export const shareFolder = async (req, res) => {
       itemType: 'folder',
       accessLevel,
       shareUrl,
-      grantedBy: getUserEmail(req) || 'Owner'
+      grantedBy: getUserEmail(req) || 'Owner',
+      workspaceName: ctx.ws.name,
+      expiresAt: folderInfo.link_expires_at || null,
+      hasPassword: !!folderInfo.link_password_hash,
     });
 
     return res.json({ success: true, message: 'Access granted and notification sent', linkShareId });

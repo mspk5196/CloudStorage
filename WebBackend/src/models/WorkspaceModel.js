@@ -181,11 +181,30 @@ export const WorkspaceModel = {
     `, [id, authUserId]);
   },
 
-  /** Get members of a workspace */
+  /** Get members of a workspace with live storage usage and group memberships */
   async getMembers(workspaceId) {
     const { rows: rows } = await pool.query(`
       SELECT wm.*, r.name AS role_name, r.description AS role_description,
-             (w.owner_auth_user_id = wm.auth_user_id) AS is_owner
+             r.capabilities AS role_capabilities,
+             (w.owner_auth_user_id = wm.auth_user_id) AS is_owner,
+             COALESCE(
+               (SELECT SUM(f.file_size) FROM files f
+                WHERE f.workspace_id = $1 AND f.created_by_auth_user_id = wm.auth_user_id AND f.status = 'ACTIVE'),
+               0
+             )::bigint AS storage_used_bytes,
+             COALESCE(
+               (SELECT JSON_AGG(JSONB_BUILD_OBJECT(
+                  'id', wg.id,
+                  'name', wg.name,
+                  'color', wg.color,
+                  'role', wgm.role,
+                  'storage_limit_bytes', wgm.storage_limit_bytes
+                ))
+                FROM workspace_group_members wgm
+                JOIN workspace_groups wg ON wg.id = wgm.group_id
+                WHERE wg.workspace_id = $1 AND wgm.auth_user_id = wm.auth_user_id),
+               '[]'::json
+             ) AS groups
       FROM workspace_members wm
       JOIN roles r ON r.id = wm.role_id
       JOIN workspaces w ON w.id = wm.workspace_id
