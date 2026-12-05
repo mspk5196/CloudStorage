@@ -22,7 +22,8 @@ export async function autoMigrate() {
     await pool.query(`
       ALTER TABLE workspaces 
       ADD COLUMN IF NOT EXISTS delete_security_code VARCHAR(6),
-      ADD COLUMN IF NOT EXISTS delete_security_code_expires_at TIMESTAMP WITH TIME ZONE;
+      ADD COLUMN IF NOT EXISTS delete_security_code_expires_at TIMESTAMP WITH TIME ZONE,
+      ADD COLUMN IF NOT EXISTS policy_settings JSONB DEFAULT '{}'::jsonb;
     `);
 
     // 2b. device_tasks columns
@@ -152,6 +153,32 @@ export async function autoMigrate() {
       CREATE INDEX IF NOT EXISTS idx_ws_groups_workspace ON workspace_groups(workspace_id);
       CREATE INDEX IF NOT EXISTS idx_ws_group_members_user ON workspace_group_members(auth_user_id);
       CREATE INDEX IF NOT EXISTS idx_ws_group_members_group ON workspace_group_members(group_id);
+
+      -- 2f. Isolated Hierarchical Groups & Admin Change Requests
+      ALTER TABLE workspace_groups
+        ADD COLUMN IF NOT EXISTS parent_group_id INTEGER REFERENCES workspace_groups(id) ON DELETE CASCADE,
+        ADD COLUMN IF NOT EXISTS root_folder_id  INTEGER REFERENCES folders(id) ON DELETE SET NULL;
+
+      ALTER TABLE folders
+        ADD COLUMN IF NOT EXISTS owner_group_id INTEGER REFERENCES workspace_groups(id) ON DELETE CASCADE;
+
+      CREATE TABLE IF NOT EXISTS group_admin_requests (
+        id                  SERIAL PRIMARY KEY,
+        workspace_id        INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        group_id            INTEGER NOT NULL REFERENCES workspace_groups(id) ON DELETE CASCADE,
+        requested_by        VARCHAR(255) NOT NULL,
+        target_email        VARCHAR(255) NOT NULL,
+        target_auth_user_id VARCHAR(255),
+        status              VARCHAR(20) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED')),
+        note                TEXT,
+        reviewed_by         VARCHAR(255),
+        reviewed_at         TIMESTAMP WITH TIME ZONE,
+        created_at          TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_folders_owner_group ON folders(owner_group_id);
+      CREATE INDEX IF NOT EXISTS idx_ws_groups_parent ON workspace_groups(parent_group_id);
+      CREATE INDEX IF NOT EXISTS idx_group_admin_req_group ON group_admin_requests(group_id, status);
     `);
 
     // 3. audit_logs table

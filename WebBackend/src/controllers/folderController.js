@@ -62,7 +62,13 @@ export const getFolders = async (req, res) => {
       const hasFull = await ACLModel.checkInheritedAccess(f.id, req.params.workspaceId, authUserId, userEmail, 'FULL');
       const hasWrite = hasFull ? true : await ACLModel.checkInheritedAccess(f.id, req.params.workspaceId, authUserId, userEmail, 'WRITE');
       const hasRead = hasWrite ? true : await ACLModel.checkInheritedAccess(f.id, req.params.workspaceId, authUserId, userEmail, 'READ');
-      
+
+      // Strictly hide isolated group folders from anyone who does not have access to that group
+      if (!hasRead) {
+        const owningGroupId = await ACLModel.getOwningGroupId(f.id);
+        if (owningGroupId) continue;
+      }
+
       enrichedFolders.push({
         ...f,
         accessLevel: hasFull ? 'FULL' : (hasWrite ? 'WRITE' : (hasRead ? 'READ' : 'NONE'))

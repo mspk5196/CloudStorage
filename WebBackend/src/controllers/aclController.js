@@ -29,6 +29,38 @@ async function assertOwner(req, res) {
   return { ws, authUserId };
 }
 
+async function assertFolderAclManager(req, res, folderId) {
+  const authUserId = getAuthUserId(req);
+  const ws = await WorkspaceModel.getById(req.params.workspaceId, authUserId);
+  if (!ws) { res.status(404).json({ success: false, message: 'Workspace not found' }); return null; }
+
+  const owningGroupId = folderId ? await ACLModel.getOwningGroupId(folderId) : null;
+  if (owningGroupId) {
+    const { rows: [gm] } = await pool.query(`
+      SELECT 1 FROM workspace_group_members
+      WHERE group_id = $1 AND auth_user_id = $2 AND role = 'GROUP_ADMIN'
+        AND (expires_at IS NULL OR expires_at > NOW())
+      LIMIT 1
+    `, [owningGroupId, authUserId]);
+    if (!gm) {
+      res.status(403).json({ success: false, message: 'Group folder permissions are managed exclusively by the Group Admin' });
+      return null;
+    }
+    return { ws, authUserId, owningGroupId };
+  }
+
+  if (!ws.is_owner) {
+    res.status(403).json({ success: false, message: 'Owner access required' });
+    return null;
+  }
+  return { ws, authUserId, owningGroupId: null };
+}
+
+async function assertFileAclManager(req, res, fileId) {
+  const { rows: [file] } = await pool.query('SELECT folder_id FROM files WHERE id = $1', [fileId]);
+  return assertFolderAclManager(req, res, file?.folder_id || null);
+}
+
 /** Resolve an email to an auth_user_id via MSPK, or return null */
 async function lookupUserByEmail(email) {
   try {
@@ -64,7 +96,7 @@ async function sendAccessNotification({ toEmail, itemName, itemType, accessLevel
 
 export const getFileAcl = async (req, res) => {
   try {
-    const ctx = await assertOwner(req, res);
+    const ctx = await assertFileAclManager(req, res, req.params.fileId);
     if (!ctx) return;
     const entries = await ACLModel.getForFile(req.params.fileId);
     const { rows: [fileInfo] } = await pool.query(
@@ -79,8 +111,12 @@ export const getFileAcl = async (req, res) => {
 
 export const shareFile = async (req, res) => {
   try {
-    const ctx = await assertOwner(req, res);
+    const ctx = await assertFileAclManager(req, res, req.params.fileId);
     if (!ctx) return;
+
+    if (ctx.ws.policy_settings?.allow_external_sharing === false) {
+      return res.status(403).json({ success: false, message: 'External sharing is disabled by workspace policy' });
+    }
 
     const { email, accessLevel = 'READ' } = req.body;
     if (!email) return res.status(400).json({ success: false, message: 'Email is required' });
@@ -261,7 +297,7 @@ export const revokeFileAcl = async (req, res) => {
 
 export const getFolderAcl = async (req, res) => {
   try {
-    const ctx = await assertOwner(req, res);
+    const ctx = await assertFolderAclManager(req, res, req.params.folderId);
     if (!ctx) return;
     const entries = await ACLModel.getForFolder(req.params.folderId);
     const { rows: [folderInfo] } = await pool.query(
@@ -276,8 +312,12 @@ export const getFolderAcl = async (req, res) => {
 
 export const shareFolder = async (req, res) => {
   try {
-    const ctx = await assertOwner(req, res);
+    const ctx = await assertFolderAclManager(req, res, req.params.folderId);
     if (!ctx) return;
+
+    if (ctx.ws.policy_settings?.allow_external_sharing === false) {
+      return res.status(403).json({ success: false, message: 'External sharing is disabled by workspace policy' });
+    }
 
     const { email, accessLevel = 'READ' } = req.body;
     if (!email) return res.status(400).json({ success: false, message: 'Email is required' });

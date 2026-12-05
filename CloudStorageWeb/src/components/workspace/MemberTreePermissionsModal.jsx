@@ -4,11 +4,11 @@ import { foldersApi } from '../../api/folders.js';
 import { filesApi } from '../../api/files.js';
 
 const LEVELS = [
-  { value: 'INHERIT', label: 'Inherit', color: 'text-slate-400 bg-slate-800/50 border-slate-700' },
-  { value: 'READ', label: 'Read', color: 'text-blue-400 bg-blue-500/15 border-blue-500/40' },
-  { value: 'WRITE', label: 'Write', color: 'text-amber-400 bg-amber-500/15 border-amber-500/40' },
-  { value: 'FULL', label: 'Full', color: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/40' },
-  { value: 'DENY', label: 'Deny', color: 'text-rose-400 bg-rose-500/15 border-rose-500/40' },
+  { value: 'INHERIT', label: 'Inherit', color: 'text-slate-800 bg-slate-200 border-slate-300 dark:text-slate-100 dark:bg-slate-700 dark:border-slate-600' },
+  { value: 'READ', label: 'Read', color: 'text-white bg-blue-600 border-blue-600 shadow-xs' },
+  { value: 'WRITE', label: 'Write', color: 'text-white bg-amber-500 border-amber-500 shadow-xs' },
+  { value: 'FULL', label: 'Full', color: 'text-white bg-emerald-600 border-emerald-600 shadow-xs' },
+  { value: 'DENY', label: 'Deny', color: 'text-white bg-rose-600 border-rose-600 shadow-xs' },
 ];
 
 export default function MemberTreePermissionsModal({ workspaceId, member, onClose }) {
@@ -97,16 +97,16 @@ export default function MemberTreePermissionsModal({ workspaceId, member, onClos
   const renderLevelPills = (type, id) => {
     const current = permMap[`${type}:${id}`] || 'INHERIT';
     return (
-      <div className="flex items-center gap-1 shrink-0">
+      <div className="flex items-center gap-1 shrink-0 bg-slate-100 dark:bg-slate-900 p-0.5 rounded-lg border border-slate-200 dark:border-slate-800">
         {LEVELS.map(lv => (
           <button
             key={lv.value}
             type="button"
             onClick={() => setItemLevel(type, id, lv.value)}
-            className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border transition cursor-pointer ${
+            className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border transition cursor-pointer ${
               current === lv.value
                 ? lv.color
-                : 'border-transparent text-slate-500 hover:text-slate-300 hover:bg-slate-800/40'
+                : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200/60 dark:hover:bg-slate-800'
             }`}
           >
             {lv.label}
@@ -127,23 +127,23 @@ export default function MemberTreePermissionsModal({ workspaceId, member, onClos
           .map(folder => {
             const isOpen = expanded.has(folder.id);
             return (
-              <div key={`fd-${folder.id}`}>
+              <div key={`fd-${folder.id}`} className="mb-1">
                 <div
-                  className="flex items-center justify-between gap-2 py-1.5 px-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/40"
-                  style={{ paddingLeft: `${depth * 18 + 8}px` }}
+                  className="flex items-center justify-between gap-2 py-2 px-2.5 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200/70 dark:border-slate-800/80 hover:border-blue-500/40 transition"
+                  style={{ paddingLeft: `${depth * 18 + 10}px` }}
                 >
                   <button
                     type="button"
                     onClick={() => toggleExpand(folder.id)}
-                    className="flex items-center gap-2 min-w-0 flex-1 text-left text-xs font-medium text-slate-800 dark:text-slate-200 cursor-pointer"
+                    className="flex items-center gap-2 min-w-0 flex-1 text-left text-xs font-semibold text-slate-900 dark:text-slate-100 cursor-pointer"
                   >
-                    <span className="text-[10px] text-slate-400 w-3">{isOpen ? '▼' : '▶'}</span>
-                    <span>📁</span>
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400 w-3">{isOpen ? '▼' : '▶'}</span>
+                    <span className="text-amber-500">📁</span>
                     <span className="truncate">{folder.name}</span>
                   </button>
                   {renderLevelPills('folder', folder.id)}
                 </div>
-                {isOpen && renderFolderBranch(folder.id, depth + 1)}
+                {isOpen && <div className="mt-1">{renderFolderBranch(folder.id, depth + 1)}</div>}
               </div>
             );
           })}
@@ -152,11 +152,11 @@ export default function MemberTreePermissionsModal({ workspaceId, member, onClos
           .map(file => (
             <div
               key={`fl-${file.id}`}
-              className="flex items-center justify-between gap-2 py-1.5 px-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/40"
-              style={{ paddingLeft: `${depth * 18 + 24}px` }}
+              className="mb-1 flex items-center justify-between gap-2 py-2 px-2.5 rounded-xl bg-white/70 dark:bg-slate-900/50 border border-slate-200/50 dark:border-slate-800/60 hover:border-blue-500/40 transition"
+              style={{ paddingLeft: `${depth * 18 + 26}px` }}
             >
-              <div className="flex items-center gap-2 min-w-0 flex-1 text-xs text-slate-600 dark:text-slate-300">
-                <span>📄</span>
+              <div className="flex items-center gap-2 min-w-0 flex-1 text-xs font-medium text-slate-700 dark:text-slate-200">
+                <span className="text-blue-500">📄</span>
                 <span className="truncate">{file.file_name}</span>
               </div>
               {renderLevelPills('file', file.id)}

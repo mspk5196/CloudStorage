@@ -75,13 +75,36 @@ export const GroupModel = {
     };
   },
 
-  async create({ workspaceId, name, description = null, storageLimitBytes = null, color = '#3b82f6', createdBy }) {
-    const { rows: [group] } = await pool.query(`
-      INSERT INTO workspace_groups (workspace_id, name, description, storage_limit_bytes, color, created_by)
-      VALUES ($1, $2, $3, $4, $5, $6)
-      RETURNING *
-    `, [workspaceId, name.trim(), description, storageLimitBytes, color || '#3b82f6', createdBy]);
-    return group;
+  async create({ workspaceId, name, description = null, storageLimitBytes = null, color = '#3b82f6', createdBy, parentGroupId = null, parentFolderId = null }) {
+    const conn = await pool.connect();
+    try {
+      await conn.query('BEGIN');
+
+      const { rows: [group] } = await conn.query(`
+        INSERT INTO workspace_groups (workspace_id, name, description, storage_limit_bytes, color, created_by, parent_group_id)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        RETURNING *
+      `, [workspaceId, name.trim(), description, storageLimitBytes, color || '#3b82f6', createdBy, parentGroupId]);
+
+      // Create dedicated isolated root folder for this group
+      const { rows: [folder] } = await conn.query(`
+        INSERT INTO folders (workspace_id, parent_folder_id, name, created_by_auth_user_id, owner_group_id, status)
+        VALUES ($1, $2, $3, $4, $5, 'ACTIVE')
+        RETURNING id
+      `, [workspaceId, parentFolderId, name.trim(), createdBy, group.id]);
+
+      const { rows: [updatedGroup] } = await conn.query(`
+        UPDATE workspace_groups SET root_folder_id = $1 WHERE id = $2 RETURNING *
+      `, [folder.id, group.id]);
+
+      await conn.query('COMMIT');
+      return updatedGroup;
+    } catch (err) {
+      await conn.query('ROLLBACK');
+      throw err;
+    } finally {
+      conn.release();
+    }
   },
 
   async update(groupId, workspaceId, { name, description, storageLimitBytes, color }) {
@@ -200,5 +223,51 @@ export const GroupModel = {
       DELETE FROM group_file_acl WHERE group_id = $1 AND file_id = $2
     `, [groupId, fileId]);
     return result.rowCount > 0;
+  },
+
+  // ── Group Admin Change Requests ──────────────────────────────────────────
+
+  async createAdminRequest({ workspaceId, groupId, requestedBy, targetEmail, targetAuthUserId = null, note = null }) {
+    const { rows: [row] } = await pool.query(`
+      INSERT INTO group_admin_requests (workspace_id, group_id, requested_by, target_email, target_auth_user_id, note)
+      VALUES ($1, $2, $3, $4, $5, $6)
+      RETURNING *
+    `, [workspaceId, groupId, requestedBy, targetEmail.trim(), targetAuthUserId, note]);
+    return row;
+  },
+
+  async listAdminRequests(workspaceId) {
+    const { rows } = await pool.query(`
+      SELECT r.*, wg.name AS group_name, wg.parent_group_id
+      FROM group_admin_requests r
+      JOIN workspace_groups wg ON wg.id = r.group_id
+      WHERE r.workspace_id = $1
+      ORDER BY (r.status = 'PENDING') DESC, r.created_at DESC
+    `, [workspaceId]);
+    return rows;
+  },
+
+  async getAdminRequestById(requestId, workspaceId) {
+    const { rows: [row] } = await pool.query(`
+      SELECT r.*, wg.name AS group_name, wg.parent_group_id
+      FROM group_admin_requests r
+      JOIN workspace_groups wg ON wg.id = r.group_id
+      WHERE r.id = $1 AND r.workspace_id = $2
+    `, [requestId, workspaceId]);
+    return row || null;
+  },
+
+  async updateAdminRequestStatus(requestId, { status, reviewedBy, note = null, targetAuthUserId = null }) {
+    const { rows: [row] } = await pool.query(`
+      UPDATE group_admin_requests
+      SET status = $1,
+          reviewed_by = $2,
+          reviewed_at = NOW(),
+          note = COALESCE($3, note),
+          target_auth_user_id = COALESCE($4, target_auth_user_id)
+      WHERE id = $5
+      RETURNING *
+    `, [status, reviewedBy, note, targetAuthUserId, requestId]);
+    return row || null;
   },
 };

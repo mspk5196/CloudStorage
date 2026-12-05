@@ -90,6 +90,15 @@ export const groupsApi = {
 
   revokeFileAcl: (workspaceId, groupId, fileId) =>
     api.delete(`/workspaces/${workspaceId}/groups/${groupId}/acl/file/${fileId}`),
+
+  createAdminRequest: (workspaceId, groupId, data) =>
+    api.post(`/workspaces/${workspaceId}/groups/${groupId}/admin-requests`, data),
+
+  listAdminRequests: (workspaceId) =>
+    api.get(`/workspaces/${workspaceId}/groups/admin-requests`),
+
+  reviewAdminRequest: (workspaceId, requestId, action, note = null) =>
+    api.post(`/workspaces/${workspaceId}/groups/admin-requests/${requestId}/review`, { action, note }),
 };
 
 export const aclApi = {

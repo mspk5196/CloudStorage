@@ -7,7 +7,10 @@ router.use(requireAuth);
 
 router.get('/', groupController.listGroups);
 router.post('/', groupController.createGroup);
+router.get('/admin-requests', groupController.listAdminRequests);
+router.post('/admin-requests/:requestId/review', groupController.reviewAdminRequest);
 router.get('/:groupId', groupController.getGroup);
+router.post('/:groupId/admin-requests', groupController.createAdminRequest);
 router.patch('/:groupId', groupController.updateGroup);
 router.delete('/:groupId', groupController.deleteGroup);
 

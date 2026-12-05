@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useTheme } from '../../context/ThemeContext.jsx';
+import { workspacesApi } from '../../api/workspaces.js';
 
 // ── Icons ──────────────────────────────────────────────────────────────────
 const DashboardIcon = () => (
@@ -103,6 +104,15 @@ export default function Sidebar({ active }) {
     }
   });
 
+  const [workspaces, setWorkspaces] = useState([]);
+  const [wsExpanded, setWsExpanded] = useState(true);
+
+  useEffect(() => {
+    workspacesApi.getAll()
+      .then(res => setWorkspaces(res.data?.data || []))
+      .catch(() => {});
+  }, [location.pathname]);
+
   const toggleSidebar = () => {
     const next = !collapsed;
     setCollapsed(next);
@@ -200,6 +210,78 @@ export default function Sidebar({ active }) {
                 const isActive = item.matchPrefix
                   ? currentPath.startsWith(item.matchPrefix) || currentPath === item.path
                   : currentPath === item.path;
+
+                if (item.path === '/workspaces' && !collapsed) {
+                  return (
+                    <div key={item.path} className="space-y-1">
+                      <button
+                        type="button"
+                        onClick={() => setWsExpanded(e => !e)}
+                        className={`w-full flex items-center justify-between gap-3 rounded-xl transition-all duration-150 text-sm relative px-3 py-2 cursor-pointer
+                          ${
+                            isActive
+                              ? 'bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 font-semibold border border-blue-200 dark:border-blue-500/30 shadow-sm shadow-blue-500/5'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/50 font-medium border border-transparent'
+                          }`}
+                      >
+                        <span className="flex items-center gap-3 min-w-0">
+                          <span className={isActive ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400 dark:text-slate-500'}>
+                            {item.icon}
+                          </span>
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        <span className="text-[10px] opacity-70">{wsExpanded ? '▾' : '▸'}</span>
+                      </button>
+
+                      {wsExpanded && workspaces.length > 0 && (
+                        <div className="pl-4 space-y-0.5">
+                          {workspaces.map(ws => {
+                            const wsActive = currentPath.includes(`/workspaces/${ws.id}`);
+                            return (
+                              <div
+                                key={ws.id}
+                                className={`flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition ${
+                                  wsActive
+                                    ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400 font-semibold'
+                                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/40'
+                                }`}
+                              >
+                                <Link
+                                  to={ws.is_group_only ? `/workspaces/${ws.id}` : `/workspaces/${ws.id}/files`}
+                                  className="truncate flex-1 no-underline text-inherit"
+                                  title={ws.name}
+                                >
+                                  {ws.name}
+                                </Link>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  {ws.is_group_only && (
+                                    <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-violet-500/15 text-violet-500">
+                                      Group
+                                    </span>
+                                  )}
+                                  <Link
+                                    to={`/workspaces/${ws.id}/files`}
+                                    title="Browse Files"
+                                    className="px-1.5 py-0.5 rounded text-[10px] hover:bg-slate-200 dark:hover:bg-slate-700 text-inherit no-underline"
+                                  >
+                                    Files
+                                  </Link>
+                                  <Link
+                                    to={`/workspaces/${ws.id}`}
+                                    title="Manage Workspace & Groups"
+                                    className="px-1.5 py-0.5 rounded text-[10px] hover:bg-slate-200 dark:hover:bg-slate-700 text-inherit no-underline"
+                                  >
+                                    Manage
+                                  </Link>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
 
                 return (
                   <Link

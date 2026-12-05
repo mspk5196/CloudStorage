@@ -47,7 +47,9 @@ export default function WorkspacePage({ navigation }) {
     const [createGroupVisible, setCreateGroupVisible] = useState(false);
     const [newGroupName, setNewGroupName] = useState('');
     const [newGroupPoolGB, setNewGroupPoolGB] = useState('');
+    const [newGroupAdminEmail, setNewGroupAdminEmail] = useState('');
     const [creatingGroup, setCreatingGroup] = useState(false);
+    const [adminRequests, setAdminRequests] = useState([]);
 
     // Quota Edit Modal State
     const [quotaMember, setQuotaMember] = useState(null);
@@ -109,16 +111,18 @@ export default function WorkspacePage({ navigation }) {
         if (!ws?.id) return;
         setTabLoading(true);
         try {
-            const [mList, dList, rList, gList] = await Promise.all([
+            const [mList, dList, rList, gList, reqList] = await Promise.all([
                 workspaceService.getMembers(ws.id).catch(() => []),
                 workspaceService.getWorkspaceDevices(ws.id).catch(() => []),
                 workspaceService.getRoles(ws.id).catch(() => []),
                 workspaceService.listGroups(ws.id).catch(() => []),
+                workspaceService.listAdminRequests(ws.id).catch(() => []),
             ]);
             setMembers(Array.isArray(mList) ? mList : []);
             setDevices(Array.isArray(dList) ? dList : []);
             setRoles(Array.isArray(rList) ? rList : []);
             setGroups(Array.isArray(gList) ? gList : []);
+            setAdminRequests(Array.isArray(reqList) ? reqList : []);
             setEditName(ws.name || '');
             setEditDesc(ws.description || '');
         } catch (e) {
@@ -316,15 +320,26 @@ export default function WorkspacePage({ navigation }) {
             await workspaceService.createGroup(activeWorkspace.id, {
                 name: newGroupName.trim(),
                 storageLimitBytes: poolBytes,
+                adminEmail: newGroupAdminEmail.trim() || null,
             });
             setCreateGroupVisible(false);
             setNewGroupName('');
             setNewGroupPoolGB('');
+            setNewGroupAdminEmail('');
             loadWorkspaceTabDetails(activeWorkspace);
         } catch (e) {
             Alert.alert('Error', e.message || 'Failed to create group');
         } finally {
             setCreatingGroup(false);
+        }
+    };
+
+    const handleReviewAdminRequest = async (requestId, action) => {
+        try {
+            await workspaceService.reviewAdminRequest(activeWorkspace.id, requestId, action);
+            loadWorkspaceTabDetails(activeWorkspace);
+        } catch (e) {
+            Alert.alert('Error', e.message || 'Failed to review request');
         }
     };
 
@@ -811,6 +826,37 @@ export default function WorkspacePage({ navigation }) {
                                 </View>
                             ) : manageTab === 'groups' ? (
                                 <View>
+                                    {adminRequests.filter(r => r.status === 'PENDING').length > 0 && (
+                                        <View style={[styles.infoCard, { marginBottom: 12 }]}>
+                                            <Text style={[styles.sectionTitle, { marginBottom: 8 }]}>
+                                                Pending Admin Requests ({adminRequests.filter(r => r.status === 'PENDING').length})
+                                            </Text>
+                                            {adminRequests.filter(r => r.status === 'PENDING').map(r => (
+                                                <View key={r.id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 6 }}>
+                                                    <View style={{ flex: 1, marginRight: 8 }}>
+                                                        <Text style={styles.memberEmail} numberOfLines={1}>{r.group_name}</Text>
+                                                        <Text style={{ fontSize: 11, color: themeColors.textMuted }} numberOfLines={1}>
+                                                            New Admin: {r.target_email}
+                                                        </Text>
+                                                    </View>
+                                                    <View style={{ flexDirection: 'row', gap: 6 }}>
+                                                        <TouchableOpacity
+                                                            style={[styles.dialogConfirmBtn, { paddingHorizontal: 10, paddingVertical: 6 }]}
+                                                            onPress={() => handleReviewAdminRequest(r.id, 'APPROVE')}
+                                                        >
+                                                            <Text style={[styles.dialogConfirmText, { fontSize: 11 }]}>Approve</Text>
+                                                        </TouchableOpacity>
+                                                        <TouchableOpacity
+                                                            style={[styles.dialogDestructiveBtn, { paddingHorizontal: 10, paddingVertical: 6 }]}
+                                                            onPress={() => handleReviewAdminRequest(r.id, 'REJECT')}
+                                                        >
+                                                            <Text style={[styles.dialogConfirmText, { fontSize: 11 }]}>Reject</Text>
+                                                        </TouchableOpacity>
+                                                    </View>
+                                                </View>
+                                            ))}
+                                        </View>
+                                    )}
                                     <View style={styles.membersHeaderRow}>
                                         <Text style={styles.sectionTitle}>Workspace Groups</Text>
                                         <TouchableOpacity
@@ -1150,6 +1196,18 @@ export default function WorkspacePage({ navigation }) {
                                 placeholderTextColor={themeColors.textMuted}
                                 value={newGroupName}
                                 onChangeText={setNewGroupName}
+                            />
+                        </View>
+                        <View style={styles.inputGroup}>
+                            <Text style={styles.inputLabel}>Group Admin Email (optional)</Text>
+                            <TextInput
+                                style={styles.textInput}
+                                placeholder="Assign by email (workspace membership not required)"
+                                placeholderTextColor={themeColors.textMuted}
+                                keyboardType="email-address"
+                                autoCapitalize="none"
+                                value={newGroupAdminEmail}
+                                onChangeText={setNewGroupAdminEmail}
                             />
                         </View>
                         <View style={styles.inputGroup}>

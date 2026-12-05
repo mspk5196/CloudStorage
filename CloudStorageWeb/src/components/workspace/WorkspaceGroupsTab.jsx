@@ -17,12 +17,20 @@ export default function WorkspaceGroupsTab({ workspaceId, members, isWorkspaceAd
 
   // Create group modal
   const [showCreate, setShowCreate] = useState(false);
+  const [parentGroupId, setParentGroupId] = useState(null);
   const [newName, setNewName] = useState('');
   const [newDesc, setNewDesc] = useState('');
   const [newPoolGB, setNewPoolGB] = useState('');
   const [newColor, setNewColor] = useState('#3b82f6');
   const [newAdminId, setNewAdminId] = useState('');
+  const [newAdminEmail, setNewAdminEmail] = useState('');
   const [creating, setCreating] = useState(false);
+
+  // Admin Change Requests
+  const [adminRequests, setAdminRequests] = useState([]);
+  const [reqTargetEmail, setReqTargetEmail] = useState('');
+  const [reqNote, setReqNote] = useState('');
+  const [submittingReq, setSubmittingReq] = useState(false);
 
   // Selected group detail drawer/modal
   const [activeGroup, setActiveGroup] = useState(null);
@@ -31,6 +39,7 @@ export default function WorkspaceGroupsTab({ workspaceId, members, isWorkspaceAd
 
   // Add member to group
   const [addMemberId, setAddMemberId] = useState('');
+  const [addMemberEmail, setAddMemberEmail] = useState('');
   const [addMemberRole, setAddMemberRole] = useState('MEMBER');
   const [addMemberGB, setAddMemberGB] = useState('');
 
@@ -46,8 +55,12 @@ export default function WorkspaceGroupsTab({ workspaceId, members, isWorkspaceAd
   const loadGroups = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await groupsApi.list(workspaceId);
-      setGroups(res.data?.data || []);
+      const [gRes, reqRes] = await Promise.all([
+        groupsApi.list(workspaceId),
+        groupsApi.listAdminRequests(workspaceId).catch(() => ({ data: { data: [] } })),
+      ]);
+      setGroups(gRes.data?.data || []);
+      setAdminRequests(reqRes.data?.data || []);
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to load groups');
     } finally {
@@ -92,9 +105,12 @@ export default function WorkspaceGroupsTab({ workspaceId, members, isWorkspaceAd
         storageLimitBytes: limitBytes,
         color: newColor,
         adminAuthUserId: newAdminId || null,
+        adminEmail: newAdminEmail.trim() || null,
+        parentGroupId: parentGroupId || null,
       });
       setShowCreate(false);
-      setNewName(''); setNewDesc(''); setNewPoolGB(''); setNewAdminId('');
+      setParentGroupId(null);
+      setNewName(''); setNewDesc(''); setNewPoolGB(''); setNewAdminId(''); setNewAdminEmail('');
       await loadGroups();
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to create group');
@@ -129,20 +145,51 @@ export default function WorkspaceGroupsTab({ workspaceId, members, isWorkspaceAd
 
   const handleAddGroupMember = async (e) => {
     e.preventDefault();
-    if (!addMemberId || !activeGroup) return;
+    if ((!addMemberId && !addMemberEmail.trim()) || !activeGroup) return;
     setDetailError('');
     try {
       const limitBytes = addMemberGB ? Math.round(parseFloat(addMemberGB) * 1073741824) : null;
       await groupsApi.addMember(workspaceId, activeGroup.id, {
-        authUserId: addMemberId,
+        authUserId: addMemberId || null,
+        email: addMemberEmail.trim() || null,
         role: addMemberRole,
         storageLimitBytes: limitBytes,
       });
-      setAddMemberId(''); setAddMemberGB('');
+      setAddMemberId(''); setAddMemberEmail(''); setAddMemberGB('');
       await openGroupDetail(activeGroup.id);
       await loadGroups();
     } catch (err) {
       setDetailError(err.response?.data?.message || 'Failed to add member to group');
+    }
+  };
+
+  const handleSubmitAdminRequest = async (e) => {
+    e.preventDefault();
+    if (!activeGroup || !reqTargetEmail.trim()) return;
+    setSubmittingReq(true);
+    setDetailError('');
+    try {
+      await groupsApi.createAdminRequest(workspaceId, activeGroup.id, {
+        targetEmail: reqTargetEmail.trim(),
+        note: reqNote.trim() || null,
+      });
+      setReqTargetEmail('');
+      setReqNote('');
+      await loadGroups();
+    } catch (err) {
+      setDetailError(err.response?.data?.message || 'Failed to submit admin change request');
+    } finally {
+      setSubmittingReq(false);
+    }
+  };
+
+  const handleReviewAdminRequest = async (requestId, action) => {
+    try {
+      await groupsApi.reviewAdminRequest(workspaceId, requestId, action);
+      await loadGroups();
+      if (activeGroup) await openGroupDetail(activeGroup.id);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to review admin request');
     }
   };
 
@@ -196,10 +243,11 @@ export default function WorkspaceGroupsTab({ workspaceId, members, isWorkspaceAd
     }
   };
 
-  const canManageActiveGroup = activeGroup && (
-    isWorkspaceAdmin ||
-    activeGroup.members?.some(m => m.auth_user_id === currentUserId && m.role === 'GROUP_ADMIN')
+  const isGroupCreator = activeGroup && activeGroup.created_by === currentUserId;
+  const isCurrentGroupAdmin = activeGroup && activeGroup.members?.some(
+    m => m.auth_user_id === currentUserId && m.role === 'GROUP_ADMIN'
   );
+  const canManageActiveGroup = activeGroup && (isWorkspaceAdmin || isGroupCreator || isCurrentGroupAdmin);
 
   return (
     <div className="space-y-4">
@@ -220,6 +268,41 @@ export default function WorkspaceGroupsTab({ workspaceId, members, isWorkspaceAd
 
       {error && (
         <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-500 text-xs">{error}</div>
+      )}
+
+      {/* Pending Group Admin Change Requests */}
+      {adminRequests.filter(r => r.status === 'PENDING').length > 0 && (
+        <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/25 space-y-2.5">
+          <div className="text-xs font-bold text-amber-500 uppercase tracking-wider">
+            Pending Group Admin Change Requests ({adminRequests.filter(r => r.status === 'PENDING').length})
+          </div>
+          {adminRequests.filter(r => r.status === 'PENDING').map(r => (
+            <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 text-xs bg-white/60 dark:bg-slate-900/70 p-3 rounded-xl border border-amber-500/20">
+              <div>
+                <span className="font-semibold text-slate-900 dark:text-white">{r.group_name}</span>
+                <span className="text-slate-500 dark:text-slate-400"> → Assign new Group Admin: </span>
+                <span className="font-mono font-semibold text-blue-500">{r.target_email}</span>
+                {r.note && <div className="text-[11px] text-slate-500 mt-0.5">Note: {r.note}</div>}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleReviewAdminRequest(r.id, 'APPROVE')}
+                  className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
+                >
+                  Approve
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleReviewAdminRequest(r.id, 'REJECT')}
+                  className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold"
+                >
+                  Reject
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
       )}
 
       {loading ? (
@@ -348,20 +431,29 @@ export default function WorkspaceGroupsTab({ workspaceId, members, isWorkspaceAd
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Initial Group Admin (optional)</label>
-                <select
-                  value={newAdminId}
-                  onChange={e => setNewAdminId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-sm text-slate-900 dark:text-slate-100"
-                >
-                  <option value="">None (assign later)</option>
-                  {members.filter(m => m.status === 'ACTIVE').map(m => (
-                    <option key={m.auth_user_id} value={m.auth_user_id}>
-                      {m.name || m.email || m.auth_user_id}
-                    </option>
-                  ))}
-                </select>
+              <div className="space-y-2">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Initial Group Admin (optional, workspace membership not required)</label>
+                <input
+                  type="email"
+                  value={newAdminEmail}
+                  onChange={e => setNewAdminEmail(e.target.value)}
+                  placeholder="Assign by email (e.g. lead@company.com)"
+                  className="w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-slate-100"
+                />
+                {!parentGroupId && (
+                  <select
+                    value={newAdminId}
+                    onChange={e => setNewAdminId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-slate-100"
+                  >
+                    <option value="">Or pick an active workspace member…</option>
+                    {members.filter(m => m.status === 'ACTIVE').map(m => (
+                      <option key={m.auth_user_id} value={m.auth_user_id}>
+                        {m.name || m.email || m.auth_user_id}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
             </div>
 
@@ -394,6 +486,19 @@ export default function WorkspaceGroupsTab({ workspaceId, members, isWorkspaceAd
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
+                    {canManageActiveGroup && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setParentGroupId(activeGroup.id);
+                          setActiveGroup(null);
+                          setShowCreate(true);
+                        }}
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600/15 text-blue-500 hover:bg-blue-600/25"
+                      >
+                        + Sub-Group
+                      </button>
+                    )}
                     {isWorkspaceAdmin && (
                       <button
                         type="button"
@@ -405,6 +510,10 @@ export default function WorkspaceGroupsTab({ workspaceId, members, isWorkspaceAd
                     )}
                     <button type="button" onClick={() => setActiveGroup(null)} className="px-2.5 py-1 text-slate-400 hover:text-white">✕</button>
                   </div>
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400">
+                  🔒 <strong>Isolated Group Root:</strong> Files and permissions inside this group's root folder are private to this group's members and cannot be viewed by workspace admins or direct members.
                 </div>
 
                 {detailError && (
@@ -461,7 +570,7 @@ export default function WorkspaceGroupsTab({ workspaceId, members, isWorkspaceAd
                           }`}>
                             {m.role === 'GROUP_ADMIN' ? 'Group Admin' : 'Member'}
                           </span>
-                          {isWorkspaceAdmin && (
+                          {(isWorkspaceAdmin || isGroupCreator) && (
                             <button
                               type="button"
                               onClick={() => handleUpdateGroupMember(m.auth_user_id, { role: m.role === 'GROUP_ADMIN' ? 'MEMBER' : 'GROUP_ADMIN' })}
@@ -498,15 +607,22 @@ export default function WorkspaceGroupsTab({ workspaceId, members, isWorkspaceAd
                     ))}
                   </div>
 
-                  {/* Add member to group */}
+                  {/* Add member to group (by email OR workspace member) */}
                   {canManageActiveGroup && (
                     <form onSubmit={handleAddGroupMember} className="flex flex-wrap items-center gap-2 pt-1">
+                      <input
+                        type="email"
+                        placeholder="Add by email (no workspace invite needed)"
+                        value={addMemberEmail}
+                        onChange={e => setAddMemberEmail(e.target.value)}
+                        className="flex-1 min-w-[180px] px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs"
+                      />
                       <select
                         value={addMemberId}
                         onChange={e => setAddMemberId(e.target.value)}
-                        className="flex-1 min-w-[160px] px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs"
+                        className="min-w-[150px] px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs"
                       >
-                        <option value="">Select workspace member…</option>
+                        <option value="">Or workspace member…</option>
                         {members
                           .filter(wm => !activeGroup.members?.some(gm => gm.auth_user_id === wm.auth_user_id))
                           .map(wm => (
@@ -533,9 +649,42 @@ export default function WorkspaceGroupsTab({ workspaceId, members, isWorkspaceAd
                         onChange={e => setAddMemberGB(e.target.value)}
                         className="w-24 px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs"
                       />
-                      <button type="submit" disabled={!addMemberId} className="px-3.5 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold disabled:opacity-50">
+                      <button type="submit" disabled={!addMemberId && !addMemberEmail.trim()} className="px-3.5 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold disabled:opacity-50">
                         + Add
                       </button>
+                    </form>
+                  )}
+
+                  {/* Request Group Admin Change (only for Group Admin who is NOT the group creator) */}
+                  {isCurrentGroupAdmin && !isGroupCreator && (
+                    <form onSubmit={handleSubmitAdminRequest} className="mt-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                        Request New Group Admin (sent to Group Creator)
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <input
+                          type="email"
+                          required
+                          placeholder="New Group Admin email"
+                          value={reqTargetEmail}
+                          onChange={e => setReqTargetEmail(e.target.value)}
+                          className="flex-1 min-w-[180px] px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Reason / note (optional)"
+                          value={reqNote}
+                          onChange={e => setReqNote(e.target.value)}
+                          className="flex-1 min-w-[140px] px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs"
+                        />
+                        <button
+                          type="submit"
+                          disabled={submittingReq || !reqTargetEmail.trim()}
+                          className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold disabled:opacity-50"
+                        >
+                          {submittingReq ? 'Sending…' : 'Request Change'}
+                        </button>
+                      </div>
                     </form>
                   )}
                 </div>

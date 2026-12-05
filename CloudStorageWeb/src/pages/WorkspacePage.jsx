@@ -195,7 +195,11 @@ export default function WorkspacePage() {
         workspacesApi.getMembers(id).catch(() => ({ data: { data: [] } })),
         membersApi.getRoles(id).catch(() => ({ data: { data: [] } })),
       ]);
-      setWorkspace(wsRes.data?.data);
+      const wsData = wsRes.data?.data;
+      setWorkspace(wsData);
+      if (wsData?.is_group_only) {
+        setActiveTab('groups');
+      }
       setDevices(devRes.data?.data || []);
       setMembers(memRes.data?.data || []);
       setRoles(roleRes.data?.data || []);
@@ -348,6 +352,15 @@ export default function WorkspacePage() {
       setMembers(prev => prev.filter(m => m.auth_user_id !== authUserId));
     } catch (e) {
       alert(e.response?.data?.message || 'Failed to revoke invite');
+    }
+  };
+
+  const handleTogglePolicy = async (key, nextVal) => {
+    try {
+      const res = await workspacesApi.updatePolicies(id, { [key]: nextVal });
+      if (res.data?.data) setWorkspace(prev => ({ ...prev, policy_settings: res.data.data.policy_settings }));
+    } catch (e) {
+      alert(e.response?.data?.message || 'Failed to update policy');
     }
   };
 
@@ -737,6 +750,35 @@ export default function WorkspacePage() {
                     </div>
                   )}
                 </div>
+
+                {isOwner && (
+                  <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                      <div className="text-xs font-bold text-slate-900 dark:text-slate-100">Security & Policy Guardrails</div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">Enforce workspace-wide sharing and authentication rules</div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-4 text-xs">
+                      {[
+                        { key: 'allow_external_sharing', label: 'Allow External Sharing', def: true },
+                        { key: 'disable_public_links_for_viewers', label: 'Block Public Links for Viewers', def: false },
+                        { key: 'require_2fa_for_admins', label: 'Require 2FA for Admins', def: false },
+                      ].map(pol => {
+                        const checked = workspace?.policy_settings?.[pol.key] !== undefined ? !!workspace.policy_settings[pol.key] : pol.def;
+                        return (
+                          <label key={pol.key} className="inline-flex items-center gap-2 cursor-pointer text-slate-700 dark:text-slate-300 font-medium">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={e => handleTogglePolicy(pol.key, e.target.checked)}
+                              className="w-4 h-4 accent-blue-600 rounded"
+                            />
+                            <span>{pol.label}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {filteredMembers.length === 0 ? (
                   <div className="text-center py-16 px-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-2">

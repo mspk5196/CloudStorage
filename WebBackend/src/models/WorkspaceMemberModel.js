@@ -113,7 +113,7 @@ export const WorkspaceMemberModel = {
     const result = await pool.query(`
       UPDATE workspace_members 
       SET auth_user_id = $1 
-      WHERE auth_user_id = $2
+      WHERE (auth_user_id = $2 OR lower(email) = lower($2)) AND auth_user_id <> $1
     `, [authUserId, email]);
     
     // Also reconcile roles just in case
@@ -121,6 +121,19 @@ export const WorkspaceMemberModel = {
       UPDATE roles 
       SET created_by_auth_user_id = $1 
       WHERE created_by_auth_user_id = $2
+    `, [authUserId, email]);
+
+    // Also reconcile group memberships & admin requests added by email
+    await pool.query(`
+      UPDATE workspace_group_members
+      SET auth_user_id = $1
+      WHERE (lower(auth_user_id) = lower($2) OR lower(email) = lower($2)) AND auth_user_id <> $1
+    `, [authUserId, email]);
+
+    await pool.query(`
+      UPDATE group_admin_requests
+      SET target_auth_user_id = $1
+      WHERE lower(target_email) = lower($2) AND (target_auth_user_id IS NULL OR target_auth_user_id <> $1)
     `, [authUserId, email]);
     
     return result.rowCount;

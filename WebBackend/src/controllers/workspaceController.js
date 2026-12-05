@@ -385,3 +385,30 @@ export const cancelWorkspaceTask = async (req, res) => {
     return res.status(500).json({ success: false, message: 'Failed to cancel task' });
   }
 };
+
+export const updatePolicies = async (req, res) => {
+  try {
+    const authUserId = getAuthUserId(req);
+    const ws = await WorkspaceModel.getById(req.params.id, authUserId);
+    if (!ws) return res.status(404).json({ success: false, message: 'Workspace not found' });
+    if (!ws.is_owner) return res.status(403).json({ success: false, message: 'Only the workspace owner can update policies' });
+
+    const { allow_external_sharing, disable_public_links_for_viewers, require_2fa_for_admins } = req.body;
+    const nextPolicies = {
+      ...(ws.policy_settings || {}),
+      ...(allow_external_sharing !== undefined ? { allow_external_sharing: !!allow_external_sharing } : {}),
+      ...(disable_public_links_for_viewers !== undefined ? { disable_public_links_for_viewers: !!disable_public_links_for_viewers } : {}),
+      ...(require_2fa_for_admins !== undefined ? { require_2fa_for_admins: !!require_2fa_for_admins } : {}),
+    };
+
+    const { rows: [updated] } = await pool.query(
+      'UPDATE workspaces SET policy_settings = $1 WHERE id = $2 RETURNING *',
+      [JSON.stringify(nextPolicies), ws.id]
+    );
+
+    return res.json({ success: true, data: updated, message: 'Workspace policies updated' });
+  } catch (err) {
+    console.error('Update policies error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to update policies' });
+  }
+};

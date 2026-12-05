@@ -4,6 +4,7 @@ import authclient from '../auth/authClient.js';
 import pool from '../config/db.js';
 import crypto from 'crypto';
 import emailClient from '../services/emailClient.js';
+import { logWorkspaceEvent } from '../utils/auditHelper.js';
 import {
   assertCapability,
   getAuthUserId,
@@ -151,6 +152,14 @@ export const changeMemberRole = async (req, res) => {
       roleId
     );
     if (!updated) return res.status(404).json({ success: false, message: 'Member not found' });
+    await logWorkspaceEvent({
+      workspaceId: req.params.workspaceId,
+      authUserId: ctx.authUserId,
+      action: 'CHANGE_MEMBER_ROLE',
+      itemType: 'member',
+      itemName: req.params.authUserId,
+      details: { roleId },
+    });
     return res.json({ success: true, message: 'Member role updated' });
   } catch (err) {
     console.error('[Members] Role change error:', err);
@@ -312,6 +321,15 @@ export const updateStorageLimit = async (req, res) => {
     if (rowCount === 0) {
       return res.status(404).json({ success: false, message: 'Member not found' });
     }
+
+    await logWorkspaceEvent({
+      workspaceId: req.params.workspaceId,
+      authUserId: ctx.authUserId,
+      action: 'UPDATE_MEMBER_QUOTA',
+      itemType: 'member',
+      itemName: req.params.authUserId,
+      details: { storageLimitBytes: limit },
+    });
 
     return res.json({ success: true, message: 'Member storage limit updated' });
   } catch (err) {

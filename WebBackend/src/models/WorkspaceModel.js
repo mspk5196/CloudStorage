@@ -3,38 +3,61 @@ import { v4 as uuidv4 } from 'uuid';
 
 export const WorkspaceModel = {
 
-  /** Get all workspaces where user is owner OR member */
+  /** Get all workspaces where user is owner, direct member, OR group-only member */
   async getByUser(authUserId) {
     const { rows: rows } = await pool.query(`
       SELECT DISTINCT w.*,
         (w.owner_auth_user_id = $1) AS is_owner,
         wm.role_id,
-        r.name AS role_name
+        COALESCE(r.name, CASE WHEN w.owner_auth_user_id = $1 THEN 'Owner' ELSE 'Group Member' END) AS role_name,
+        (w.owner_auth_user_id <> $1 AND wm.auth_user_id IS NULL) AS is_group_only
       FROM workspaces w
       LEFT JOIN workspace_members wm
-        ON wm.workspace_id = w.id AND wm.auth_user_id = $2
+        ON wm.workspace_id = w.id AND wm.auth_user_id = $1
       LEFT JOIN roles r ON r.id = wm.role_id
-      WHERE (w.status IS DISTINCT FROM 'DELETED') AND (w.owner_auth_user_id = $3 OR wm.auth_user_id = $4)
+      WHERE (w.status IS DISTINCT FROM 'DELETED')
+        AND (
+          w.owner_auth_user_id = $1
+          OR wm.auth_user_id = $1
+          OR EXISTS (
+            SELECT 1 FROM workspace_group_members wgm
+            JOIN workspace_groups wg ON wg.id = wgm.group_id
+            WHERE wg.workspace_id = w.id AND wgm.auth_user_id = $1
+              AND (wgm.expires_at IS NULL OR wgm.expires_at > NOW())
+          )
+        )
       ORDER BY w.created_at DESC
-    `, [authUserId, authUserId, authUserId, authUserId]);
+    `, [authUserId]);
     return rows;
   },
 
-  /** Get single workspace (with ownership/membership check) */
+  /** Get single workspace (with ownership, direct membership, OR group membership check) */
   async getById(id, authUserId) {
     if (!id || id === 'undefined' || id === 'null') return null;
     const isNum = /^\d+$/.test(String(id).trim());
     const whereMatch = isNum ? 'w.id = $2' : 'w.uuid = $2';
     const { rows: [row] } = await pool.query(`
       SELECT w.*,
-        (w.owner_auth_user_id = $1) AS is_owner
+        (w.owner_auth_user_id = $1) AS is_owner,
+        (w.owner_auth_user_id <> $1 AND NOT EXISTS (
+          SELECT 1 FROM workspace_members wm WHERE wm.workspace_id = w.id AND wm.auth_user_id = $1
+        )) AS is_group_only
       FROM workspaces w
       WHERE ${whereMatch} AND w.status IS DISTINCT FROM 'DELETED'
-        AND (w.owner_auth_user_id = $3 OR EXISTS (
-          SELECT 1 FROM workspace_members wm
-          WHERE wm.workspace_id = w.id AND wm.auth_user_id = $4
-        ))
-    `, [authUserId, isNum ? Number(id) : String(id).trim(), authUserId, authUserId]);
+        AND (
+          w.owner_auth_user_id = $1
+          OR EXISTS (
+            SELECT 1 FROM workspace_members wm
+            WHERE wm.workspace_id = w.id AND wm.auth_user_id = $1
+          )
+          OR EXISTS (
+            SELECT 1 FROM workspace_group_members wgm
+            JOIN workspace_groups wg ON wg.id = wgm.group_id
+            WHERE wg.workspace_id = w.id AND wgm.auth_user_id = $1
+              AND (wgm.expires_at IS NULL OR wgm.expires_at > NOW())
+          )
+        )
+    `, [authUserId, isNum ? Number(id) : String(id).trim()]);
     return row || null;
   },
 

@@ -278,4 +278,35 @@ export const workspaceService = {
         }
         return res;
     },
+
+    createAdminRequest: async (workspaceId, groupId, targetEmail, note = null) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/groups/${groupId}/admin-requests`, {
+            method: 'POST',
+            body: JSON.stringify({ targetEmail, note }),
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to submit admin request');
+        }
+        return res.data;
+    },
+
+    listAdminRequests: async (workspaceId) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/groups/admin-requests`);
+        if (!response.ok) return [];
+        const res = await response.json();
+        return res.data || [];
+    },
+
+    reviewAdminRequest: async (workspaceId, requestId, action, note = null) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/groups/admin-requests/${requestId}/review`, {
+            method: 'POST',
+            body: JSON.stringify({ action, note }),
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to review admin request');
+        }
+        return res.data;
+    },
 };

@@ -1027,6 +1027,11 @@ export default function FileBrowserPage() {
                         <td className="px-5 py-3.5 text-slate-400">—</td>
                         <td className="px-5 py-3.5 text-right">
                           <div className="flex items-center justify-end gap-1.5" onClick={e => e.stopPropagation()}>
+                            {(isOwner || f.accessLevel === 'FULL') && (
+                              <button onClick={() => setAclItem({ data: f, type: 'folder' })} className="p-1.5 text-slate-400 hover:text-blue-500 transition-colors cursor-pointer" title="Folder Permissions & Share">
+                                <ShieldIcon />
+                              </button>
+                            )}
                             {(isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && (
                               <button onClick={() => openMoveItem(f, 'folder')} className="p-1.5 text-slate-400 hover:text-slate-200 transition-colors" title="Move Folder">
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 8L22 12L18 16"/><path d="M2 12H22"/></svg>
@@ -1077,7 +1082,7 @@ export default function FileBrowserPage() {
                         </td>
                         <td className="px-5 py-3 text-right">
                           <div className="flex items-center justify-end gap-1.5">
-                            {isOwner && (
+                            {(isOwner || f.accessLevel === 'FULL') && (
                               <button onClick={() => setAclItem({ data: f, type: 'file' })} className="p-1.5 text-slate-400 hover:text-blue-500 transition-colors cursor-pointer" title="Share">
                                 <ShieldIcon />
                               </button>

@@ -159,9 +159,31 @@ export const ACLModel = {
   },
 
   /**
+   * Walk up the folder tree to find the closest owning group (for isolated group folders/subgroups).
+   * Returns groupId (integer) or null if the folder is a normal workspace folder.
+   */
+  async getOwningGroupId(folderId) {
+    let currentId = folderId;
+    let depth = 0;
+    while (currentId && depth < 50) {
+      const { rows: [row] } = await pool.query(
+        'SELECT parent_folder_id, owner_group_id FROM folders WHERE id = $1',
+        [currentId]
+      );
+      if (!row) return null;
+      if (row.owner_group_id) return row.owner_group_id;
+      currentId = row.parent_folder_id;
+      depth++;
+    }
+    return null;
+  },
+
+  /**
    * Check access with inheritance.
    * Resolution order:
-   * 1. Workspace owner -> FULL
+   * 0. If folder belongs to an isolated group (owner_group_id), ONLY members of that exact group
+   *    (GROUP_ADMIN = FULL, MEMBER = explicit/group ACL or READ) can access it — NOT workspace owner/admin/direct members.
+   * 1. Workspace owner -> FULL (for non-group folders)
    * 2. Walk up folder tree:
    *    - User explicit DENY -> false
    *    - User explicit grant -> true (or false if lower than required)
@@ -174,6 +196,41 @@ export const ACLModel = {
     const required = levelRank[requiredLevel] || 1;
     const uid = authUserId ? String(authUserId) : '';
     const email = userEmail ? String(userEmail).trim() : '';
+
+    // 0. Strict Group Isolation check
+    if (folderId) {
+      const owningGroupId = await this.getOwningGroupId(folderId);
+      if (owningGroupId) {
+        const { rows: [gm] } = await pool.query(`
+          SELECT role FROM workspace_group_members
+          WHERE group_id = $1
+            AND (
+              ($2 <> '' AND (auth_user_id = $2 OR lower(auth_user_id) = lower($2)))
+              OR ($3 <> '' AND lower(email) = lower($3))
+            )
+            AND (expires_at IS NULL OR expires_at > NOW())
+          LIMIT 1
+        `, [owningGroupId, uid, email]);
+        if (!gm) return false; // Blocked even for workspace owner/admin & parent group members
+        if (gm.role === 'GROUP_ADMIN') return true;
+
+        // Check explicit user ACL or group ACL on folder tree up to group root
+        let cur = folderId;
+        while (cur) {
+          const explicit = await this.checkAccess(cur, uid, email, requiredLevel);
+          if (explicit?.denied) return false;
+          if (explicit) return true;
+          const groupStatus = await this.checkGroupAccess('folder', cur, uid, email, requiredLevel);
+          if (groupStatus === 'DENIED') return false;
+          if (groupStatus === 'GRANTED') return true;
+          const { rows: [f] } = await pool.query('SELECT parent_folder_id, owner_group_id FROM folders WHERE id = $1', [cur]);
+          if (!f || f.owner_group_id === owningGroupId) break;
+          cur = f.parent_folder_id;
+        }
+        // Group MEMBER default inside their own group is READ
+        return 1 >= required;
+      }
+    }
 
     // Check if they are a workspace member and if their status is INACTIVE or expired
     if (uid) {
@@ -257,6 +314,17 @@ export const ACLModel = {
   async checkFileInheritedAccess(fileId, folderId, workspaceId, authUserId, userEmail, requiredLevel) {
     const uid = authUserId ? String(authUserId) : '';
     const email = userEmail ? String(userEmail).trim() : '';
+
+    // 0. If file is inside an isolated group folder, enforce strict group isolation
+    if (folderId) {
+      const owningGroupId = await this.getOwningGroupId(folderId);
+      if (owningGroupId) {
+        const explicitFile = await this.checkFileAccess(fileId, uid, email, requiredLevel);
+        if (explicitFile?.denied) return false;
+        if (explicitFile) return true;
+        return await this.checkInheritedAccess(folderId, workspaceId, uid, email, requiredLevel);
+      }
+    }
 
     // 1. Check workspace owner
     const { rows: [ws] } = await pool.query('SELECT owner_auth_user_id FROM workspaces WHERE id = $1', [workspaceId]);

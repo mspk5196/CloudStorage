@@ -11,6 +11,7 @@ router.get('/', workspaceController.getWorkspaces);
 router.post('/', workspaceController.createWorkspace);
 router.get('/:id', workspaceController.getWorkspaceById);
 router.patch('/:id', workspaceController.updateWorkspace);
+router.patch('/:id/policies', workspaceController.updatePolicies);
 router.delete('/:id', workspaceController.deleteWorkspace);
 router.post('/:id/delete-request', workspaceController.requestWorkspaceDeletion);
 router.post('/:id/delete-confirm', workspaceController.confirmWorkspaceDeletion);
