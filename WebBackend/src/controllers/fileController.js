@@ -326,7 +326,7 @@ export const downloadFile = async (req, res) => {
     }
 
     const userEmail = getUserEmail(req);
-    const hasAccess = await ACLModel.checkInheritedAccess(file.folder_id || null, req.params.workspaceId, authUserId, userEmail, 'READ');
+    const hasAccess = await ACLModel.checkFileInheritedAccess(file.id, file.folder_id || null, req.params.workspaceId, authUserId, userEmail, 'READ');
     if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: READ access required' });
 
     const tempPath = path.join(os.tmpdir(), `cloudstorage_dl_${Date.now()}_${file.id}`);
@@ -648,7 +648,7 @@ export const renameFile = async (req, res) => {
     if (!file) return res.status(404).json({ success: false, message: 'File not found' });
 
     const userEmail = getUserEmail(req);
-    const hasAccess = await ACLModel.checkInheritedAccess(file.folder_id || null, req.params.workspaceId, authUserId, userEmail, 'WRITE');
+    const hasAccess = await ACLModel.checkFileInheritedAccess(file.id, file.folder_id || null, req.params.workspaceId, authUserId, userEmail, 'WRITE');
     if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: WRITE access required' });
 
     await FileModel.rename(file.id, req.params.workspaceId, name);

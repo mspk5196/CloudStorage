@@ -730,24 +730,14 @@ export default function SettingsPage() {
           </div>
         </SettingsSection>
 
-        {/* ── Account Info (read-only) ─────────────────────────────────── */}
-        <SettingsSection title="Account Info" description="Read-only account details" icon={<InfoIcon />}>
-          {[
-            { label: 'Auth User ID',    value: user?.id || user?.auth_user_id || user?.user_id || '—' },
-            { label: 'Account Status',  value: 'Active' },
-            { label: 'Auth Provider',   value: 'MSPK Auth Service (authservices.mspkapps.in)' },
-          ].map(row => (
-            <div key={row.label} style={{
-              display: 'grid', gridTemplateColumns: '180px 1fr', gap: 16,
-              padding: '12px 0', borderBottom: '1px solid var(--border-default)',
-            }}>
-              <span style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', fontWeight: 500 }}>{row.label}</span>
-              <span style={{ fontSize: '0.875rem', color: 'var(--text-primary)', fontFamily: 'monospace', wordBreak: 'break-all' }}>
-                {row.value}
-              </span>
-            </div>
-          ))}
-        </SettingsSection>
+        {/* ── Branding Footer ─────────────────────────────────────────── */}
+        <div style={{
+          display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10,
+          padding: '18px 0 8px', color: 'var(--text-muted)', fontSize: '0.8125rem'
+        }}>
+          <img src="/logo.png" alt="MyStor" style={{ width: 24, height: 24, borderRadius: 6 }} />
+          <span><strong style={{ color: 'var(--text-primary)' }}>MyStor</strong> • Developed by <strong>MSPK Apps</strong></span>
+        </div>
 
       {/* ── MFA Setup Modal ─────────────────────────────────────────── */}
       {setupModalOpen && (

@@ -504,53 +504,6 @@ export default function SettingsPage() {
                     </View>
                 </View>
 
-                {/* ── 5. Account Info (Mirroring Web) ── */}
-                <View style={styles.sectionCard}>
-                    <View style={styles.sectionHeader}>
-                        <View style={styles.sectionIconBox}>
-                            <Icon name="information-outline" size={20} color={themeColors.primary} />
-                        </View>
-                        <View style={styles.sectionHeaderTextGroup}>
-                            <Text style={styles.sectionTitle}>Account Info</Text>
-                            <Text style={styles.sectionDesc}>Read-only platform details</Text>
-                        </View>
-                    </View>
-
-                    <View style={styles.sectionBody}>
-                        <View style={styles.metaRow}>
-                            <Text style={styles.metaLabel}>Account ID</Text>
-                            <TouchableOpacity
-                                style={styles.copyBox}
-                                onPress={handleCopyAccountId}
-                                activeOpacity={0.7}
-                            >
-                                <Text style={styles.copyBoxText} numberOfLines={1}>
-                                    {accountId.length > 18 ? `${accountId.substring(0, 16)}...` : accountId}
-                                </Text>
-                                <Icon
-                                    name={copiedId ? 'check' : 'content-copy'}
-                                    size={13}
-                                    color={copiedId ? '#10b981' : themeColors.primary}
-                                />
-                            </TouchableOpacity>
-                        </View>
-
-                        <View style={styles.divider} />
-
-                        <View style={styles.metaRow}>
-                            <Text style={styles.metaLabel}>Auth Provider</Text>
-                            <Text style={styles.metaValue}>MSPK Auth Service</Text>
-                        </View>
-
-                        <View style={styles.divider} />
-
-                        <View style={styles.metaRow}>
-                            <Text style={styles.metaLabel}>Cloud Service</Text>
-                            <Text style={styles.metaValue}>MyStor Cloud v1.0</Text>
-                        </View>
-                    </View>
-                </View>
-
                 {/* ── 6. App Appearance (Theme Mode) ── */}
                 <View style={styles.sectionCard}>
                     <View style={styles.sectionHeader}>
@@ -622,6 +575,21 @@ export default function SettingsPage() {
                     <Icon name="logout-variant" size={18} color="#ef4444" />
                     <Text style={styles.logoutBtnText}>Sign Out of MyStor</Text>
                 </TouchableOpacity>
+
+                {/* ── Branding Footer ── */}
+                <View style={{ alignItems: 'center', paddingVertical: 20, gap: 6 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        <Image
+                            source={require('../../assets/logo.png')}
+                            style={{ width: 22, height: 22, borderRadius: 6 }}
+                            resizeMode="contain"
+                        />
+                        <Text style={{ fontSize: 13, fontWeight: '700', color: themeColors.text }}>MyStor</Text>
+                    </View>
+                    <Text style={{ fontSize: 11, color: themeColors.textMuted }}>
+                        Developed by MSPK Apps
+                    </Text>
+                </View>
             </ScrollView>
 
             {/* In-App Update Modal */}

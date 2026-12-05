@@ -571,8 +571,13 @@ export default function WorkspacePage({ navigation }) {
                                 </TouchableOpacity>
                             </View>
 
-                            {/* Navigation Tabs (Overview, Members, Devices, Settings) */}
-                            <View style={styles.tabBar}>
+                            {/* Navigation Tabs (Overview, Members, Groups, Devices, Settings) */}
+                            <ScrollView
+                                horizontal
+                                showsHorizontalScrollIndicator={false}
+                                style={{ flexGrow: 0, borderBottomWidth: 1, borderBottomColor: themeColors.border }}
+                                contentContainerStyle={styles.tabBar}
+                            >
                                 <TouchableOpacity
                                     style={[styles.tabItem, manageTab === 'overview' && styles.activeTabItem]}
                                     onPress={() => setManageTab('overview')}
@@ -642,7 +647,7 @@ export default function WorkspacePage({ navigation }) {
                                         Settings
                                     </Text>
                                 </TouchableOpacity>
-                            </View>
+                            </ScrollView>
 
                             {/* Tab Content */}
                             <ScrollView
@@ -1103,21 +1108,24 @@ export default function WorkspacePage({ navigation }) {
 
             {/* Member Quota Edit Modal */}
             <Modal visible={!!quotaMember} transparent animationType="fade" onRequestClose={() => setQuotaMember(null)}>
-                <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.dialogBackdrop}>
+                <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={[styles.modalOverlay, { justifyContent: 'center' }]}>
                     <View style={styles.dialogCard}>
                         <Text style={styles.dialogTitle}>Edit Storage Quota</Text>
-                        <Text style={[styles.emptyText, { marginBottom: 10 }]}>
+                        <Text style={[styles.emptyText, { textAlign: 'left', marginBottom: 12 }]}>
                             {quotaMember?.name || quotaMember?.email} (leave empty for unlimited)
                         </Text>
-                        <TextInput
-                            style={styles.input}
-                            placeholder="Storage limit in GB (e.g. 10)"
-                            placeholderTextColor={themeColors.textMuted}
-                            keyboardType="decimal-pad"
-                            value={quotaInputGB}
-                            onChangeText={setQuotaInputGB}
-                        />
-                        <View style={styles.dialogActions}>
+                        <View style={styles.inputGroup}>
+                            <Text style={styles.inputLabel}>Storage Limit (GB)</Text>
+                            <TextInput
+                                style={styles.textInput}
+                                placeholder="e.g. 10"
+                                placeholderTextColor={themeColors.textMuted}
+                                keyboardType="decimal-pad"
+                                value={quotaInputGB}
+                                onChangeText={setQuotaInputGB}
+                            />
+                        </View>
+                        <View style={styles.dialogBtnRow}>
                             <TouchableOpacity style={styles.dialogCancelBtn} onPress={() => setQuotaMember(null)}>
                                 <Text style={styles.dialogCancelText}>Cancel</Text>
                             </TouchableOpacity>
@@ -1131,25 +1139,31 @@ export default function WorkspacePage({ navigation }) {
 
             {/* Create Group Modal */}
             <Modal visible={createGroupVisible} transparent animationType="fade" onRequestClose={() => setCreateGroupVisible(false)}>
-                <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.dialogBackdrop}>
+                <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={[styles.modalOverlay, { justifyContent: 'center' }]}>
                     <View style={styles.dialogCard}>
                         <Text style={styles.dialogTitle}>Create Group</Text>
-                        <TextInput
-                            style={styles.input}
-                            placeholder="Group name (e.g. Engineering)"
-                            placeholderTextColor={themeColors.textMuted}
-                            value={newGroupName}
-                            onChangeText={setNewGroupName}
-                        />
-                        <TextInput
-                            style={styles.input}
-                            placeholder="Storage pool in GB (optional)"
-                            placeholderTextColor={themeColors.textMuted}
-                            keyboardType="decimal-pad"
-                            value={newGroupPoolGB}
-                            onChangeText={setNewGroupPoolGB}
-                        />
-                        <View style={styles.dialogActions}>
+                        <View style={styles.inputGroup}>
+                            <Text style={styles.inputLabel}>Group Name</Text>
+                            <TextInput
+                                style={styles.textInput}
+                                placeholder="e.g. Engineering"
+                                placeholderTextColor={themeColors.textMuted}
+                                value={newGroupName}
+                                onChangeText={setNewGroupName}
+                            />
+                        </View>
+                        <View style={styles.inputGroup}>
+                            <Text style={styles.inputLabel}>Storage Pool (GB, optional)</Text>
+                            <TextInput
+                                style={styles.textInput}
+                                placeholder="Leave empty for unlimited"
+                                placeholderTextColor={themeColors.textMuted}
+                                keyboardType="decimal-pad"
+                                value={newGroupPoolGB}
+                                onChangeText={setNewGroupPoolGB}
+                            />
+                        </View>
+                        <View style={styles.dialogBtnRow}>
                             <TouchableOpacity style={styles.dialogCancelBtn} onPress={() => setCreateGroupVisible(false)}>
                                 <Text style={styles.dialogCancelText}>Cancel</Text>
                             </TouchableOpacity>

@@ -27,7 +27,6 @@ import CreateFolderModal from '../../components/CreateFolderModal';
 import UploadFileModal from '../../components/UploadFileModal';
 import RenameModal from '../../components/RenameModal';
 import ShareModal from '../../components/ShareModal';
-import FileViewerModal from '../../components/FileViewerModal';
 
 export function getFileIconMeta(item) {
     if (item.isFolder) {
@@ -96,7 +95,6 @@ export default function FileBrowserPage({ route, navigation }) {
     const [createFolderVisible, setCreateFolderVisible] = useState(false);
     const [uploadFileVisible, setUploadFileVisible] = useState(false);
     const [renameTarget, setRenameTarget] = useState(null);
-    const [viewingFile, setViewingFile] = useState(null);
     const [activeDownload, setActiveDownload] = useState(null); // { downloadId, name }
     const downloadTimerRef = useRef(null);
 
@@ -205,22 +203,6 @@ export default function FileBrowserPage({ route, navigation }) {
         } finally {
             setOpeningFile(null);
         }
-    };
-
-    // ── In-App File Preview ──
-    const handlePreviewInApp = (file) => {
-        if (!hasOnlineDevice) {
-            Alert.alert(
-                'Storage Device Offline',
-                'The host storage connector is offline. File preview requires an active connector running on your host machine. Do you want to try anyway?',
-                [
-                    { text: 'Cancel', style: 'cancel' },
-                    { text: 'Try Anyway', onPress: () => setViewingFile(file) }
-                ]
-            );
-            return;
-        }
-        setViewingFile(file);
     };
 
     // ── Download File ──
@@ -874,24 +856,6 @@ export default function FileBrowserPage({ route, navigation }) {
                                 </TouchableOpacity>
                             )}
 
-                            {/* File-Only: Quick In-App Preview */}
-                            {!actionItem?.isFolder && (
-                                <TouchableOpacity
-                                    style={styles.sheetActionRow}
-                                    onPress={() => {
-                                        const target = actionItem;
-                                        setActionItem(null);
-                                        handlePreviewInApp(target);
-                                    }}
-                                >
-                                    <Icon name="eye-outline" size={22} color="#8b5cf6" style={styles.sheetActionIcon} />
-                                    <View style={styles.sheetActionTextGroup}>
-                                        <Text style={styles.sheetActionLabel}>Preview in App</Text>
-                                        <Text style={styles.sheetActionSub}>In-app viewer & text reader</Text>
-                                    </View>
-                                </TouchableOpacity>
-                            )}
-
                             {/* Share & Permissions (Files and Folders) */}
                             <TouchableOpacity
                                 style={styles.sheetActionRow}
@@ -1083,15 +1047,6 @@ export default function FileBrowserPage({ route, navigation }) {
                 item={shareTarget}
                 workspaceId={selectedWorkspace?.id}
                 onClose={() => setShareTarget(null)}
-                themeColors={themeColors}
-            />
-
-            {/* In-App File Viewer Modal */}
-            <FileViewerModal
-                visible={!!viewingFile}
-                file={viewingFile}
-                workspaceId={selectedWorkspace?.id}
-                onClose={() => setViewingFile(null)}
                 themeColors={themeColors}
             />
 

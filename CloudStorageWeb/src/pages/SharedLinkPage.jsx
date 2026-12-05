@@ -441,12 +441,10 @@ export default function SharedLinkPage() {
       {/* Top Bar */}
       <header className="border-b border-slate-800/80 bg-slate-900/70 backdrop-blur px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white font-bold text-sm">
-            M
-          </div>
+          <img src="/logo.png" alt="MyStor" className="w-8 h-8 rounded-lg object-contain" />
           <div>
-            <div className="text-sm font-bold text-white leading-tight">MSPK Cloud Storage</div>
-            <div className="text-[11px] text-slate-400">Shared {type === 'folder' ? 'Folder' : 'File'}</div>
+            <div className="text-sm font-bold text-white leading-tight">MyStor</div>
+            <div className="text-[11px] text-slate-400">Developed by MSPK Apps • Shared {type === 'folder' ? 'Folder' : 'File'}</div>
           </div>
         </div>
         <div className="flex items-center gap-2">
