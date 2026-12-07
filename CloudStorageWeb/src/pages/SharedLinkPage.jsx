@@ -2,6 +2,17 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../api/auth.js';
 import { filesApi } from '../api/files.js';
+import {
+  Card,
+  Button,
+  IconButton,
+  Input,
+  Checkbox,
+  StatusPill,
+  Modal,
+  ConfirmDialog,
+  ThemeToggle,
+} from '../components/ui/index.js';
 
 function formatBytes(bytes) {
   if (!bytes) return '0 B';
@@ -13,12 +24,12 @@ function formatBytes(bytes) {
 function formatExpiry(expiresAt) {
   if (!expiresAt) return null;
   const diff = new Date(expiresAt).getTime() - Date.now();
-  if (diff <= 0) return { label: 'Expired', tone: '#ef4444' };
+  if (diff <= 0) return { label: 'Expired', variant: 'danger' };
   const hours = Math.floor(diff / (1000 * 60 * 60));
   const days = Math.floor(hours / 24);
-  if (hours < 24) return { label: `Expires in ${Math.max(1, hours)}h`, tone: '#ef4444' };
-  if (days <= 7) return { label: `Expires in ${days}d`, tone: '#f59e0b' };
-  return { label: `Expires ${new Date(expiresAt).toLocaleDateString()}`, tone: '#94a3b8' };
+  if (hours < 24) return { label: `Expires in ${Math.max(1, hours)}h`, variant: 'danger' };
+  if (days <= 7) return { label: `Expires in ${days}d`, variant: 'warning' };
+  return { label: `Expires ${new Date(expiresAt).toLocaleDateString()}`, variant: 'neutral' };
 }
 
 function getPreviewKind(file) {
@@ -34,10 +45,10 @@ function getPreviewKind(file) {
 }
 
 const ACCESS_META = {
-  READ: { label: 'Viewer', bg: 'rgba(59,130,246,0.14)', color: '#60a5fa', border: 'rgba(59,130,246,0.35)' },
-  WRITE: { label: 'Editor', bg: 'rgba(245,158,11,0.14)', color: '#fbbf24', border: 'rgba(245,158,11,0.35)' },
-  FULL: { label: 'Full Access', bg: 'rgba(16,185,129,0.14)', color: '#34d399', border: 'rgba(16,185,129,0.35)' },
-  OWNER: { label: 'Owner', bg: 'rgba(139,92,246,0.14)', color: '#a78bfa', border: 'rgba(139,92,246,0.35)' },
+  READ: { label: 'Viewer', variant: 'info' },
+  WRITE: { label: 'Editor', variant: 'warning' },
+  FULL: { label: 'Full Access', variant: 'success' },
+  OWNER: { label: 'Owner', variant: 'info' },
 };
 
 export default function SharedLinkPage() {
@@ -326,9 +337,9 @@ export default function SharedLinkPage() {
   // Loading state
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-950 text-slate-300 flex items-center justify-center">
+      <div className="min-h-screen bg-app text-secondary flex items-center justify-center">
         <div className="text-center space-y-2">
-          <div className="w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full animate-spin mx-auto" />
+          <div className="w-8 h-8 border-2 border-accent border-t-transparent rounded-full animate-spin mx-auto" />
           <div className="text-sm">Loading shared {type}…</div>
         </div>
       </div>
@@ -338,42 +349,40 @@ export default function SharedLinkPage() {
   // Password gate
   if (needsPassword) {
     return (
-      <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
-        <form onSubmit={handlePasswordSubmit} className="bg-slate-900 border border-slate-800 rounded-2xl p-8 max-w-md w-full shadow-2xl space-y-5">
-          <div className="w-14 h-14 rounded-2xl bg-blue-500/15 border border-blue-500/30 text-blue-400 flex items-center justify-center mx-auto">
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />
-            </svg>
-          </div>
-          <div className="text-center">
-            <h2 className="text-lg font-bold text-white">Password Protected</h2>
-            <p className="text-sm text-slate-400 mt-1">
-              {meta?.itemName ? `"${meta.itemName}"` : `This ${type}`} requires a password to open.
-            </p>
-            {meta?.workspaceName && (
-              <p className="text-xs text-slate-500 mt-1">Workspace: {meta.workspaceName}</p>
-            )}
-          </div>
-          {passwordError && (
-            <div className="text-xs text-red-400 bg-red-500/10 border border-red-500/30 rounded-lg px-3 py-2 text-center">
-              {passwordError}
+      <div className="min-h-screen bg-app text-primary flex items-center justify-center p-4">
+        <Card className="max-w-md w-full p-8">
+          <form onSubmit={handlePasswordSubmit} className="space-y-5">
+            <div className="w-14 h-14 rounded-card bg-accent-soft border border-border-focus text-accent-text flex items-center justify-center mx-auto">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                <rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />
+              </svg>
             </div>
-          )}
-          <input
-            type="password"
-            value={passwordInput}
-            onChange={e => setPasswordInput(e.target.value)}
-            placeholder="Enter link password"
-            autoFocus
-            className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-blue-500"
-          />
-          <button
-            type="submit"
-            className="w-full py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-semibold text-sm hover:opacity-95 transition"
-          >
-            Unlock {type === 'folder' ? 'Folder' : 'File'} →
-          </button>
-        </form>
+            <div className="text-center">
+              <h2 className="text-lg font-semibold text-primary m-0">Password Protected</h2>
+              <p className="text-sm text-secondary mt-1 mb-0">
+                {meta?.itemName ? `"${meta.itemName}"` : `This ${type}`} requires a password to open.
+              </p>
+              {meta?.workspaceName && (
+                <p className="text-xs text-muted mt-1 mb-0">Workspace: {meta.workspaceName}</p>
+              )}
+            </div>
+            {passwordError && (
+              <div className="text-xs text-pill-danger-text bg-pill-danger-bg border border-danger rounded-control px-3 py-2 text-center font-medium">
+                {passwordError}
+              </div>
+            )}
+            <Input
+              type="password"
+              value={passwordInput}
+              onChange={e => setPasswordInput(e.target.value)}
+              placeholder="Enter link password"
+              autoFocus
+            />
+            <Button type="submit" className="w-full">
+              Unlock {type === 'folder' ? 'Folder' : 'File'} →
+            </Button>
+          </form>
+        </Card>
       </div>
     );
   }
@@ -381,49 +390,43 @@ export default function SharedLinkPage() {
   // Restricted / Auth required
   if (needsAuth) {
     return (
-      <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 max-w-md w-full text-center shadow-2xl space-y-5">
-          <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-500 to-violet-600 text-white flex items-center justify-center mx-auto">
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <div className="min-h-screen bg-app text-primary flex items-center justify-center p-4">
+        <Card className="max-w-md w-full p-8 text-center space-y-5">
+          <div className="w-14 h-14 rounded-card bg-accent-soft text-accent-text flex items-center justify-center mx-auto border border-border-focus">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
               <rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />
             </svg>
           </div>
           <div>
-            <h2 className="text-lg font-bold text-white">
+            <h2 className="text-lg font-semibold text-primary m-0">
               {meta?.itemName ? meta.itemName : 'Sign in to access'}
             </h2>
             {meta?.workspaceName && (
-              <div className="text-xs text-blue-400 mt-1">Workspace: {meta.workspaceName}</div>
+              <div className="text-xs text-accent-text mt-1">Workspace: {meta.workspaceName}</div>
             )}
-            <p className="text-sm text-slate-400 mt-2">
+            <p className="text-sm text-secondary mt-2 mb-0">
               This {type} is restricted. Sign in with your MSPK account to view it.
             </p>
           </div>
-          <button
-            onClick={() => navigate(`/login?redirect=/shared/${type}/${shareId}`)}
-            className="w-full py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-violet-600 text-white font-semibold text-sm hover:opacity-95 transition"
-          >
+          <Button className="w-full" onClick={() => navigate(`/login?redirect=/shared/${type}/${shareId}`)}>
             Sign in with MSPK →
-          </button>
-        </div>
+          </Button>
+        </Card>
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
-        <div className="bg-slate-900 border border-red-500/30 rounded-2xl p-8 max-w-md w-full text-center space-y-4">
+      <div className="min-h-screen bg-app text-primary flex items-center justify-center p-4">
+        <Card className="border-danger max-w-md w-full p-8 text-center space-y-4">
           <div className="text-3xl">⚠️</div>
-          <h2 className="text-lg font-bold text-red-400">Access Unavailable</h2>
-          <p className="text-sm text-slate-400">{error}</p>
-          <button
-            onClick={() => navigate(isLoggedIn ? '/dashboard' : '/login')}
-            className="px-5 py-2 rounded-xl border border-slate-700 text-slate-300 text-sm hover:bg-slate-800 transition"
-          >
+          <h2 className="text-lg font-semibold text-pill-danger-text m-0">Access Unavailable</h2>
+          <p className="text-sm text-secondary m-0">{error}</p>
+          <Button variant="secondary" onClick={() => navigate(isLoggedIn ? '/dashboard' : '/login')}>
             {isLoggedIn ? 'Go to Dashboard' : 'Sign In'}
-          </button>
-        </div>
+          </Button>
+        </Card>
       </div>
     );
   }
@@ -437,38 +440,41 @@ export default function SharedLinkPage() {
   const dlCount = meta?.downloadCount ?? data.link_download_count ?? 0;
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
+    <div className="min-h-screen bg-app text-primary flex flex-col">
       {/* Top Bar */}
-      <header className="border-b border-slate-800/80 bg-slate-900/70 backdrop-blur px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
+      <header className="border-b border-border-topbar bg-topbar px-4 sm:px-6 h-14 flex items-center justify-between gap-4 sticky top-0 z-30">
         <div className="flex items-center gap-2.5">
-          <img src="/logo.png" alt="MyStor" className="w-8 h-8 rounded-lg object-contain" />
+          <img src="/logo.png" alt="MyStor" className="w-8 h-8 rounded-control object-contain" />
           <div>
-            <div className="text-sm font-bold text-white leading-tight">MyStor</div>
-            <div className="text-[11px] text-slate-400">Developed by MSPK Apps • Shared {type === 'folder' ? 'Folder' : 'File'}</div>
+            <div className="text-sm font-semibold text-primary leading-tight">MyStor</div>
+            <div className="text-[11px] text-muted">Developed by MSPK Apps • Shared {type === 'folder' ? 'Folder' : 'File'}</div>
           </div>
         </div>
         <div className="flex items-center gap-2">
+          <ThemeToggle />
           {isLoggedIn ? (
-            <button
+            <Button
+              size="sm"
               onClick={() => navigate(data.workspace_id ? `/workspaces/${data.workspace_id}/files` : '/shared')}
-              className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition"
             >
               Open in Files →
-            </button>
+            </Button>
           ) : (
             <>
-              <button
+              <Button
+                variant="secondary"
+                size="sm"
                 onClick={() => navigate(`/login?redirect=/shared/${type}/${shareId}`)}
-                className="px-3 py-1.5 rounded-lg border border-slate-700 text-slate-300 hover:bg-slate-800 text-xs font-medium transition"
               >
                 Sign In
-              </button>
-              <button
+              </Button>
+              <Button
+                size="sm"
                 onClick={() => navigate('/register')}
-                className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition hidden sm:inline-flex"
+                className="hidden sm:inline-flex"
               >
                 Sign up free
-              </button>
+              </Button>
             </>
           )}
         </div>
@@ -478,150 +484,146 @@ export default function SharedLinkPage() {
       <main className="flex-1 max-w-6xl w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Context Panel */}
         <aside className="lg:col-span-4 space-y-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+          <Card className="space-y-4">
             <div className="flex items-start gap-3.5">
-              <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-blue-500/20 to-indigo-500/20 border border-blue-500/30 flex items-center justify-center text-blue-400 shrink-0">
+              <div className="w-11 h-11 rounded-control bg-accent-soft border border-border-default flex items-center justify-center text-accent-text shrink-0">
                 {type === 'folder' ? (
-                  <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" />
                   </svg>
                 ) : (
-                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
                     <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" />
                   </svg>
                 )}
               </div>
               <div className="min-w-0 flex-1">
-                <h1 className="text-base font-bold text-white break-words">
+                <h1 className="text-base font-semibold text-primary break-words m-0">
                   {type === 'folder' ? data.name : data.file_name}
                 </h1>
                 {type === 'file' && (
-                  <p className="text-xs text-slate-400 mt-0.5">
+                  <p className="text-xs text-secondary mt-0.5 mb-0">
                     {formatBytes(data.file_size)} {data.file_extension ? `• ${data.file_extension.toUpperCase()}` : ''}
                   </p>
                 )}
               </div>
             </div>
 
-            <div className="border-t border-slate-800 pt-3.5 space-y-2.5 text-xs">
+            <div className="border-t border-border-row pt-3.5 space-y-2.5 text-xs">
               {meta?.workspaceName && (
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-400">Workspace</span>
-                  <span className="font-medium text-slate-200">{meta.workspaceName}</span>
+                  <span className="text-secondary">Workspace</span>
+                  <span className="font-medium text-primary">{meta.workspaceName}</span>
                 </div>
               )}
               <div className="flex items-center justify-between">
-                <span className="text-slate-400">Access Level</span>
-                <span
-                  className="px-2.5 py-0.5 rounded-full font-semibold"
-                  style={{ background: badge.bg, color: badge.color, border: `1px solid ${badge.border}` }}
-                >
-                  {badge.label}
-                </span>
+                <span className="text-secondary">Access Level</span>
+                <StatusPill variant={badge.variant}>{badge.label}</StatusPill>
               </div>
               {expiry && (
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-400">Validity</span>
-                  <span className="font-medium" style={{ color: expiry.tone }}>⏳ {expiry.label}</span>
+                  <span className="text-secondary">Validity</span>
+                  <StatusPill variant={expiry.variant}>⏳ {expiry.label}</StatusPill>
                 </div>
               )}
               {maxDl != null && (
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-400">Downloads</span>
-                  <span className="font-medium text-slate-200">{Math.max(0, maxDl - dlCount)} / {maxDl} left</span>
+                  <span className="text-secondary">Downloads</span>
+                  <span className="font-medium text-primary">{Math.max(0, maxDl - dlCount)} / {maxDl} left</span>
                 </div>
               )}
               {activePassword && (
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-400">Protection</span>
-                  <span className="text-emerald-400 font-medium">🔒 Unlocked</span>
+                  <span className="text-secondary">Protection</span>
+                  <span className="text-pill-success-text font-medium">🔒 Unlocked</span>
                 </div>
               )}
             </div>
 
             {type === 'file' && (
-              <button
+              <Button
                 onClick={() => handleDownload()}
-                disabled={downloading}
-                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-semibold text-sm flex items-center justify-center gap-2 hover:opacity-95 transition disabled:opacity-50"
+                loading={downloading}
+                className="w-full"
               >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" />
                 </svg>
                 {downloading ? 'Preparing download…' : 'Download File'}
-              </button>
+              </Button>
             )}
-          </div>
+          </Card>
         </aside>
 
         {/* Content Panel */}
         <section className="lg:col-span-8 space-y-4">
           {actionError && (
-            <div className="bg-red-500/10 border border-red-500/30 text-red-400 text-xs px-4 py-2.5 rounded-xl flex items-center justify-between">
+            <div className="bg-pill-danger-bg border border-danger text-pill-danger-text text-xs px-4 py-2.5 rounded-control flex items-center justify-between font-medium">
               <span>{actionError}</span>
-              <button onClick={() => setActionError('')} className="text-red-300 hover:text-white ml-3">✕</button>
+              <IconButton label="Dismiss error" size="sm" onClick={() => setActionError('')}>✕</IconButton>
             </div>
           )}
 
           {/* FILE PREVIEW */}
           {type === 'file' && (
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden min-h-[380px] flex flex-col">
-              <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between text-xs text-slate-400">
+            <Card padding="none" className="overflow-hidden min-h-[380px] flex flex-col">
+              <div className="px-4 py-3 border-b border-border-default flex items-center justify-between text-xs text-secondary bg-subtle">
                 <span>Preview</span>
-                <span className="truncate max-w-[260px] text-slate-300 font-medium">{data.file_name}</span>
+                <span className="truncate max-w-[260px] text-primary font-medium">{data.file_name}</span>
               </div>
-              <div className="flex-1 flex items-center justify-center p-4 bg-slate-950/60">
+              <div className="flex-1 flex items-center justify-center p-4 bg-app">
                 {fileKind === 'none' ? (
                   <div className="text-center space-y-3 py-12">
                     <div className="text-4xl">📄</div>
-                    <div className="text-sm text-slate-300 font-medium">Inline preview is not available for this file type</div>
-                    <button
-                      onClick={() => handleDownload()}
-                      disabled={downloading}
-                      className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
-                    >
+                    <div className="text-sm text-primary font-medium">Inline preview is not available for this file type</div>
+                    <Button size="sm" onClick={() => handleDownload()} disabled={downloading}>
                       Download to View
-                    </button>
+                    </Button>
                   </div>
                 ) : previewLoading ? (
-                  <div className="text-xs text-slate-400">Loading preview…</div>
+                  <div className="text-xs text-muted">Loading preview…</div>
                 ) : fileKind === 'image' && previewUrl ? (
-                  <img src={previewUrl} alt={data.file_name} className="max-h-[70vh] max-w-full rounded-lg object-contain" />
+                  <img src={previewUrl} alt={data.file_name} className="max-h-[70vh] max-w-full rounded-control object-contain" />
                 ) : fileKind === 'pdf' && previewUrl ? (
-                  <iframe src={previewUrl} title={data.file_name} className="w-full h-[70vh] rounded-lg border border-slate-800 bg-white" />
+                  <iframe src={previewUrl} title={data.file_name} className="w-full h-[70vh] rounded-control border border-border-default bg-white" />
                 ) : fileKind === 'video' && previewUrl ? (
-                  <video src={previewUrl} controls className="max-h-[70vh] w-full rounded-lg" />
+                  <video src={previewUrl} controls className="max-h-[70vh] w-full rounded-control" />
                 ) : fileKind === 'audio' && previewUrl ? (
                   <audio src={previewUrl} controls className="w-full max-w-md" />
                 ) : fileKind === 'text' && previewText !== null ? (
-                  <pre className="w-full max-h-[70vh] overflow-auto text-xs text-slate-200 bg-slate-950 p-4 rounded-lg border border-slate-800 whitespace-pre-wrap">
+                  <pre className="w-full max-h-[70vh] overflow-auto text-xs text-primary bg-surface p-4 rounded-control border border-border-default whitespace-pre-wrap m-0">
                     {previewText}
                   </pre>
                 ) : (
-                  <div className="text-xs text-slate-500">Preview unavailable. Use Download to open this file.</div>
+                  <div className="text-xs text-muted">Preview unavailable. Use Download to open this file.</div>
                 )}
               </div>
-            </div>
+            </Card>
           )}
 
           {/* FOLDER CONTENTS */}
           {type === 'folder' && children && (
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
-              {/* Breadcrumb + Upload Toolbar */}
-              <div className="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-900/90">
+            <Card padding="none" className="overflow-hidden">
+              <div className="px-4 py-3 border-b border-border-default flex flex-wrap items-center justify-between gap-3 bg-subtle">
                 <div className="flex items-center gap-1.5 text-xs flex-wrap">
                   <button
+                    type="button"
                     onClick={() => handleBreadcrumbClick(-1)}
-                    className={`font-semibold hover:text-blue-400 transition ${breadcrumbs.length === 0 ? 'text-white' : 'text-slate-400'}`}
+                    className={`font-semibold hover:text-accent-text ui-transition bg-transparent border-none cursor-pointer p-0 ${
+                      breadcrumbs.length === 0 ? 'text-primary' : 'text-secondary'
+                    }`}
                   >
                     {data.name}
                   </button>
                   {breadcrumbs.map((b, i) => (
                     <React.Fragment key={b.id}>
-                      <span className="text-slate-600">/</span>
+                      <span className="text-muted">/</span>
                       <button
+                        type="button"
                         onClick={() => handleBreadcrumbClick(i)}
-                        className={`font-semibold hover:text-blue-400 transition ${i === breadcrumbs.length - 1 ? 'text-white' : 'text-slate-400'}`}
+                        className={`font-semibold hover:text-accent-text ui-transition bg-transparent border-none cursor-pointer p-0 ${
+                          i === breadcrumbs.length - 1 ? 'text-primary' : 'text-secondary'
+                        }`}
                       >
                         {b.name}
                       </button>
@@ -630,8 +632,8 @@ export default function SharedLinkPage() {
                 </div>
 
                 {(accessLevel === 'WRITE' || accessLevel === 'FULL' || accessLevel === 'OWNER') && (
-                  <label className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 cursor-pointer flex items-center gap-1.5 transition">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <label className="px-3 py-1.5 rounded-control bg-surface hover:bg-surface-hover border border-border-default text-xs font-semibold text-primary cursor-pointer inline-flex items-center gap-1.5 ui-transition">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
                       <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" />
                     </svg>
                     {uploadProgress > 0 ? `Uploading ${uploadProgress}%` : 'Upload Files'}
@@ -640,170 +642,156 @@ export default function SharedLinkPage() {
                 )}
               </div>
 
-              {/* Bulk selection bar */}
               {selectedFiles.length > 0 && (
-                <div className="px-4 py-2.5 bg-blue-500/10 border-b border-blue-500/20 flex items-center justify-between text-xs">
-                  <span className="font-semibold text-blue-300">{selectedFiles.length} file(s) selected</span>
-                  <button
-                    onClick={handleBatchDownload}
-                    disabled={downloading}
-                    className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold"
-                  >
+                <div className="px-4 py-2.5 bg-accent-soft border-b border-border-default flex items-center justify-between text-xs">
+                  <span className="font-semibold text-accent-text">{selectedFiles.length} file(s) selected</span>
+                  <Button size="sm" onClick={handleBatchDownload} disabled={downloading}>
                     {selectedFiles.length > 1 ? 'Download as ZIP' : 'Download Selected'}
-                  </button>
+                  </Button>
                 </div>
               )}
 
-              {/* Empty */}
               {children.folders.length === 0 && children.files.length === 0 && (
-                <div className="p-10 text-center text-sm text-slate-500">This folder is empty.</div>
+                <div className="p-10 text-center text-sm text-muted">This folder is empty.</div>
               )}
 
-              {/* Subfolders */}
               {children.folders.map(f => (
                 <div
                   key={`fd-${f.id}`}
                   onClick={() => handleOpenSubfolder(f)}
-                  className="px-4 py-3 border-b border-slate-800/80 flex items-center gap-3 hover:bg-slate-800/40 cursor-pointer transition"
+                  className="px-4 py-3 border-b border-border-row flex items-center gap-3 hover:bg-row-hover cursor-pointer ui-transition"
                 >
                   <div className="w-4" />
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" className="text-blue-400 shrink-0">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" className="text-accent-text shrink-0">
                     <path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" />
                   </svg>
-                  <span className="flex-1 text-sm font-medium text-slate-200 truncate">{f.name}</span>
-                  <span className="text-slate-500 text-xs">Open →</span>
+                  <span className="flex-1 text-sm font-medium text-primary truncate">{f.name}</span>
+                  <span className="text-muted text-xs">Open →</span>
                 </div>
               ))}
 
-              {/* Files */}
               {children.files.map(f => (
                 <div
                   key={`fl-${f.id}`}
                   onClick={() => toggleSelectFile(f.id)}
-                  className="px-4 py-3 border-b border-slate-800/80 flex items-center gap-3 hover:bg-slate-800/40 cursor-pointer transition"
+                  className="px-4 py-3 border-b border-border-row flex items-center gap-3 hover:bg-row-hover cursor-pointer ui-transition"
                 >
-                  <input
-                    type="checkbox"
-                    checked={selectedFiles.includes(f.id)}
-                    onChange={() => toggleSelectFile(f.id)}
-                    onClick={e => e.stopPropagation()}
-                    className="w-4 h-4 accent-blue-500 cursor-pointer"
-                  />
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-slate-400 shrink-0">
+                  <div onClick={e => e.stopPropagation()}>
+                    <Checkbox
+                      checked={selectedFiles.includes(f.id)}
+                      onChange={() => toggleSelectFile(f.id)}
+                    />
+                  </div>
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-muted shrink-0">
                     <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" />
                   </svg>
                   <div className="flex-1 min-w-0">
-                    <div className="text-sm font-medium text-slate-200 truncate">{f.file_name}</div>
-                    <div className="text-[11px] text-slate-500">{formatBytes(f.file_size)}</div>
+                    <div className="text-sm font-medium text-primary truncate">{f.file_name}</div>
+                    <div className="text-[11px] text-muted">{formatBytes(f.file_size)}</div>
                   </div>
 
                   <div className="flex items-center gap-1.5" onClick={e => e.stopPropagation()}>
                     {getPreviewKind(f) !== 'none' && (
-                      <button
-                        onClick={() => handlePreviewFolderFile(f)}
-                        className="px-2.5 py-1 rounded-md border border-slate-700 text-xs text-slate-300 hover:bg-slate-800"
-                      >
+                      <Button variant="secondary" size="sm" onClick={() => handlePreviewFolderFile(f)}>
                         View
-                      </button>
+                      </Button>
                     )}
-                    <button
-                      onClick={() => handleDownload(f.id)}
-                      disabled={downloading}
-                      className="px-2.5 py-1 rounded-md border border-slate-700 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-50"
-                    >
+                    <Button variant="secondary" size="sm" onClick={() => handleDownload(f.id)} disabled={downloading}>
                       Download
-                    </button>
+                    </Button>
                     {(accessLevel === 'WRITE' || accessLevel === 'FULL' || accessLevel === 'OWNER') && (
-                      <button
+                      <IconButton
+                        label="Rename"
+                        size="sm"
                         onClick={() => { setRenameTarget({ id: f.id, name: f.file_name }); setRenameValue(f.file_name); }}
-                        className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-slate-800"
-                        title="Rename"
                       >
                         ✏️
-                      </button>
+                      </IconButton>
                     )}
                     {(accessLevel === 'FULL' || accessLevel === 'OWNER') && (
-                      <button
+                      <IconButton
+                        label="Delete"
+                        size="sm"
+                        className="text-pill-danger-text hover:bg-pill-danger-bg"
                         onClick={() => setDeleteTarget({ id: f.id, name: f.file_name })}
-                        className="p-1.5 rounded-md text-red-400 hover:bg-red-500/10"
-                        title="Delete"
                       >
                         🗑️
-                      </button>
+                      </IconButton>
                     )}
                   </div>
                 </div>
               ))}
-            </div>
+            </Card>
           )}
         </section>
       </main>
 
       {/* Folder File Preview Modal */}
-      {previewFile && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setPreviewFile(null)}>
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-4xl w-full max-h-[88vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
-            <div className="px-5 py-3 border-b border-slate-800 flex items-center justify-between">
-              <span className="text-sm font-semibold text-white truncate">{previewFile.file_name}</span>
-              <div className="flex items-center gap-2">
-                <button onClick={() => handleDownload(previewFile.id)} className="px-3 py-1 rounded-lg bg-blue-600 text-white text-xs font-semibold">
-                  Download
-                </button>
-                <button onClick={() => setPreviewFile(null)} className="text-slate-400 hover:text-white text-sm px-2">✕</button>
-              </div>
-            </div>
-            <div className="flex-1 overflow-auto p-4 flex items-center justify-center bg-slate-950">
-              {previewFile.loading ? (
-                <div className="text-xs text-slate-400">Loading preview…</div>
-              ) : previewFile.kind === 'image' ? (
-                <img src={previewFile.url} alt={previewFile.file_name} className="max-h-[72vh] max-w-full object-contain rounded" />
-              ) : previewFile.kind === 'pdf' ? (
-                <iframe src={previewFile.url} title={previewFile.file_name} className="w-full h-[72vh] bg-white rounded" />
-              ) : previewFile.kind === 'video' ? (
-                <video src={previewFile.url} controls className="max-h-[72vh] w-full rounded" />
-              ) : previewFile.kind === 'audio' ? (
-                <audio src={previewFile.url} controls className="w-full max-w-md" />
-              ) : (
-                <pre className="w-full text-xs text-slate-200 whitespace-pre-wrap">{previewFile.text}</pre>
-              )}
-            </div>
+      <Modal
+        isOpen={Boolean(previewFile)}
+        onClose={() => setPreviewFile(null)}
+        title={previewFile?.file_name || ''}
+        size="xl"
+        footer={
+          previewFile && (
+            <Button size="sm" onClick={() => handleDownload(previewFile.id)}>
+              Download
+            </Button>
+          )
+        }
+      >
+        {previewFile && (
+          <div className="overflow-auto flex items-center justify-center bg-app rounded-card border border-border-default p-4 min-h-[300px] max-h-[70vh]">
+            {previewFile.loading ? (
+              <div className="text-xs text-muted">Loading preview…</div>
+            ) : previewFile.kind === 'image' ? (
+              <img src={previewFile.url} alt={previewFile.file_name} className="max-h-[64vh] max-w-full object-contain rounded-control" />
+            ) : previewFile.kind === 'pdf' ? (
+              <iframe src={previewFile.url} title={previewFile.file_name} className="w-full h-[64vh] bg-white rounded-control" />
+            ) : previewFile.kind === 'video' ? (
+              <video src={previewFile.url} controls className="max-h-[64vh] w-full rounded-control" />
+            ) : previewFile.kind === 'audio' ? (
+              <audio src={previewFile.url} controls className="w-full max-w-md" />
+            ) : (
+              <pre className="w-full text-xs text-primary whitespace-pre-wrap m-0">{previewFile.text}</pre>
+            )}
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
 
       {/* Rename Modal */}
-      {renameTarget && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={() => setRenameTarget(null)}>
-          <form onSubmit={confirmRename} className="bg-slate-900 border border-slate-800 rounded-2xl p-6 max-w-sm w-full space-y-4" onClick={e => e.stopPropagation()}>
-            <h3 className="text-sm font-bold text-white">Rename File</h3>
-            <input
-              type="text"
-              value={renameValue}
-              onChange={e => setRenameValue(e.target.value)}
-              autoFocus
-              className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-blue-500"
-            />
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setRenameTarget(null)} className="px-3.5 py-1.5 rounded-lg border border-slate-700 text-xs text-slate-300">Cancel</button>
-              <button type="submit" className="px-3.5 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold">Save</button>
-            </div>
-          </form>
-        </div>
-      )}
+      <Modal
+        isOpen={Boolean(renameTarget)}
+        onClose={() => setRenameTarget(null)}
+        title="Rename File"
+        size="sm"
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={() => setRenameTarget(null)}>Cancel</Button>
+            <Button type="submit" form="shared-rename-form">Save</Button>
+          </>
+        }
+      >
+        <form id="shared-rename-form" onSubmit={confirmRename}>
+          <Input
+            type="text"
+            value={renameValue}
+            onChange={e => setRenameValue(e.target.value)}
+            autoFocus
+          />
+        </form>
+      </Modal>
 
       {/* Delete Confirm Modal */}
-      {deleteTarget && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={() => setDeleteTarget(null)}>
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 max-w-sm w-full space-y-4" onClick={e => e.stopPropagation()}>
-            <h3 className="text-sm font-bold text-white">Delete File</h3>
-            <p className="text-xs text-slate-400">Are you sure you want to delete <strong className="text-slate-200">{deleteTarget.name}</strong>?</p>
-            <div className="flex justify-end gap-2">
-              <button onClick={() => setDeleteTarget(null)} className="px-3.5 py-1.5 rounded-lg border border-slate-700 text-xs text-slate-300">Cancel</button>
-              <button onClick={confirmDelete} className="px-3.5 py-1.5 rounded-lg bg-red-600 text-white text-xs font-semibold">Delete</button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        isOpen={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={confirmDelete}
+        title="Delete File"
+        message={deleteTarget ? `Are you sure you want to delete "${deleteTarget.name}"?` : ''}
+        confirmLabel="Delete"
+        variant="danger"
+      />
     </div>
   );
 }

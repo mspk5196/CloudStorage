@@ -1,31 +1,26 @@
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { authApi } from '../api/auth.js';
+import { Card, Button, ThemeToggle } from '../components/ui/index.js';
 
 const MailOpenIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
     <path d="M21.2 8.4c.5.38.8.97.8 1.6v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V10a2 2 0 0 1 .8-1.6l8-6a2 2 0 0 1 2.4 0l8 6Z"/>
     <path d="m22 10-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 10"/>
   </svg>
 );
 
 const CheckIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
     <polyline points="20 6 9 17 4 12"/>
   </svg>
 );
 
 const AlertIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
     <circle cx="12" cy="12" r="10"/>
     <line x1="12" x2="12" y1="8" y2="12"/>
     <line x1="12" x2="12.01" y1="16" y2="16"/>
-  </svg>
-);
-
-const CloudIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/>
   </svg>
 );
 
@@ -58,80 +53,78 @@ export default function VerifyEmailPage() {
   };
 
   return (
-    <div className="auth-layout">
-      <div className="auth-container">
-        {/* Brand */}
-        <div className="auth-brand">
-          <div className="auth-brand-logo" style={{ background: 'transparent', padding: 0 }}>
-            <img src="/logo.png" alt="MyStor Logo" style={{ width: 56, height: 56, borderRadius: 14, objectFit: 'contain' }} />
-          </div>
-          <h1>MyStor</h1>
+    <div className="min-h-screen bg-app text-primary flex flex-col justify-between p-4 sm:p-6">
+      <div className="max-w-md w-full mx-auto flex items-center justify-between pt-2">
+        <Link to="/" className="flex items-center gap-2.5 no-underline text-primary">
+          <img src="/logo.png" alt="MyStor Logo" className="w-8 h-8 rounded-control object-contain" />
+          <span className="font-semibold text-base tracking-tight">MyStor</span>
+        </Link>
+        <ThemeToggle />
+      </div>
+
+      <Card className="max-w-md w-full mx-auto my-6 p-6 sm:p-8 text-center space-y-5">
+        <div className="w-14 h-14 rounded-card bg-accent-soft text-accent-text flex items-center justify-center mx-auto border border-border-default">
+          <MailOpenIcon />
         </div>
 
-        <div className="glass-card" style={{ textAlign: 'center' }}>
-          {/* Big email icon */}
-          <div className="verify-icon">
-            <MailOpenIcon />
-          </div>
-
-          <div className="card-header" style={{ marginBottom: 'var(--space-4)' }}>
-            <h2>Check your email</h2>
-            <p>We&apos;ve sent a verification link to</p>
-            {email && <span className="verify-email-addr">{email}</span>}
-          </div>
-
-          {/* Steps */}
-          <ul className="verify-steps" style={{ textAlign: 'left' }}>
-            <li>
-              <span className="step-num">1</span>
-              Open your email inbox
-            </li>
-            <li>
-              <span className="step-num">2</span>
-              Click the &ldquo;Verify Email&rdquo; link
-            </li>
-            <li>
-              <span className="step-num">3</span>
-              Return here and sign in
-            </li>
-          </ul>
-
-          {/* Feedback messages */}
-          {resendMsg && (
-            <div className="alert alert-success" style={{ textAlign: 'left' }}>
-              <CheckIcon />
-              <span>{resendMsg}</span>
-            </div>
-          )}
-          {resendError && (
-            <div className="alert alert-error" style={{ textAlign: 'left' }}>
-              <AlertIcon />
-              <span>{resendError}</span>
-            </div>
-          )}
-
-          {/* Actions */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', marginTop: 'var(--space-4)' }}>
-            <Link to="/login" className="btn btn-primary" style={{ textDecoration: 'none' }}>
-              Go to Sign In
-            </Link>
-            <button
-              id="resend-verification-btn"
-              type="button"
-              className="btn btn-outline"
-              onClick={handleResend}
-              disabled={resending}
-            >
-              {resending ? <span className="btn-spinner" /> : null}
-              {resending ? 'Sending...' : 'Resend verification email'}
-            </button>
-          </div>
-
-          <p style={{ marginTop: 'var(--space-5)', fontSize: '0.8125rem', color: 'var(--text-muted)' }}>
-            Didn&apos;t receive it? Check your spam folder or{' '}
-            <Link to="/register" className="link">try registering again</Link>.
-          </p>
+        <div className="space-y-1">
+          <h2 className="text-lg font-semibold text-primary m-0">Check your email</h2>
+          <p className="text-xs text-secondary m-0">We&apos;ve sent a verification link to</p>
+          {email && <div className="text-xs font-semibold text-accent-text mt-1">{email}</div>}
         </div>
+
+        <ul className="text-left space-y-2.5 list-none p-4 rounded-card bg-subtle border border-border-default m-0 text-xs text-secondary">
+          <li className="flex items-center gap-2.5">
+            <span className="w-5 h-5 rounded-full bg-accent-soft text-accent-text font-semibold flex items-center justify-center text-[11px] shrink-0">1</span>
+            <span>Open your email inbox</span>
+          </li>
+          <li className="flex items-center gap-2.5">
+            <span className="w-5 h-5 rounded-full bg-accent-soft text-accent-text font-semibold flex items-center justify-center text-[11px] shrink-0">2</span>
+            <span>Click the &ldquo;Verify Email&rdquo; link</span>
+          </li>
+          <li className="flex items-center gap-2.5">
+            <span className="w-5 h-5 rounded-full bg-accent-soft text-accent-text font-semibold flex items-center justify-center text-[11px] shrink-0">3</span>
+            <span>Return here and sign in</span>
+          </li>
+        </ul>
+
+        {resendMsg && (
+          <div className="p-3 rounded-control bg-pill-success-bg border border-success text-pill-success-text text-xs text-left flex items-center gap-2 font-medium">
+            <CheckIcon />
+            <span>{resendMsg}</span>
+          </div>
+        )}
+        {resendError && (
+          <div className="p-3 rounded-control bg-pill-danger-bg border border-danger text-pill-danger-text text-xs text-left flex items-center gap-2 font-medium">
+            <AlertIcon />
+            <span>{resendError}</span>
+          </div>
+        )}
+
+        <div className="flex flex-col gap-2.5">
+          <Link to="/login" className="no-underline">
+            <Button className="w-full">Go to Sign In</Button>
+          </Link>
+          <Button
+            id="resend-verification-btn"
+            type="button"
+            variant="secondary"
+            className="w-full"
+            onClick={handleResend}
+            loading={resending}
+          >
+            {resending ? 'Sending...' : 'Resend verification email'}
+          </Button>
+        </div>
+
+        <p className="text-xs text-muted m-0">
+          Didn&apos;t receive it? Check your spam folder or{' '}
+          <Link to="/register" className="text-accent-text hover:underline no-underline font-medium">try registering again</Link>.
+        </p>
+      </Card>
+
+      <div className="text-center text-[11px] text-muted pb-2">
+        MyStor · Developed by MSPK Apps
       </div>
     </div>
   );

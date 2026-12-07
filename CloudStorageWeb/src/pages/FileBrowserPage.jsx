@@ -9,6 +9,45 @@ import { membersApi, aclApi } from '../api/members.js';
 import { devicesApi } from '../api/devices.js';
 import FolderPickerModal from '../components/FolderPickerModal.jsx';
 import FileViewerModal, { isViewableFile, getMimeTypeFromExt } from '../components/FileViewerModal.jsx';
+import {
+  Card,
+  Button,
+  IconButton,
+  Input,
+  SearchInput,
+  Select,
+  Checkbox,
+  Avatar,
+  StatusPill,
+  EmptyState,
+  Modal,
+  Dropdown,
+} from '../components/ui/index.js';
+
+function getFileTypeChipClass(name = '') {
+  const ext = (name.split('.').pop() || '').toLowerCase();
+  if (['pdf', 'mp4', 'mov', 'avi', 'mkv', 'webm'].includes(ext)) {
+    return 'bg-pill-danger-bg text-pill-danger-text';
+  }
+  if (['csv', 'xls', 'xlsx', 'json', 'yaml', 'yml'].includes(ext)) {
+    return 'bg-pill-success-bg text-pill-success-text';
+  }
+  if (['zip', 'rar', '7z', 'tar', 'gz'].includes(ext)) {
+    return 'bg-pill-warning-bg text-pill-warning-text';
+  }
+  if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'doc', 'docx', 'txt', 'md'].includes(ext)) {
+    return 'bg-pill-info-bg text-pill-info-text';
+  }
+  return 'bg-accent-soft text-accent-text';
+}
+
+const MoreIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="12" cy="12" r="1.25" />
+    <circle cx="19" cy="12" r="1.25" />
+    <circle cx="5" cy="12" r="1.25" />
+  </svg>
+);
 
 // ── Icons ──────────────────────────────────────────────────────────────────
 const RefreshIcon = () => (
@@ -189,98 +228,96 @@ function ACLDrawer({ workspaceId, item, itemType, onClose, currentUserEmail }) {
 
   return (
     <>
-      <div onClick={onClose} className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-40" />
-      <div className="fixed top-0 right-0 bottom-0 w-full max-w-md bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl z-50 flex flex-col">
+      <div onClick={onClose} className="fixed inset-0 bg-black/50 backdrop-blur-xs z-40" />
+      <div className="fixed top-0 right-0 bottom-0 w-full max-w-md bg-surface border-l border-border-default shadow-card z-50 flex flex-col">
         {/* Header */}
-        <div className="p-5 border-b border-slate-200 dark:border-slate-800 space-y-4">
+        <div className="p-5 border-b border-border-default bg-subtle space-y-4">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">
                 {itemType === 'folder' ? 'Folder Sharing' : 'File Sharing'}
               </div>
-              <div className="font-bold text-base text-slate-900 dark:text-slate-100 truncate mt-0.5">
+              <div className="font-semibold text-base text-primary truncate mt-0.5">
                 {itemType === 'folder' ? item.name : item.file_name}
               </div>
             </div>
-            <button onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer">
+            <IconButton label="Close" onClick={onClose}>
               <CloseIcon />
-            </button>
+            </IconButton>
           </div>
 
           <div className="flex gap-2">
-            <input
+            <Input
               type="email"
               placeholder="Add people by email…"
               value={addEmail}
               onChange={e => { setAddEmail(e.target.value); setError(''); setSuccess(''); }}
               onKeyDown={e => e.key === 'Enter' && handleShare()}
-              className="flex-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+              className="flex-1"
             />
-            <select
+            <Select
               value={addLevel}
               onChange={e => setAddLevel(e.target.value)}
-              className="px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 text-xs font-semibold focus:outline-none"
+              className="w-28 shrink-0"
             >
               <option value="READ">Viewer</option>
               <option value="WRITE">Editor</option>
-            </select>
-            <button
+            </Select>
+            <Button
               onClick={handleShare}
-              disabled={saving || !addEmail}
-              className="px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-600/20 disabled:opacity-50 transition-colors cursor-pointer"
+              loading={saving}
+              disabled={!addEmail}
+              className="shrink-0"
             >
               {saving ? '…' : 'Share'}
-            </button>
+            </Button>
           </div>
 
-          {error && <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-xs text-rose-400">{error}</div>}
-          {success && <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-400">{success}</div>}
+          {error && <div className="p-2.5 rounded-control bg-pill-danger-bg border border-danger text-xs text-pill-danger-text font-medium">{error}</div>}
+          {success && <div className="p-2.5 rounded-control bg-pill-success-bg border border-success text-xs text-pill-success-text font-medium">{success}</div>}
         </div>
 
         {/* Granted Users */}
         <div className="flex-1 overflow-y-auto p-5 space-y-3">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">People with access</div>
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">People with access</div>
           {loading ? (
-            <div className="text-center py-6 text-xs text-slate-400">Loading access list…</div>
+            <div className="text-center py-6 text-xs text-muted">Loading access list…</div>
           ) : entries.length === 0 ? (
-            <div className="text-center py-6 text-xs text-slate-400">Only workspace members have access.</div>
+            <div className="text-center py-6 text-xs text-muted">Only workspace members have access.</div>
           ) : (
             <div className="space-y-2">
               {entries.map(e => {
                 const displayEmail = e.email || e.grantee_email || e.auth_user_id || 'User';
-                const initial = (displayEmail[0] || 'U').toUpperCase();
                 return (
-                  <div key={e.id} className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div key={e.id} className="flex items-center justify-between gap-3 p-2.5 rounded-control bg-subtle border border-border-default">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-8 h-8 rounded-full bg-blue-600/10 text-blue-600 dark:text-blue-400 font-bold text-xs flex items-center justify-center shrink-0">
-                        {initial}
-                      </div>
+                      <Avatar name={displayEmail} size="sm" />
                       <div className="min-w-0">
-                        <div className="font-semibold text-xs text-slate-900 dark:text-slate-100 truncate" title={displayEmail}>
+                        <div className="font-semibold text-xs text-primary truncate" title={displayEmail}>
                           {displayEmail}
                         </div>
-                        <div className="text-[11px] text-slate-400">
+                        <div className="text-[11px] text-muted">
                           {e.access_level === 'READ' ? 'Viewer' : (e.access_level === 'WRITE' ? 'Editor' : e.access_level)}
                         </div>
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
-                      <select
+                      <Select
                         value={e.access_level}
                         onChange={ev => handleUpdateLevel(e, ev.target.value)}
-                        className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 focus:outline-none"
+                        className="w-auto py-1 text-[11px] font-semibold"
                       >
                         <option value="READ">Viewer</option>
                         <option value="WRITE">Editor</option>
-                      </select>
-                      <button
-                        type="button"
+                      </Select>
+                      <IconButton
+                        label="Remove Access"
+                        size="sm"
                         onClick={() => handleRevokeById(e.id)}
-                        className="p-1.5 text-slate-400 hover:text-rose-500 rounded-lg hover:bg-rose-500/10 transition-colors cursor-pointer"
-                        title="Remove Access"
+                        className="text-muted hover:text-pill-danger-text hover:bg-pill-danger-bg"
                       >
                         <TrashIcon />
-                      </button>
+                      </IconButton>
                     </div>
                   </div>
                 );
@@ -290,39 +327,37 @@ function ACLDrawer({ workspaceId, item, itemType, onClose, currentUserEmail }) {
         </div>
 
         {/* General Access */}
-        <div className="p-5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 space-y-3.5">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">General Access</div>
+        <div className="p-5 border-t border-border-default bg-subtle space-y-3.5">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">General Access</div>
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-control bg-accent-soft text-accent-text flex items-center justify-center shrink-0">
               <ShieldIcon />
             </div>
-            <div className="flex-1 min-w-0">
-              <select
+            <div className="flex-1 min-w-0 space-y-1">
+              <Select
                 value={linkEnabled ? 'ANYONE' : 'RESTRICTED'}
                 onChange={e => handleLinkUpdate(e.target.value === 'ANYONE', linkLevel)}
                 disabled={linkSaving}
-                className="w-full bg-transparent font-bold text-xs text-slate-900 dark:text-slate-100 focus:outline-none"
+                className="text-xs font-semibold"
               >
                 <option value="RESTRICTED">Restricted</option>
                 <option value="ANYONE">Anyone with the link</option>
-              </select>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+              </Select>
+              <div className="text-[11px] text-muted">
                 {linkEnabled ? 'Anyone on the web with this link can view' : 'Only invited members can access'}
               </div>
             </div>
           </div>
 
-          <button
+          <Button
+            type="button"
+            variant="secondary"
             onClick={copyLink}
             disabled={!shareUrl}
-            className={`w-full py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 border transition-all cursor-pointer ${
-              copied
-                ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
-                : 'bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-800 disabled:opacity-40'
-            }`}
+            className={`w-full ${copied ? 'bg-pill-success-bg text-pill-success-text border-success' : ''}`}
           >
             {copied ? 'Link Copied!' : 'Copy Link'}
-          </button>
+          </Button>
         </div>
       </div>
     </>
@@ -776,26 +811,25 @@ export default function FileBrowserPage() {
         />
       )}
 
-      <div className="space-y-5">
-        {/* Breadcrumb Path & Header Toolbar */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
-          <div>
-            {/* Breadcrumbs */}
-            <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5 flex-wrap">
+      <div className="space-y-6">
+        {/* Merged Header & Toolbar */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-[13.5px] font-medium text-secondary mb-2 flex-wrap">
               {!(workspace?.is_group_only && folders.filter(f => !f.parent_folder_id).length === 1) && (
                 <span
                   onClick={() => setSelectedFolder(null)}
-                  className={`cursor-pointer hover:text-blue-500 transition-colors ${!selectedFolder ? 'text-blue-600 dark:text-blue-400' : ''}`}
+                  className={`cursor-pointer hover:text-accent-text ui-transition ${!selectedFolder ? 'text-primary font-semibold' : 'text-secondary'}`}
                 >
                   {workspace?.is_group_only ? 'Groups' : 'Root'}
                 </span>
               )}
               {folderPath.map((f, idx) => (
                 <React.Fragment key={f.id}>
-                  {(idx > 0 || !(workspace?.is_group_only && folders.filter(fd => !fd.parent_folder_id).length === 1)) && <span>/</span>}
+                  {(idx > 0 || !(workspace?.is_group_only && folders.filter(fd => !fd.parent_folder_id).length === 1)) && <span className="text-muted">/</span>}
                   <span
                     onClick={() => setSelectedFolder(f)}
-                    className={`cursor-pointer hover:text-blue-500 transition-colors ${selectedFolder?.id === f.id ? 'text-blue-600 dark:text-blue-400 font-bold' : ''}`}
+                    className={`cursor-pointer hover:text-accent-text ui-transition ${selectedFolder?.id === f.id ? 'text-primary font-semibold' : 'text-secondary'}`}
                   >
                     {f.name}
                   </span>
@@ -803,47 +837,54 @@ export default function FileBrowserPage() {
               ))}
             </div>
 
-            <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">
+            <h1 className="text-[28px] sm:text-[32px] font-bold tracking-[-0.01em] leading-tight text-primary m-0">
               {selectedFolder ? selectedFolder.name : 'File Browser'}
             </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <p className="text-[14.5px] text-muted mt-1 mb-0">
               {workspace?.name} · {folders.length} folders
             </p>
           </div>
 
           <div className="flex items-center gap-2.5 flex-wrap">
             {selectedFiles.size > 0 && (
-              <button
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-rose-500/10 text-rose-500 border border-rose-500/20 hover:bg-rose-500/20 transition-all cursor-pointer"
-                onClick={handleBulkDelete}
-              >
+              <Button variant="danger" size="md" onClick={handleBulkDelete}>
                 <TrashIcon /> Delete {selectedFiles.size}
-              </button>
+              </Button>
             )}
 
-            <button
-              id="transfers-btn"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-all cursor-pointer"
-              onClick={() => navigate(`/workspaces/${workspaceId}/progress`)}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg> Transfers
-            </button>
-
-            <button
-              id="trash-btn"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-all cursor-pointer"
-              onClick={() => navigate(`/workspaces/${workspaceId}/trash`)}
-            >
-              <TrashIcon /> Trash
-            </button>
-
-            <input
-              type="search"
+            <SearchInput
               placeholder="Search files…"
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              className="w-44 sm:w-56 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+              className="w-full sm:w-64"
             />
+
+            <Button
+              id="manage-workspace-btn"
+              variant="secondary"
+              size="md"
+              onClick={() => navigate(`/workspaces/${workspaceId}`)}
+            >
+              <ShieldIcon /> Manage
+            </Button>
+
+            <Button
+              id="transfers-btn"
+              variant="secondary"
+              size="md"
+              onClick={() => navigate(`/workspaces/${workspaceId}/progress`)}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="m7 16-4-4 4-4"/><path d="M3 12h18"/><path d="m17 8 4 4-4 4"/></svg> Transfers
+            </Button>
+
+            <Button
+              id="trash-btn"
+              variant="secondary"
+              size="md"
+              onClick={() => navigate(`/workspaces/${workspaceId}/trash`)}
+            >
+              <TrashIcon /> Trash
+            </Button>
 
             <input
               type="file"
@@ -855,40 +896,45 @@ export default function FileBrowserPage() {
 
             {(!workspace?.is_group_only || !!selectedFolder) && (
               <>
-                <button
+                <Button
                   id="upload-file-btn"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-all cursor-pointer"
+                  variant="secondary"
+                  size="md"
                   onClick={() => {
                     if (!hasOnlineDevice) {
-                      alert("Cannot upload files: The storage device for this workspace is offline. Please start the MyStor Connector app on your host machine.");
+                      alert('Cannot upload files: The storage device for this workspace is offline. Please start the MyStor Connector app on your host machine.');
                       return;
                     }
                     fileInputRef.current?.click();
                   }}
                 >
                   <UploadIcon /> Upload
-                </button>
+                </Button>
 
-                <button
+                <Button
                   id="create-folder-btn"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-600/20 transition-all cursor-pointer"
+                  size="md"
                   onClick={() => setShowCreate(true)}
                 >
                   <PlusIcon /> New Folder
-                </button>
+                </Button>
               </>
             )}
           </div>
         </div>
 
-        {error && <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs">{error}</div>}
+        {error && (
+          <div className="p-4 rounded-control bg-pill-danger-bg border border-danger text-pill-danger-text text-xs font-medium">
+            {error}
+          </div>
+        )}
 
-        {/* ── Storage Device Offline Warning Banner ── */}
+        {/* Storage Device Offline Warning Banner */}
         {!devicesLoading && !hasOnlineDevice && (
-          <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-300 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm animate-fade-in">
+          <Card className="bg-pill-warning-bg border-warning flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="flex items-start sm:items-center gap-3.5">
-              <div className="w-10 h-10 rounded-xl bg-amber-500/20 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0 mt-0.5 sm:mt-0">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <div className="w-10 h-10 rounded-control bg-surface border border-warning flex items-center justify-center text-pill-warning-text shrink-0 mt-0.5 sm:mt-0">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
                   <line x1="1" y1="1" x2="23" y2="23" />
                   <path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55" />
                   <path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39" />
@@ -899,13 +945,13 @@ export default function FileBrowserPage() {
                 </svg>
               </div>
               <div>
-                <div className="font-bold text-sm text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <div className="font-semibold text-sm text-primary flex items-center gap-2">
                   <span>Storage Device Offline</span>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/20 text-amber-600 dark:text-amber-400">
+                  <StatusPill variant="warning">
                     {devices.length === 0 ? 'No Device' : 'Connector Disconnected'}
-                  </span>
+                  </StatusPill>
                 </div>
-                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                <p className="text-xs text-secondary mt-0.5 mb-0">
                   {devices.length === 0
                     ? 'No host storage device is connected to this workspace. Uploads and live file downloads are disabled.'
                     : 'The host connector device is offline. Live uploads and downloads are paused until the connector starts.'}
@@ -913,108 +959,147 @@ export default function FileBrowserPage() {
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0 self-end md:self-center">
-              <button
+              <Button
                 type="button"
+                variant="secondary"
+                size="sm"
                 onClick={() => {
                   devicesApi.getByWorkspace(workspaceId)
                     .then(res => setDevices(res.data?.data || []))
                     .catch(() => {});
                 }}
-                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-800 transition-colors cursor-pointer flex items-center gap-1.5"
               >
                 <RefreshIcon /> Refresh Status
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                size="sm"
                 onClick={() => navigate('/downloads')}
-                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white transition-colors cursor-pointer"
               >
                 Download Connector
-              </button>
+              </Button>
             </div>
-          </div>
+          </Card>
         )}
 
         {/* Content Table Card */}
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col min-h-[500px]">
-          {/* Active folder bar */}
+        <Card padding="none" className="rounded-2xl overflow-hidden flex flex-col min-h-[500px]">
           {selectedFolder && (
-            <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40">
-              <div className="flex items-center gap-2">
-                <span className="text-blue-500"><FolderIcon open /></span>
-                <span className="font-bold text-sm text-slate-900 dark:text-slate-100">{selectedFolder.name}</span>
-                <span className="text-xs text-slate-400">· {files.length} files</span>
+            <div className="flex items-center justify-between px-6 py-4 border-b border-border-default bg-subtle">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-[12px] bg-accent-soft text-accent-text flex items-center justify-center shrink-0">
+                  <FolderIcon open />
+                </div>
+                <div>
+                  <div className="font-semibold text-[15px] text-primary">{selectedFolder.name}</div>
+                  <div className="text-[13px] text-muted tabular-nums">{files.length} files</div>
+                </div>
               </div>
-              <button
+              <Button
                 id={`acl-btn-${selectedFolder.id}`}
+                variant="secondary"
+                size="sm"
                 onClick={() => setAclItem({ data: selectedFolder, type: 'folder' })}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold bg-blue-500/10 text-blue-400 hover:bg-blue-500/20 transition-colors cursor-pointer"
               >
                 <ShieldIcon /> Manage Access
-              </button>
+              </Button>
             </div>
           )}
 
+          {/* Quick Access Folder Cards */}
+          {!loading && searchResults === null && (() => {
+            const currentSubfolders = folders.filter(f => f.parent_folder_id === (selectedFolder?.id || null));
+            if (currentSubfolders.length === 0) return null;
+            return (
+              <div className="px-6 py-5 border-b border-border-default">
+                <div className="text-xs font-semibold uppercase tracking-wider text-muted mb-3.5">
+                  Quick Access
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                  {currentSubfolders.slice(0, 4).map(f => (
+                    <button
+                      key={`qa-${f.id}`}
+                      type="button"
+                      onClick={() => setSelectedFolder(f)}
+                      className="flex items-center gap-3.5 p-3.5 rounded-[14px] bg-subtle border border-border-default hover:border-accent/40 hover:bg-surface-hover text-left ui-transition cursor-pointer"
+                    >
+                      <div className="w-11 h-11 rounded-[12px] bg-accent-soft text-accent-text flex items-center justify-center shrink-0">
+                        <FolderIcon />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[14.5px] font-semibold text-primary truncate">{f.name}</div>
+                        <div className="text-[12.5px] text-muted mt-0.5">{f.accessLevel || 'Folder'}</div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Table or Empty State */}
           {loading ? (
-            <div className="text-center py-24 text-slate-400 text-xs">Loading items…</div>
+            <div className="text-center py-24 text-muted text-[15px]">Loading items…</div>
           ) : searchResults !== null ? (
             <div>
-              <div className="px-5 py-3 text-xs text-slate-400 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <div className="px-6 py-3.5 text-[14px] text-secondary border-b border-border-default bg-subtle flex items-center justify-between">
                 <span>{searchResults.length} search result(s) for "{searchQuery.trim()}"</span>
-                <button
+                <Button
+                  variant="ghost"
+                  size="sm"
                   onClick={() => { setSearchQuery(''); setSearchResults(null); }}
-                  className="text-blue-500 hover:underline cursor-pointer"
                 >
                   Clear Search
-                </button>
+                </Button>
               </div>
               {searchResults.length === 0 ? (
-                <div className="text-center py-20 text-slate-400 text-xs">No files match your search.</div>
+                <EmptyState
+                  icon={<FileIcon />}
+                  title="No matching files"
+                  description="Try a different file name or clear your search filter."
+                />
               ) : (
-                <table className="w-full text-left text-xs">
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                    {searchResults.map(f => (
-                      <tr key={f.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
-                        <td className="px-5 py-3">
-                          <div className="flex items-center gap-3">
-                            <span className="text-blue-400"><FileIcon /></span>
-                            <span className="font-semibold text-slate-800 dark:text-slate-200">{f.file_name}</span>
-                          </div>
-                        </td>
-                        <td className="px-5 py-3 text-slate-400">{f.relative_path}</td>
-                        <td className="px-5 py-3 text-slate-400">{formatBytes(f.file_size)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <tbody className="divide-y divide-border-row">
+                      {searchResults.map(f => (
+                        <tr key={f.id} className="h-[62px] hover:bg-row-hover ui-transition">
+                          <td className="px-5 py-3.5">
+                            <div className="flex items-center gap-3.5">
+                              <div className={`w-10 h-10 rounded-[12px] flex items-center justify-center shrink-0 ${getFileTypeChipClass(f.file_name)}`}>
+                                <FileIcon />
+                              </div>
+                              <span className="text-[15px] font-semibold text-primary">{f.file_name}</span>
+                            </div>
+                          </td>
+                          <td className="px-5 py-3.5 text-[14px] text-secondary">{f.relative_path}</td>
+                          <td className="px-5 py-3.5 text-[14px] text-secondary tabular-nums">{formatBytes(f.file_size)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
           ) : (
             files.length === 0 && folders.filter(f => f.parent_folder_id === (selectedFolder?.id || null)).length === 0 ? (
-              <div className="text-center py-24 text-slate-400 space-y-3">
-                <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center mx-auto text-slate-400">
-                  <FolderIcon />
-                </div>
-                <div>
-                  <h4 className="text-sm font-bold text-slate-700 dark:text-slate-300">This folder is empty</h4>
-                  <p className="text-xs text-slate-500 mt-0.5">Upload files or create sub-folders to get started.</p>
-                </div>
-              </div>
+              <EmptyState
+                icon={<FolderIcon />}
+                title="This folder is empty"
+                description="Upload files or create sub-folders to get started."
+              />
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
-                      <th className="w-10 px-5 py-3">
-                        <input
-                          type="checkbox"
+                <table className="w-full text-left border-collapse">
+                  <thead className="sticky top-0 z-10 bg-table-header border-b border-border-default">
+                    <tr className="h-12 text-muted font-semibold uppercase tracking-wider text-[12.5px]">
+                      <th className="w-12 px-5 py-3">
+                        <Checkbox
                           checked={
                             files.filter(f => isOwner || f.accessLevel === 'FULL').length > 0 &&
                             selectedFiles.size === files.filter(f => isOwner || f.accessLevel === 'FULL').length
                           }
                           onChange={toggleAllSelection}
-                          className="rounded border-slate-700 text-blue-600 focus:ring-0"
                         />
                       </th>
                       <th className="px-5 py-3">Name</th>
@@ -1023,243 +1108,249 @@ export default function FileBrowserPage() {
                       <th className="px-5 py-3 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+                  <tbody className="divide-y divide-border-row">
                     {/* Sub-Folders */}
-                    {folders.filter(f => f.parent_folder_id === (selectedFolder?.id || null)).map(f => (
-                      <tr
-                        key={`folder-${f.id}`}
-                        onClick={() => setSelectedFolder(f)}
-                        className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors cursor-pointer"
-                      >
-                        <td className="px-5 py-3.5"></td>
-                        <td className="px-5 py-3.5">
-                          <div className="flex items-center gap-3">
-                            <span className="text-blue-500"><FolderIcon /></span>
-                            <span className="font-semibold text-slate-900 dark:text-slate-100">{f.name}</span>
-                          </div>
-                        </td>
-                        <td className="px-5 py-3.5 text-slate-400">—</td>
-                        <td className="px-5 py-3.5 text-slate-400">—</td>
-                        <td className="px-5 py-3.5 text-right">
-                          <div className="flex items-center justify-end gap-1.5" onClick={e => e.stopPropagation()}>
-                            {(isOwner || f.accessLevel === 'FULL') && (
-                              <button onClick={() => setAclItem({ data: f, type: 'folder' })} className="p-1.5 text-slate-400 hover:text-blue-500 transition-colors cursor-pointer" title="Folder Permissions & Share">
-                                <ShieldIcon />
-                              </button>
-                            )}
-                            {(isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && (
-                              <button onClick={() => openMoveItem(f, 'folder')} className="p-1.5 text-slate-400 hover:text-slate-200 transition-colors" title="Move Folder">
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 8L22 12L18 16"/><path d="M2 12H22"/></svg>
-                              </button>
-                            )}
-                            {(isOwner || f.accessLevel === 'READ' || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && (
-                              <button onClick={() => openCopyItem(f, 'folder')} className="p-1.5 text-slate-400 hover:text-slate-200 transition-colors" title="Copy Folder">
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                              </button>
-                            )}
-                            {(isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && (
-                              <button onClick={() => { setRenameTarget(f); setRenameName(f.name); }} className="p-1.5 text-slate-400 hover:text-slate-200 transition-colors" title="Rename Folder">
-                                <EditIcon />
-                              </button>
-                            )}
-                            {(isOwner || f.accessLevel === 'FULL') && (
-                              <button onClick={() => handleDeleteFolder(f)} className="p-1.5 text-slate-400 hover:text-rose-500 transition-colors" title="Delete Folder">
-                                <TrashIcon />
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
+                    {folders.filter(f => f.parent_folder_id === (selectedFolder?.id || null)).map(f => {
+                      const folderMenuItems = [
+                        (isOwner || f.accessLevel === 'FULL') && {
+                          label: 'Permissions & Share',
+                          icon: <ShieldIcon />,
+                          onClick: () => setAclItem({ data: f, type: 'folder' }),
+                        },
+                        (isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && {
+                          label: 'Move Folder',
+                          onClick: () => openMoveItem(f, 'folder'),
+                        },
+                        (isOwner || f.accessLevel === 'READ' || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && {
+                          label: 'Copy Folder',
+                          onClick: () => openCopyItem(f, 'folder'),
+                        },
+                        (isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && {
+                          label: 'Rename',
+                          icon: <EditIcon />,
+                          onClick: () => { setRenameTarget(f); setRenameName(f.name); },
+                        },
+                        (isOwner || f.accessLevel === 'FULL') && { divider: true },
+                        (isOwner || f.accessLevel === 'FULL') && {
+                          label: 'Delete Folder',
+                          icon: <TrashIcon />,
+                          danger: true,
+                          onClick: () => handleDeleteFolder(f),
+                        },
+                      ].filter(Boolean);
+
+                      return (
+                        <tr
+                          key={`folder-${f.id}`}
+                          onClick={() => setSelectedFolder(f)}
+                          className="h-[62px] hover:bg-row-hover ui-transition cursor-pointer"
+                        >
+                          <td className="px-5 py-3.5"></td>
+                          <td className="px-5 py-3.5">
+                            <div className="flex items-center gap-3.5">
+                              <div className="w-11 h-11 rounded-[14px] bg-accent-soft text-accent-text flex items-center justify-center shrink-0">
+                                <FolderIcon />
+                              </div>
+                              <span className="text-[15px] font-semibold text-primary">{f.name}</span>
+                            </div>
+                          </td>
+                          <td className="px-5 py-3.5 text-[14px] text-muted tabular-nums">—</td>
+                          <td className="px-5 py-3.5 text-[14px] text-muted tabular-nums">—</td>
+                          <td className="px-5 py-3.5 text-right">
+                            <div className="flex items-center justify-end gap-1.5" onClick={e => e.stopPropagation()}>
+                              {(isOwner || f.accessLevel === 'FULL') && (
+                                <IconButton label="Folder Permissions & Share" size="md" onClick={() => setAclItem({ data: f, type: 'folder' })}>
+                                  <ShieldIcon />
+                                </IconButton>
+                              )}
+                              {folderMenuItems.length > 0 && (
+                                <Dropdown
+                                  trigger={
+                                    <IconButton label="More folder actions" size="md">
+                                      <MoreIcon />
+                                    </IconButton>
+                                  }
+                                  items={folderMenuItems}
+                                />
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
 
                     {/* Files */}
-                    {files.map(f => (
-                      <tr key={f.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
-                        <td className="px-5 py-3">
-                          {(isOwner || f.accessLevel === 'FULL') && (
-                            <input
-                              type="checkbox"
-                              checked={selectedFiles.has(f.id)}
-                              onChange={() => toggleFileSelection(f.id)}
-                              className="rounded border-slate-700 text-blue-600 focus:ring-0"
-                            />
-                          )}
-                        </td>
-                        <td className="px-5 py-3">
-                          <div className="flex items-center gap-3">
-                            <span className="text-blue-400"><FileIcon /></span>
-                            <span className="font-semibold text-slate-800 dark:text-slate-200">{f.file_name}</span>
-                          </div>
-                        </td>
-                        <td className="px-5 py-3 text-slate-400 font-mono text-[11px]">{formatBytes(f.file_size)}</td>
-                        <td className="px-5 py-3 text-slate-400">
-                          {new Date(f.last_modified_at || f.created_at).toLocaleString()}
-                        </td>
-                        <td className="px-5 py-3 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
+                    {files.map(f => {
+                      const fileMenuItems = [
+                        (isOwner || f.accessLevel === 'FULL') && {
+                          label: 'Share & Permissions',
+                          icon: <ShieldIcon />,
+                          onClick: () => setAclItem({ data: f, type: 'file' }),
+                        },
+                        (isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && {
+                          label: 'Move',
+                          onClick: () => openMoveItem(f, 'file'),
+                        },
+                        (isOwner || f.accessLevel === 'READ' || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && {
+                          label: 'Copy',
+                          onClick: () => openCopyItem(f, 'file'),
+                        },
+                        (isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && {
+                          label: 'Rename',
+                          icon: <EditIcon />,
+                          onClick: () => { setRenameFileTarget(f); setRenameFileName(f.file_name); },
+                        },
+                        (isOwner || f.accessLevel === 'FULL') && { divider: true },
+                        (isOwner || f.accessLevel === 'FULL') && {
+                          label: 'Delete',
+                          icon: <TrashIcon />,
+                          danger: true,
+                          onClick: () => handleDeleteFile(f),
+                        },
+                      ].filter(Boolean);
+
+                      return (
+                        <tr key={f.id} className="h-[62px] hover:bg-row-hover ui-transition">
+                          <td className="px-5 py-3.5">
                             {(isOwner || f.accessLevel === 'FULL') && (
-                              <button onClick={() => setAclItem({ data: f, type: 'file' })} className="p-1.5 text-slate-400 hover:text-blue-500 transition-colors cursor-pointer" title="Share">
-                                <ShieldIcon />
-                              </button>
+                              <Checkbox
+                                checked={selectedFiles.has(f.id)}
+                                onChange={() => toggleFileSelection(f.id)}
+                              />
                             )}
-                            {isViewableFile(f) && (
-                              <button onClick={() => handleViewFile(f)} disabled={downloading === f.id} className="p-1.5 text-slate-400 hover:text-blue-400 transition-colors cursor-pointer" title="View">
-                                <EyeIcon />
-                              </button>
-                            )}
-                            {downloading === f.id ? (
-                              <button
-                                onClick={() => {
-                                  Object.keys(activeTransfersRef.current).forEach(k => {
-                                    if (k.startsWith(`download-${f.id}`)) {
-                                      activeTransfersRef.current[k].abort();
-                                      delete activeTransfersRef.current[k];
-                                    }
-                                  });
-                                }}
-                                className="p-1.5 text-rose-500 hover:text-rose-400 transition-colors cursor-pointer"
-                                title="Cancel download"
-                              >
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                              </button>
-                            ) : (
-                              <button onClick={() => handleDownloadFile(f)} className="p-1.5 text-slate-400 hover:text-blue-400 transition-colors cursor-pointer" title="Download">
-                                <DownloadIcon />
-                              </button>
-                            )}
-                            {(isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && (
-                              <button onClick={() => openMoveItem(f, 'file')} className="p-1.5 text-slate-400 hover:text-slate-200 transition-colors cursor-pointer" title="Move">
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 8L22 12L18 16"/><path d="M2 12H22"/></svg>
-                              </button>
-                            )}
-                            {(isOwner || f.accessLevel === 'READ' || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && (
-                              <button onClick={() => openCopyItem(f, 'file')} className="p-1.5 text-slate-400 hover:text-slate-200 transition-colors cursor-pointer" title="Copy">
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                              </button>
-                            )}
-                            {(isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && (
-                              <button onClick={() => { setRenameFileTarget(f); setRenameFileName(f.file_name); }} className="p-1.5 text-slate-400 hover:text-slate-200 transition-colors cursor-pointer" title="Rename">
-                                <EditIcon />
-                              </button>
-                            )}
-                            {(isOwner || f.accessLevel === 'FULL') && (
-                              <button onClick={() => handleDeleteFile(f)} className="p-1.5 text-slate-400 hover:text-rose-500 transition-colors cursor-pointer" title="Delete">
-                                <TrashIcon />
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
+                          </td>
+                          <td className="px-5 py-3.5">
+                            <div className="flex items-center gap-3.5">
+                              <div className={`w-11 h-11 rounded-[14px] flex items-center justify-center shrink-0 ${getFileTypeChipClass(f.file_name)}`}>
+                                <FileIcon />
+                              </div>
+                              <span className="text-[15px] font-semibold text-primary">{f.file_name}</span>
+                            </div>
+                          </td>
+                          <td className="px-5 py-3.5 text-[14px] text-secondary tabular-nums">{formatBytes(f.file_size)}</td>
+                          <td className="px-5 py-3.5 text-[14px] text-secondary tabular-nums">
+                            {new Date(f.last_modified_at || f.created_at).toLocaleString()}
+                          </td>
+                          <td className="px-5 py-3.5 text-right">
+                            <div className="flex items-center justify-end gap-1.5">
+                              {isViewableFile(f) && (
+                                <IconButton label="Preview" size="md" disabled={downloading === f.id} onClick={() => handleViewFile(f)}>
+                                  <EyeIcon />
+                                </IconButton>
+                              )}
+                              {downloading === f.id ? (
+                                <IconButton
+                                  label="Cancel download"
+                                  size="md"
+                                  className="text-pill-danger-text hover:bg-pill-danger-bg"
+                                  onClick={() => {
+                                    Object.keys(activeTransfersRef.current).forEach(k => {
+                                      if (k.startsWith(`download-${f.id}`)) {
+                                        activeTransfersRef.current[k].abort();
+                                        delete activeTransfersRef.current[k];
+                                      }
+                                    });
+                                  }}
+                                >
+                                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                                </IconButton>
+                              ) : (
+                                <IconButton label="Download" size="md" onClick={() => handleDownloadFile(f)}>
+                                  <DownloadIcon />
+                                </IconButton>
+                              )}
+                              {fileMenuItems.length > 0 && (
+                                <Dropdown
+                                  trigger={
+                                    <IconButton label="More file actions" size="md">
+                                      <MoreIcon />
+                                    </IconButton>
+                                  }
+                                  items={fileMenuItems}
+                                />
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
             )
           )}
-        </div>
+        </Card>
       </div>
 
-      {/* ── Create Folder Modal ── */}
-      {showCreate && (
-        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4" onClick={() => setShowCreate(false)}>
-          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-2xl space-y-4" onClick={e => e.stopPropagation()}>
-            <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-              {selectedFolder ? `New folder in "${selectedFolder.name}"` : 'New Root Folder'}
-            </h3>
-            <input
-              placeholder="Folder name"
-              value={newFolderName}
-              onChange={e => setNewFolderName(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && handleCreateFolder()}
-              autoFocus
-              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30"
-            />
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                className="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
-                onClick={() => setShowCreate(false)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-600/20 disabled:opacity-50 transition-colors cursor-pointer"
-                onClick={handleCreateFolder}
-                disabled={creating}
-              >
-                {creating ? 'Creating…' : 'Create'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Create Folder Modal */}
+      <Modal
+        isOpen={showCreate}
+        onClose={() => setShowCreate(false)}
+        title={selectedFolder ? `New folder in "${selectedFolder.name}"` : 'New Root Folder'}
+        size="sm"
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={() => setShowCreate(false)}>
+              Cancel
+            </Button>
+            <Button type="button" onClick={handleCreateFolder} loading={creating}>
+              {creating ? 'Creating…' : 'Create'}
+            </Button>
+          </>
+        }
+      >
+        <Input
+          placeholder="Folder name"
+          value={newFolderName}
+          onChange={e => setNewFolderName(e.target.value)}
+          onKeyDown={e => e.key === 'Enter' && handleCreateFolder()}
+          autoFocus
+        />
+      </Modal>
 
-      {/* ── Rename Folder Modal ── */}
-      {renameTarget && (
-        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4" onClick={() => setRenameTarget(null)}>
-          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-2xl space-y-4" onClick={e => e.stopPropagation()}>
-            <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">Rename "{renameTarget.name}"</h3>
-            <input
-              placeholder="New name"
-              value={renameName}
-              onChange={e => setRenameName(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && handleRenameFolder()}
-              autoFocus
-              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30"
-            />
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                className="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
-                onClick={() => setRenameTarget(null)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-600/20 transition-colors cursor-pointer"
-                onClick={handleRenameFolder}
-              >
-                Rename
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Rename Folder Modal */}
+      <Modal
+        isOpen={Boolean(renameTarget)}
+        onClose={() => setRenameTarget(null)}
+        title={renameTarget ? `Rename "${renameTarget.name}"` : ''}
+        size="sm"
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={() => setRenameTarget(null)}>Cancel</Button>
+            <Button type="button" onClick={handleRenameFolder}>Rename</Button>
+          </>
+        }
+      >
+        <Input
+          placeholder="New name"
+          value={renameName}
+          onChange={e => setRenameName(e.target.value)}
+          onKeyDown={e => e.key === 'Enter' && handleRenameFolder()}
+          autoFocus
+        />
+      </Modal>
 
-      {/* ── Rename File Modal ── */}
-      {renameFileTarget && (
-        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4" onClick={() => setRenameFileTarget(null)}>
-          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-2xl space-y-4" onClick={e => e.stopPropagation()}>
-            <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">Rename "{renameFileTarget.file_name}"</h3>
-            <input
-              placeholder="New name"
-              value={renameFileName}
-              onChange={e => setRenameFileName(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && handleRenameFile()}
-              autoFocus
-              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30"
-            />
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                className="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
-                onClick={() => setRenameFileTarget(null)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-600/20 transition-colors cursor-pointer"
-                onClick={handleRenameFile}
-              >
-                Rename
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Rename File Modal */}
+      <Modal
+        isOpen={Boolean(renameFileTarget)}
+        onClose={() => setRenameFileTarget(null)}
+        title={renameFileTarget ? `Rename "${renameFileTarget.file_name}"` : ''}
+        size="sm"
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={() => setRenameFileTarget(null)}>Cancel</Button>
+            <Button type="button" onClick={handleRenameFile}>Rename</Button>
+          </>
+        }
+      >
+        <Input
+          placeholder="New name"
+          value={renameFileName}
+          onChange={e => setRenameFileName(e.target.value)}
+          onKeyDown={e => e.key === 'Enter' && handleRenameFile()}
+          autoFocus
+        />
+      </Modal>
 
       {/* Folder Picker Modal (Move/Copy) */}
       <FolderPickerModal

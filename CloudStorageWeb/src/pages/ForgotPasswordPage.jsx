@@ -1,32 +1,28 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { authApi } from '../api/auth.js';
+import { Card, Button, Input, FormField, ThemeToggle } from '../components/ui/index.js';
 
-const CloudIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/>
-  </svg>
-);
 const MailIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
     <rect width="20" height="16" x="2" y="4" rx="2"/>
     <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>
   </svg>
 );
 const AlertIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
     <circle cx="12" cy="12" r="10"/>
     <line x1="12" x2="12" y1="8" y2="12"/>
     <line x1="12" x2="12.01" y1="16" y2="16"/>
   </svg>
 );
 const CheckIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
     <polyline points="20 6 9 17 4 12"/>
   </svg>
 );
 const ArrowLeftIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
     <path d="m12 19-7-7 7-7"/>
     <path d="M19 12H5"/>
   </svg>
@@ -57,90 +53,79 @@ export default function ForgotPasswordPage() {
   };
 
   return (
-    <div className="auth-layout">
-      <div className="auth-container">
-        {/* Brand */}
-        <div className="auth-brand">
-          <div className="auth-brand-logo" style={{ background: 'transparent', padding: 0 }}>
-            <img src="/logo.png" alt="MyStor Logo" style={{ width: 56, height: 56, borderRadius: 14, objectFit: 'contain' }} />
-          </div>
-          <h1>MyStor</h1>
-          <p>Reset your password</p>
-        </div>
+    <div className="min-h-screen bg-app text-primary flex flex-col justify-between p-4 sm:p-6">
+      <div className="max-w-md w-full mx-auto flex items-center justify-between pt-2">
+        <Link to="/" className="flex items-center gap-2.5 no-underline text-primary">
+          <img src="/logo.png" alt="MyStor Logo" className="w-8 h-8 rounded-control object-contain" />
+          <span className="font-semibold text-base tracking-tight">MyStor</span>
+        </Link>
+        <ThemeToggle />
+      </div>
 
-        <div className="glass-card">
-          {success ? (
-            /* Success state */
-            <div style={{ textAlign: 'center' }}>
-              <div className="verify-icon" style={{ background: 'rgba(16, 185, 129, 0.12)', borderColor: 'rgba(16, 185, 129, 0.3)', color: 'var(--accent-green)' }}>
-                <CheckIcon />
-              </div>
-              <h2 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: 'var(--space-2)' }}>Check your inbox</h2>
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: 'var(--space-6)' }}>
-                If an account exists for <strong style={{ color: 'var(--text-primary)' }}>{email}</strong>,
+      <Card className="max-w-md w-full mx-auto my-6 p-6 sm:p-8 space-y-5">
+        {success ? (
+          <div className="text-center space-y-4">
+            <div className="w-14 h-14 rounded-card bg-pill-success-bg border border-success text-pill-success-text flex items-center justify-center mx-auto">
+              <CheckIcon />
+            </div>
+            <div>
+              <h2 className="text-lg font-semibold text-primary mb-1.5 mt-0">Check your inbox</h2>
+              <p className="text-xs text-secondary m-0 leading-relaxed">
+                If an account exists for <strong className="text-primary">{email}</strong>,
                 we&apos;ve sent a password reset link.
               </p>
-              <Link to="/login" className="btn btn-primary" style={{ textDecoration: 'none' }}>
+            </div>
+            <Link to="/login" className="no-underline block">
+              <Button className="w-full">Back to Sign In</Button>
+            </Link>
+          </div>
+        ) : (
+          <>
+            <div>
+              <h2 className="text-lg font-semibold text-primary m-0">Forgot password?</h2>
+              <p className="text-xs text-secondary mt-1 mb-0">Enter your email and we&apos;ll send a reset link.</p>
+            </div>
+
+            {error && (
+              <div className="p-3 rounded-control bg-pill-danger-bg border border-danger text-pill-danger-text text-xs flex items-center gap-2 font-medium" role="alert">
+                <AlertIcon />
+                <span>{error}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} noValidate className="space-y-4">
+              <FormField label="Email address" htmlFor="forgot-email">
+                <Input
+                  id="forgot-email"
+                  type="email"
+                  name="email"
+                  leftIcon={<MailIcon />}
+                  placeholder="you@example.com"
+                  value={email}
+                  onChange={(e) => { setEmail(e.target.value); setError(''); }}
+                  disabled={loading}
+                  autoComplete="email"
+                  autoFocus
+                />
+              </FormField>
+
+              <Button id="forgot-submit" type="submit" className="w-full" loading={loading}>
+                {loading ? 'Sending link...' : 'Send reset link'}
+              </Button>
+            </form>
+
+            <div className="pt-2 text-center">
+              <Link to="/login" className="text-xs text-accent-text hover:underline no-underline inline-flex items-center gap-1.5 font-medium">
+                <ArrowLeftIcon />
                 Back to Sign In
               </Link>
             </div>
-          ) : (
-            /* Form state */
-            <>
-              <div className="card-header">
-                <h2>Forgot password?</h2>
-                <p>Enter your email and we&apos;ll send a reset link.</p>
-              </div>
-
-              {error && (
-                <div className="alert alert-error" role="alert">
-                  <AlertIcon />
-                  <span>{error}</span>
-                </div>
-              )}
-
-              <form onSubmit={handleSubmit} noValidate>
-                <div className="form-group">
-                  <label htmlFor="forgot-email">Email address</label>
-                  <div className="input-wrapper">
-                    <span className="input-icon"><MailIcon /></span>
-                    <input
-                      id="forgot-email"
-                      className="form-input"
-                      type="email"
-                      name="email"
-                      placeholder="you@example.com"
-                      value={email}
-                      onChange={(e) => { setEmail(e.target.value); setError(''); }}
-                      disabled={loading}
-                      autoComplete="email"
-                      autoFocus
-                    />
-                  </div>
-                </div>
-
-                <button
-                  id="forgot-submit"
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={loading}
-                >
-                  {loading ? <span className="btn-spinner" /> : null}
-                  {loading ? 'Sending link...' : 'Send reset link'}
-                </button>
-              </form>
-            </>
-          )}
-        </div>
-
-        {!success && (
-          <div className="card-footer">
-            <Link to="/login" className="link" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <ArrowLeftIcon />
-              Back to Sign In
-            </Link>
-          </div>
+          </>
         )}
+      </Card>
+
+      <div className="text-center text-[11px] text-muted pb-2">
+        MyStor · Developed by MSPK Apps
       </div>
     </div>
   );

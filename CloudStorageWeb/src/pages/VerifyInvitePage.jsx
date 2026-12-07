@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { useSearchParams, useNavigate } from 'react-router-dom';
+import { useSearchParams, useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { workspacesApi } from '../api/workspaces.js';
+import { Card, Button, ThemeToggle } from '../components/ui/index.js';
 
 export default function VerifyInvitePage() {
   const [searchParams] = useSearchParams();
@@ -10,7 +11,7 @@ export default function VerifyInvitePage() {
   const { user } = useAuth();
 
   const [loading, setLoading] = useState(true);
-  const [status, setStatus] = useState('verifying'); // 'verifying' | 'success' | 'error' | 'unauthenticated'
+  const [status, setStatus] = useState('verifying');
   const [message, setMessage] = useState('');
   const [workspaceId, setWorkspaceId] = useState(null);
 
@@ -23,19 +24,16 @@ export default function VerifyInvitePage() {
     }
 
     if (!user) {
-      // Store token in localStorage so we can accept after login
       localStorage.setItem('pending_workspace_token', token);
       setStatus('unauthenticated');
       setLoading(false);
       return;
     }
 
-    // Call verification API
     workspacesApi.verifyInvite(token)
       .then(res => {
         setStatus('success');
         setWorkspaceId(res.data?.workspaceId);
-        // Clear pending token just in case
         localStorage.removeItem('pending_workspace_token');
       })
       .catch(err => {
@@ -60,86 +58,66 @@ export default function VerifyInvitePage() {
   };
 
   return (
-    <div style={{
-      minHeight: '80vh',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      background: 'var(--bg-primary)',
-      fontFamily: 'Inter, system-ui, sans-serif'
-    }}>
-      <div style={{
-        maxWidth: 420,
-        width: '100%',
-        background: 'var(--bg-secondary)',
-        padding: 32,
-        borderRadius: 16,
-        boxShadow: '0 10px 25px rgba(0,0,0,0.05)',
-        border: '1px solid var(--border-color)',
-        textAlign: 'center'
-      }}>
+    <div className="min-h-screen bg-app text-primary flex flex-col justify-between p-4 sm:p-6">
+      <div className="max-w-md w-full mx-auto flex items-center justify-between pt-2">
+        <Link to="/" className="flex items-center gap-2.5 no-underline text-primary">
+          <img src="/logo.png" alt="MyStor Logo" className="w-8 h-8 rounded-control object-contain" />
+          <span className="font-semibold text-base tracking-tight">MyStor</span>
+        </Link>
+        <ThemeToggle />
+      </div>
+
+      <Card className="max-w-md w-full mx-auto my-6 p-8 text-center">
         {loading && (
-          <div>
-            <div style={{
-              fontSize: '2rem',
-              animation: 'spin 1.5s linear infinite',
-              marginBottom: 16
-            }}>🔄</div>
-            <h3 style={{ color: 'var(--text-primary)', marginBottom: 8 }}>Verifying Invitation...</h3>
-            <p style={{ color: 'var(--text-muted)' }}>Please wait while we activate your membership.</p>
+          <div className="space-y-3">
+            <div className="text-3xl animate-spin inline-block">🔄</div>
+            <h3 className="text-base font-semibold text-primary m-0">Verifying Invitation...</h3>
+            <p className="text-xs text-muted m-0">Please wait while we activate your membership.</p>
           </div>
         )}
 
         {!loading && status === 'unauthenticated' && (
-          <div>
-            <div style={{ fontSize: '3rem', marginBottom: 16 }}>👋</div>
-            <h3 style={{ color: 'var(--text-primary)', marginBottom: 12 }}>Sign In Required</h3>
-            <p style={{ color: 'var(--text-muted)', marginBottom: 24, fontSize: '0.95rem', lineHeight: 1.6 }}>
+          <div className="space-y-4">
+            <div className="text-4xl">👋</div>
+            <h3 className="text-lg font-semibold text-primary m-0">Sign In Required</h3>
+            <p className="text-sm text-secondary leading-relaxed m-0">
               You need to sign in or register an account to accept this workspace invitation.
             </p>
-            <button 
-              className="btn btn-primary"
-              style={{ width: '100%', padding: '12px' }}
-              onClick={handleLoginRedirect}
-            >
+            <Button className="w-full" onClick={handleLoginRedirect}>
               Sign In to Accept
-            </button>
+            </Button>
           </div>
         )}
 
         {!loading && status === 'success' && (
-          <div>
-            <div style={{ fontSize: '3rem', color: '#10B981', marginBottom: 16 }}>🎉</div>
-            <h3 style={{ color: 'var(--text-primary)', marginBottom: 12 }}>Access Activated!</h3>
-            <p style={{ color: 'var(--text-muted)', marginBottom: 24, fontSize: '0.95rem', lineHeight: 1.6 }}>
+          <div className="space-y-4">
+            <div className="text-4xl text-pill-success-text">🎉</div>
+            <h3 className="text-lg font-semibold text-primary m-0">Access Activated!</h3>
+            <p className="text-sm text-secondary leading-relaxed m-0">
               Your workspace membership has been successfully verified. You now have Read-Only access.
             </p>
-            <button 
-              className="btn btn-primary"
-              style={{ width: '100%', padding: '12px' }}
-              onClick={handleGoToWorkspace}
-            >
+            <Button className="w-full" onClick={handleGoToWorkspace}>
               Go to Workspace
-            </button>
+            </Button>
           </div>
         )}
 
         {!loading && status === 'error' && (
-          <div>
-            <div style={{ fontSize: '3rem', color: '#EF4444', marginBottom: 16 }}>❌</div>
-            <h3 style={{ color: 'var(--text-primary)', marginBottom: 12 }}>Verification Failed</h3>
-            <p style={{ color: 'var(--text-muted)', marginBottom: 24, fontSize: '0.95rem', lineHeight: 1.6 }}>
+          <div className="space-y-4">
+            <div className="text-4xl text-pill-danger-text">❌</div>
+            <h3 className="text-lg font-semibold text-primary m-0">Verification Failed</h3>
+            <p className="text-sm text-secondary leading-relaxed m-0">
               {message}
             </p>
-            <button 
-              className="btn btn-outline"
-              style={{ width: '100%', padding: '12px' }}
-              onClick={() => navigate('/dashboard')}
-            >
+            <Button variant="secondary" className="w-full" onClick={() => navigate('/dashboard')}>
               Go to Dashboard
-            </button>
+            </Button>
           </div>
         )}
+      </Card>
+
+      <div className="text-center text-[11px] text-muted pb-2">
+        MyStor · Developed by MSPK Apps
       </div>
     </div>
   );

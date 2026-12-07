@@ -2,37 +2,45 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import AppLayout from '../components/layout/AppLayout.jsx';
 import { trashApi } from '../api/trash.js';
+import {
+  Card,
+  Button,
+  IconButton,
+  StatusPill,
+  DataTable,
+  EmptyState,
+  ConfirmDialog,
+} from '../components/ui/index.js';
 
-// ─── Icons ──────────────────────────────────────────────────────────────────
 const TrashIcon = () => (
-  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
     <polyline points="3 6 5 6 21 6"/>
     <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
   </svg>
 );
 
 const RestoreIcon = () => (
-  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
     <polyline points="1 4 1 10 7 10"/>
     <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>
   </svg>
 );
 
 const XIcon = () => (
-  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
     <line x1="18" y1="6" x2="6" y2="18"/>
     <line x1="6" y1="6" x2="18" y2="18"/>
   </svg>
 );
 
 const FolderIcon = () => (
-  <svg className="w-4 h-4 text-blue-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg className="w-4 h-4 text-accent-text" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
     <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
   </svg>
 );
 
 const FileIcon = () => (
-  <svg className="w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg className="w-4 h-4 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
     <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/>
     <polyline points="13 2 13 9 20 9"/>
   </svg>
@@ -131,9 +139,79 @@ export default function TrashPage() {
 
   const totalItems = trash.files.length + trash.folders.length;
 
+  const combinedRows = [
+    ...trash.folders.map(f => ({ ...f, _kind: 'folder', id: `folder-${f.id}`, _raw: f })),
+    ...trash.files.map(f => ({ ...f, _kind: 'file', id: `file-${f.id}`, _raw: f })),
+  ];
+
+  const columns = [
+    {
+      key: 'name',
+      label: 'Name',
+      render: (row) => (
+        <span className="inline-flex items-center gap-2 font-medium text-primary">
+          {row._kind === 'folder' ? <FolderIcon /> : <FileIcon />}
+          {row._kind === 'folder' ? row.name : row.file_name}
+        </span>
+      ),
+    },
+    {
+      key: 'type',
+      label: 'Type',
+      render: (row) => (
+        <StatusPill variant={row._kind === 'folder' ? 'info' : 'neutral'}>
+          {row._kind === 'folder' ? 'Folder' : 'File'}
+        </StatusPill>
+      ),
+    },
+    {
+      key: 'size',
+      label: 'Size',
+      render: (row) => (
+        <span className="text-xs text-secondary">
+          {row._kind === 'folder' ? '—' : formatBytes(row.file_size)}
+        </span>
+      ),
+    },
+    {
+      key: 'deleted_at',
+      label: 'Deleted At',
+      render: (row) => (
+        <span className="text-xs text-secondary">{formatDate(row.deleted_at)}</span>
+      ),
+    },
+    {
+      key: 'actions',
+      label: 'Actions',
+      align: 'right',
+      render: (row) => (
+        <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
+          <IconButton
+            label={row._kind === 'folder' ? 'Restore folder and contents' : 'Restore file'}
+            size="sm"
+            onClick={() => (row._kind === 'folder' ? handleRestoreFolder(row._raw) : handleRestoreFile(row._raw))}
+            className="text-muted hover:text-accent-text hover:bg-accent-soft"
+          >
+            <RestoreIcon />
+          </IconButton>
+          <IconButton
+            label="Delete permanently"
+            size="sm"
+            onClick={() => (row._kind === 'folder' ? handlePurgeFolder(row._raw) : handlePurgeFile(row._raw))}
+            className="text-muted hover:text-pill-danger-text hover:bg-pill-danger-bg"
+          >
+            <TrashIcon />
+          </IconButton>
+        </div>
+      ),
+    },
+  ];
+
   return (
     <AppLayout
       active="/workspaces"
+      title="Trash Bin"
+      subtitle="Deleted files and folders are retained here. You can restore them or permanently delete them."
       breadcrumbs={[
         { label: 'Workspaces', href: '/workspaces' },
         { label: 'Files', href: `/workspaces/${workspaceId}/files` },
@@ -141,161 +219,57 @@ export default function TrashPage() {
       ]}
       actions={
         <div className="flex items-center gap-2.5">
-          <Link
-            to={`/workspaces/${workspaceId}/files`}
-            className="px-3.5 py-1.5 rounded-xl text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors no-underline"
-          >
-            Back to Files
+          <Link to={`/workspaces/${workspaceId}/files`} className="no-underline">
+            <Button type="button" variant="secondary" size="sm">
+              Back to Files
+            </Button>
           </Link>
           {totalItems > 0 && (
-            <button
-              onClick={() => setConfirmEmpty(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-red-500/10 hover:bg-red-500/20 text-red-500 border border-red-500/25 transition-colors cursor-pointer"
-            >
+            <Button type="button" variant="danger" size="sm" onClick={() => setConfirmEmpty(true)}>
               <TrashIcon /> Empty Trash ({totalItems})
-            </button>
+            </Button>
           )}
         </div>
       }
     >
-      <div className="mb-6">
-        <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-          Trash Bin
-        </h2>
-        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-          Deleted files and folders are retained here. You can restore them or permanently delete them.
-        </p>
-      </div>
-
       {error && (
-        <div className="mb-6 p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-500 text-sm">
+        <div className="mb-6 p-4 rounded-control bg-pill-danger-bg border border-danger text-pill-danger-text text-sm font-medium">
           {error}
         </div>
       )}
 
       {message && (
-        <div className="mb-6 p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 text-sm flex items-center justify-between">
+        <div className="mb-6 p-4 rounded-control bg-pill-success-bg border border-success text-pill-success-text text-sm flex items-center justify-between font-medium">
           <span>{message}</span>
-          <button onClick={() => setMessage('')} className="p-1 text-slate-400 hover:text-white cursor-pointer">
+          <IconButton label="Dismiss message" size="sm" onClick={() => setMessage('')}>
             <XIcon />
-          </button>
+          </IconButton>
         </div>
       )}
 
-      <div className="bg-white dark:bg-[#0c1322] rounded-2xl border border-slate-200/80 dark:border-slate-800/80 shadow-sm dark:shadow-slate-950/40 overflow-hidden">
+      <Card padding="none">
         {loading ? (
-          <div className="p-12 text-center text-sm text-slate-400">Loading trash items...</div>
+          <div className="p-12 text-center text-sm text-muted">Loading trash items...</div>
         ) : totalItems === 0 ? (
-          <div className="p-12 text-center text-slate-400">
-            <div className="text-3xl mb-2">🎉</div>
-            <div className="font-semibold text-slate-900 dark:text-white">Trash is empty</div>
-            <div className="text-xs text-slate-500 mt-1">No deleted files or folders in this workspace.</div>
-          </div>
+          <EmptyState
+            icon={<span className="text-2xl">🎉</span>}
+            title="Trash is empty"
+            description="No deleted files or folders in this workspace."
+          />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm border-collapse">
-              <thead>
-                <tr className="bg-slate-50/50 dark:bg-slate-900/40 border-b border-slate-200/80 dark:border-slate-800/80 text-xs text-slate-400 uppercase font-semibold tracking-wider">
-                  <th className="py-3 px-6">Name</th>
-                  <th className="py-3 px-6">Type</th>
-                  <th className="py-3 px-6">Size</th>
-                  <th className="py-3 px-6">Deleted At</th>
-                  <th className="py-3 px-6 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                {trash.folders.map(f => (
-                  <tr key={`folder-${f.id}`} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/20 transition-colors">
-                    <td className="py-3.5 px-6 font-medium text-slate-900 dark:text-white">
-                      <span className="inline-flex items-center gap-2">
-                        <FolderIcon /> {f.name}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-6 text-xs text-slate-500">Folder</td>
-                    <td className="py-3.5 px-6 text-xs text-slate-500">—</td>
-                    <td className="py-3.5 px-6 text-xs text-slate-500">{formatDate(f.deleted_at)}</td>
-                    <td className="py-3.5 px-6 text-right whitespace-nowrap space-x-2">
-                      <button
-                        title="Restore folder and contents"
-                        onClick={() => handleRestoreFolder(f)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-blue-500 hover:bg-blue-500/10 transition-colors cursor-pointer"
-                      >
-                        <RestoreIcon />
-                      </button>
-                      <button
-                        title="Delete permanently"
-                        onClick={() => handlePurgeFolder(f)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
-                      >
-                        <TrashIcon />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-
-                {trash.files.map(f => (
-                  <tr key={`file-${f.id}`} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/20 transition-colors">
-                    <td className="py-3.5 px-6 font-medium text-slate-900 dark:text-white">
-                      <span className="inline-flex items-center gap-2">
-                        <FileIcon /> {f.file_name}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-6 text-xs text-slate-500">File</td>
-                    <td className="py-3.5 px-6 text-xs text-slate-500">{formatBytes(f.file_size)}</td>
-                    <td className="py-3.5 px-6 text-xs text-slate-500">{formatDate(f.deleted_at)}</td>
-                    <td className="py-3.5 px-6 text-right whitespace-nowrap space-x-2">
-                      <button
-                        title="Restore file"
-                        onClick={() => handleRestoreFile(f)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-blue-500 hover:bg-blue-500/10 transition-colors cursor-pointer"
-                      >
-                        <RestoreIcon />
-                      </button>
-                      <button
-                        title="Delete permanently"
-                        onClick={() => handlePurgeFile(f)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
-                      >
-                        <TrashIcon />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable columns={columns} data={combinedRows} />
         )}
-      </div>
+      </Card>
 
-      {/* Empty Trash Confirmation Modal */}
-      {confirmEmpty && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-white dark:bg-[#0c1322] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-2xl">
-            <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-2">
-              Empty Trash Bin?
-            </h3>
-            <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed mb-6">
-              All {totalItems} item(s) will be permanently deleted from the database and removal tasks will be dispatched to your host storage devices. This action cannot be reversed.
-            </p>
-            <div className="flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => setConfirmEmpty(false)}
-                className="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleEmptyTrash}
-                className="px-4 py-2 rounded-xl text-sm font-semibold bg-red-600 hover:bg-red-700 text-white shadow-md shadow-red-500/25 transition-colors cursor-pointer"
-              >
-                Empty Permanently
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        isOpen={confirmEmpty}
+        onClose={() => setConfirmEmpty(false)}
+        onConfirm={handleEmptyTrash}
+        title="Empty Trash Bin?"
+        message={`All ${totalItems} item(s) will be permanently deleted from the database and removal tasks will be dispatched to your host storage devices. This action cannot be reversed.`}
+        confirmLabel="Empty Permanently"
+        variant="danger"
+      />
     </AppLayout>
   );
 }

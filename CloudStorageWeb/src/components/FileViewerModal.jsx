@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { Button, IconButton, Input, StatusPill } from './ui/index.js';
 
 // Format bytes helper
 function formatBytes(bytes) {
@@ -445,118 +446,107 @@ export default function FileViewerModal({ file, blob, blobUrl, onClose, onDownlo
   };
 
   const badgeConfig = {
-    pdf: { label: 'PDF Document', color: 'bg-rose-500/10 text-rose-400 border-rose-500/20' },
-    excel: { label: 'Spreadsheet', color: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' },
-    word: { label: 'Word Document', color: 'bg-blue-500/10 text-blue-400 border-blue-500/20' },
-    ppt: { label: 'Presentation', color: 'bg-amber-500/10 text-amber-400 border-amber-500/20' },
-    image: { label: 'Image', color: 'bg-purple-500/10 text-purple-400 border-purple-500/20' },
-    video: { label: 'Video', color: 'bg-cyan-500/10 text-cyan-400 border-cyan-500/20' },
-    audio: { label: 'Audio', color: 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20' },
-    text: { label: 'Text Document', color: 'bg-slate-500/10 text-slate-300 border-slate-500/20' },
-    unknown: { label: 'Binary File', color: 'bg-slate-500/10 text-slate-400 border-slate-500/20' },
-  }[viewType] || { label: 'File Preview', color: 'bg-slate-500/10 text-slate-400 border-slate-500/20' };
+    pdf: { label: 'PDF Document', variant: 'danger' },
+    excel: { label: 'Spreadsheet', variant: 'success' },
+    word: { label: 'Word Document', variant: 'info' },
+    ppt: { label: 'Presentation', variant: 'warning' },
+    image: { label: 'Image', variant: 'info' },
+    video: { label: 'Video', variant: 'info' },
+    audio: { label: 'Audio', variant: 'info' },
+    text: { label: 'Text Document', variant: 'neutral' },
+    unknown: { label: 'Binary File', variant: 'neutral' },
+  }[viewType] || { label: 'File Preview', variant: 'neutral' };
 
   return (
     <div
-      className="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-50 flex items-center justify-center p-3 sm:p-6 animate-fadeIn"
+      className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-6"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-5xl h-[88vh] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-5xl h-[88vh] rounded-card bg-surface border border-border-default shadow-card flex flex-col overflow-hidden"
         onClick={e => e.stopPropagation()}
       >
         {/* Header Bar */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/70 shrink-0">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-border-default bg-subtle shrink-0 gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${badgeConfig.color} shrink-0`}>
+            <StatusPill variant={badgeConfig.variant} className="shrink-0">
               {badgeConfig.label}
-            </span>
+            </StatusPill>
             <div className="min-w-0">
-              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate" title={file?.file_name}>
+              <h3 className="text-sm sm:text-base font-semibold text-primary truncate m-0" title={file?.file_name}>
                 {file?.file_name}
               </h3>
-              <p className="text-[11px] text-slate-400 dark:text-slate-500">
+              <p className="text-[11px] text-muted m-0">
                 {formatBytes(file?.file_size || file?.size)}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {/* Copy button for text */}
             {viewType === 'text' && (
-              <button
+              <Button
                 type="button"
+                variant="secondary"
+                size="sm"
                 onClick={handleCopyText}
-                className="px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors flex items-center gap-1.5 cursor-pointer"
                 title="Copy text content"
               >
-                {copied ? <span className="text-emerald-500">✓ Copied</span> : 'Copy Text'}
-              </button>
+                {copied ? <span className="text-pill-success-text">✓ Copied</span> : 'Copy Text'}
+              </Button>
             )}
 
-            {/* Download button */}
             {onDownload && (
-              <button
+              <Button
                 type="button"
+                size="sm"
                 onClick={() => onDownload(file)}
-                className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-600/20 transition-all flex items-center gap-1.5 cursor-pointer"
                 title="Download this file"
               >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
                 </svg>
                 <span>Download</span>
-              </button>
+              </Button>
             )}
 
-            {/* Close button */}
-            <button
-              type="button"
+            <IconButton
+              label="Close viewer (Esc)"
               onClick={onClose}
-              className="p-1.5 rounded-xl text-slate-400 hover:text-slate-200 hover:bg-slate-200/50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-              title="Close viewer (Esc)"
             >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
                 <line x1="18" y1="6" x2="6" y2="18"/>
                 <line x1="6" y1="6" x2="18" y2="18"/>
               </svg>
-            </button>
+            </IconButton>
           </div>
         </div>
 
         {/* Content Body */}
-        <div className="flex-1 min-h-0 w-full bg-slate-100/50 dark:bg-slate-950/50 overflow-hidden relative flex flex-col items-center justify-center">
+        <div className="flex-1 min-h-0 w-full bg-app overflow-hidden relative flex flex-col items-center justify-center">
           {loading && (
-            <div className="flex flex-col items-center gap-3">
-              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" strokeWidth="2.5" className="animate-spin">
-                <path d="M21 12a9 9 0 1 1-6.22-8.56"/>
-              </svg>
-              <span className="text-xs font-medium text-slate-400">Loading document preview…</span>
+            <div className="flex flex-col items-center gap-3 text-accent-text">
+              <span className="btn-spinner !w-6 !h-6" />
+              <span className="text-xs font-medium text-muted">Loading document preview…</span>
             </div>
           )}
 
           {!loading && error && (
             <div className="text-center p-8 max-w-md space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-amber-500/10 text-amber-500 flex items-center justify-center mx-auto text-xl">
+              <div className="w-12 h-12 rounded-card bg-pill-warning-bg text-pill-warning-text flex items-center justify-center mx-auto text-xl border border-warning">
                 ⚠️
               </div>
-              <h4 className="font-semibold text-slate-800 dark:text-slate-200 text-sm">Preview could not be rendered</h4>
-              <p className="text-xs text-slate-400">{error}</p>
+              <h4 className="font-semibold text-primary text-sm m-0">Preview could not be rendered</h4>
+              <p className="text-xs text-muted m-0">{error}</p>
               {onDownload && (
-                <button
-                  type="button"
-                  onClick={() => onDownload(file)}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white transition-all cursor-pointer"
-                >
+                <Button type="button" size="sm" onClick={() => onDownload(file)}>
                   Download File
-                </button>
+                </Button>
               )}
             </div>
           )}
 
           {!loading && !error && (
             <>
-              {/* PDF Viewer */}
               {viewType === 'pdf' && (
                 <PdfViewer
                   blob={blob}
@@ -565,86 +555,76 @@ export default function FileViewerModal({ file, blob, blobUrl, onClose, onDownlo
                 />
               )}
 
-              {/* Image Viewer */}
               {viewType === 'image' && (
                 <div className="w-full h-full flex items-center justify-center p-4 overflow-auto">
                   <img
                     src={blobUrl}
                     alt={file?.file_name}
-                    className="max-w-full max-h-full object-contain rounded-xl shadow-lg select-none"
+                    className="max-w-full max-h-full object-contain rounded-card shadow-card select-none"
                   />
                 </div>
               )}
 
-              {/* Video Player */}
               {viewType === 'video' && (
                 <div className="w-full h-full flex items-center justify-center p-4 bg-black/90">
                   <video
                     src={blobUrl}
                     controls
-                    className="max-w-full max-h-full rounded-xl shadow-2xl"
+                    className="max-w-full max-h-full rounded-card shadow-card"
                   />
                 </div>
               )}
 
-              {/* Audio Player */}
               {viewType === 'audio' && (
-                <div className="flex flex-col items-center justify-center p-8 space-y-6 max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl">
-                  <div className="w-20 h-20 rounded-2xl bg-indigo-500/10 text-indigo-400 flex items-center justify-center">
-                    <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <div className="flex flex-col items-center justify-center p-8 space-y-6 max-w-md w-full bg-surface border border-border-default rounded-card shadow-card">
+                  <div className="w-20 h-20 rounded-card bg-accent-soft text-accent-text flex items-center justify-center">
+                    <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
                       <path d="M9 18V5l12-2v13"/>
                       <circle cx="6" cy="18" r="3"/>
                       <circle cx="18" cy="16" r="3"/>
                     </svg>
                   </div>
                   <div className="text-center">
-                    <h4 className="font-bold text-slate-900 dark:text-slate-100 text-sm truncate max-w-xs">{file?.file_name}</h4>
-                    <p className="text-xs text-slate-400 mt-1">{formatBytes(file?.file_size || file?.size)}</p>
+                    <h4 className="font-semibold text-primary text-sm truncate max-w-xs m-0">{file?.file_name}</h4>
+                    <p className="text-xs text-muted mt-1 m-0">{formatBytes(file?.file_size || file?.size)}</p>
                   </div>
                   <audio src={blobUrl} controls className="w-full" />
                 </div>
               )}
 
-              {/* Text / Code Viewer */}
               {viewType === 'text' && (
-                <div className="w-full h-full p-4 overflow-auto font-mono text-xs text-slate-800 dark:text-slate-200 select-text">
-                  <pre className="whitespace-pre-wrap leading-relaxed p-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 min-h-full shadow-sm">
+                <div className="w-full h-full p-4 overflow-auto font-mono text-xs text-primary select-text">
+                  <pre className="whitespace-pre-wrap leading-relaxed p-4 bg-surface rounded-card border border-border-default min-h-full shadow-card m-0">
                     {parsedData}
                   </pre>
                 </div>
               )}
 
-              {/* Excel Spreadsheet Viewer */}
               {viewType === 'excel' && Array.isArray(parsedData) && (
                 <div className="w-full h-full flex flex-col overflow-hidden">
-                  {/* Toolbar & Sheet Tabs */}
-                  <div className="flex items-center justify-between px-4 py-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0 gap-3">
+                  <div className="flex items-center justify-between px-4 py-2 border-b border-border-default bg-surface shrink-0 gap-3">
                     <div className="flex items-center gap-1.5 overflow-x-auto">
                       {parsedData.map((sheet, idx) => (
-                        <button
+                        <Button
                           key={sheet.name || idx}
                           type="button"
+                          size="sm"
+                          variant={activeSheet === idx ? 'primary' : 'ghost'}
                           onClick={() => setActiveSheet(idx)}
-                          className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                            activeSheet === idx
-                              ? 'bg-emerald-500 text-white shadow-sm'
-                              : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
-                          }`}
                         >
                           {sheet.name || `Sheet ${idx + 1}`}
-                        </button>
+                        </Button>
                       ))}
                     </div>
-                    <input
+                    <Input
                       type="text"
                       placeholder="Filter rows…"
                       value={searchTerm}
                       onChange={e => setSearchTerm(e.target.value)}
-                      className="px-2.5 py-1 text-xs rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 outline-none w-40"
+                      className="w-44 py-1.5 text-xs"
                     />
                   </div>
 
-                  {/* Table Grid */}
                   <div className="flex-1 overflow-auto p-4">
                     {(() => {
                       const currentSheet = parsedData[activeSheet] || parsedData[0] || { rows: [] };
@@ -655,28 +635,28 @@ export default function FileViewerModal({ file, blob, blobUrl, onClose, onDownlo
 
                       if (filteredRows.length === 0) {
                         return (
-                          <div className="text-center py-12 text-slate-400 text-xs font-medium">
+                          <div className="text-center py-12 text-muted text-xs font-medium">
                             No rows matching "{searchTerm}"
                           </div>
                         );
                       }
 
                       return (
-                        <div className="inline-block min-w-full align-middle rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm bg-white dark:bg-slate-900">
-                          <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+                        <div className="inline-block min-w-full align-middle rounded-card border border-border-default overflow-hidden shadow-card bg-surface">
+                          <table className="min-w-full divide-y divide-border-row text-xs border-collapse">
                             <tbody>
                               {filteredRows.slice(0, 500).map((row, rIdx) => (
                                 <tr
                                   key={rIdx}
-                                  className={rIdx === 0 ? 'bg-slate-100/80 dark:bg-slate-800/80 font-bold' : 'hover:bg-slate-50/60 dark:hover:bg-slate-800/30'}
+                                  className={rIdx === 0 ? 'bg-table-header font-semibold' : 'hover:bg-row-hover ui-transition'}
                                 >
-                                  <td className="px-3 py-2 text-[10px] text-slate-400 bg-slate-50 dark:bg-slate-950/40 select-none border-r border-slate-200 dark:border-slate-800 w-10 text-center">
+                                  <td className="px-3 py-2 text-[10px] text-muted bg-subtle select-none border-r border-border-default w-10 text-center">
                                     {rIdx + 1}
                                   </td>
                                   {row.map((cell, cIdx) => (
                                     <td
                                       key={cIdx}
-                                      className="px-3 py-2 text-slate-800 dark:text-slate-200 whitespace-nowrap border-r border-slate-200/50 dark:border-slate-800/50 last:border-none"
+                                      className="px-3 py-2 text-primary whitespace-nowrap border-r border-border-row last:border-none"
                                     >
                                       {cell !== undefined && cell !== null ? String(cell) : ''}
                                     </td>
@@ -686,7 +666,7 @@ export default function FileViewerModal({ file, blob, blobUrl, onClose, onDownlo
                             </tbody>
                           </table>
                           {filteredRows.length > 500 && (
-                            <div className="text-center py-2 text-[11px] text-slate-400 bg-slate-50 dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800">
+                            <div className="text-center py-2 text-[11px] text-muted bg-subtle border-t border-border-default">
                               Showing first 500 of {filteredRows.length} rows
                             </div>
                           )}
@@ -697,65 +677,62 @@ export default function FileViewerModal({ file, blob, blobUrl, onClose, onDownlo
                 </div>
               )}
 
-              {/* Word Document Viewer */}
               {viewType === 'word' && typeof parsedData === 'string' && (
                 <div className="w-full h-full overflow-auto p-4 sm:p-8 flex justify-center">
                   <div
-                    className="w-full max-w-3xl bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 p-8 sm:p-12 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-800 text-sm leading-relaxed"
+                    className="w-full max-w-3xl bg-surface text-primary p-8 sm:p-12 rounded-card shadow-card border border-border-default text-sm leading-relaxed"
                     dangerouslySetInnerHTML={{ __html: parsedData }}
                   />
                 </div>
               )}
 
-              {/* PowerPoint Presentation Viewer */}
               {viewType === 'ppt' && Array.isArray(parsedData) && (
                 <div className="w-full h-full flex flex-col p-4 overflow-hidden">
-                  {/* Presentation Navigation */}
-                  <div className="flex items-center justify-between px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl mb-4 shrink-0 shadow-sm">
-                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  <div className="flex items-center justify-between px-4 py-2 bg-surface border border-border-default rounded-card mb-4 shrink-0 shadow-card">
+                    <span className="text-xs font-semibold text-secondary">
                       Slide {slideIndex + 1} of {parsedData.length}
                     </span>
                     <div className="flex items-center gap-2">
-                      <button
+                      <Button
                         type="button"
+                        variant="secondary"
+                        size="sm"
                         disabled={slideIndex === 0}
                         onClick={() => setSlideIndex(i => Math.max(0, i - 1))}
-                        className="px-3 py-1 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 disabled:opacity-40 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 transition-colors cursor-pointer"
                       >
                         Previous
-                      </button>
-                      <button
+                      </Button>
+                      <Button
                         type="button"
+                        size="sm"
                         disabled={slideIndex >= parsedData.length - 1}
                         onClick={() => setSlideIndex(i => Math.min(parsedData.length - 1, i + 1))}
-                        className="px-3 py-1 rounded-lg text-xs font-semibold bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-white transition-colors cursor-pointer"
                       >
                         Next Slide
-                      </button>
+                      </Button>
                     </div>
                   </div>
 
-                  {/* Active Slide Canvas */}
                   <div className="flex-1 flex items-center justify-center overflow-auto p-2">
                     {(() => {
                       const slide = parsedData[slideIndex] || { title: 'Slide', content: [] };
                       return (
-                        <div className="w-full max-w-3xl aspect-[16/9] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl p-8 sm:p-12 flex flex-col justify-start">
-                          <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100 border-b border-slate-100 dark:border-slate-800 pb-3 mb-6">
+                        <div className="w-full max-w-3xl aspect-[16/9] bg-surface border border-border-default rounded-card shadow-card p-8 sm:p-12 flex flex-col justify-start">
+                          <h2 className="text-xl sm:text-2xl font-semibold text-primary border-b border-border-default pb-3 mb-6 m-0">
                             {slide.title}
                           </h2>
                           <div className="space-y-3 overflow-auto flex-1">
                             {slide.content.map((point, idx) => (
-                              <div key={idx} className="flex items-start gap-2.5 text-sm sm:text-base text-slate-700 dark:text-slate-200">
-                                <span className="text-amber-500 font-bold shrink-0 mt-0.5">•</span>
+                              <div key={idx} className="flex items-start gap-2.5 text-sm sm:text-base text-primary">
+                                <span className="text-accent-text font-bold shrink-0 mt-0.5">•</span>
                                 <span>{point}</span>
                               </div>
                             ))}
                             {slide.content.length === 0 && (
-                              <p className="text-xs text-slate-400 italic">No text content on this slide.</p>
+                              <p className="text-xs text-muted italic">No text content on this slide.</p>
                             )}
                           </div>
-                          <div className="text-right text-[11px] text-slate-400 pt-3 border-t border-slate-100 dark:border-slate-800 mt-auto">
+                          <div className="text-right text-[11px] text-muted pt-3 border-t border-border-default mt-auto">
                             Slide {slideIndex + 1}
                           </div>
                         </div>
@@ -765,26 +742,21 @@ export default function FileViewerModal({ file, blob, blobUrl, onClose, onDownlo
                 </div>
               )}
 
-              {/* Unsupported Binary Format */}
               {viewType === 'unknown' && (
                 <div className="text-center p-8 max-w-md space-y-4">
-                  <div className="w-16 h-16 rounded-3xl bg-slate-200 dark:bg-slate-800 text-slate-500 flex items-center justify-center mx-auto text-2xl">
+                  <div className="w-16 h-16 rounded-card bg-subtle text-muted flex items-center justify-center mx-auto text-2xl border border-border-default">
                     📁
                   </div>
                   <div>
-                    <h4 className="font-bold text-slate-900 dark:text-slate-100 text-base">Preview not available</h4>
-                    <p className="text-xs text-slate-400 mt-1">
+                    <h4 className="font-semibold text-primary text-base m-0">Preview not available</h4>
+                    <p className="text-xs text-muted mt-1 m-0">
                       This file format cannot be viewed directly in the browser. Please download it to view on your device.
                     </p>
                   </div>
                   {onDownload && (
-                    <button
-                      type="button"
-                      onClick={() => onDownload(file)}
-                      className="px-5 py-2.5 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-600/20 transition-all cursor-pointer"
-                    >
+                    <Button type="button" onClick={() => onDownload(file)}>
                       Download File
-                    </button>
+                    </Button>
                   )}
                 </div>
               )}
@@ -861,28 +833,25 @@ function PdfViewer({ blob, file, blobUrl }) {
 
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center p-12 gap-3 text-slate-400">
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" strokeWidth="2.5" className="animate-spin">
-          <path d="M21 12a9 9 0 1 1-6.22-8.56"/>
-        </svg>
-        <span className="text-xs font-medium">Loading and rendering PDF pages…</span>
+      <div className="flex flex-col items-center justify-center p-12 gap-3 text-accent-text">
+        <span className="btn-spinner !w-6 !h-6" />
+        <span className="text-xs font-medium text-muted">Loading and rendering PDF pages…</span>
       </div>
     );
   }
 
-  // Fallback if PDF.js library could not be loaded
   if (fallbackToEmbed) {
     return (
       <object
         data={`${blobUrl}#toolbar=1&navpanes=0`}
         type="application/pdf"
-        className="w-full h-full rounded-b-2xl"
+        className="w-full h-full rounded-b-card"
       >
         <div className="flex flex-col items-center justify-center p-8 text-center space-y-3">
-          <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+          <p className="text-sm font-semibold text-primary m-0">
             PDF preview could not be displayed
           </p>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-muted m-0">
             Your browser may be configured to download PDF files instead of viewing them.
           </p>
         </div>
@@ -891,40 +860,38 @@ function PdfViewer({ blob, file, blobUrl }) {
   }
 
   return (
-    <div className="w-full h-full min-h-0 flex flex-col overflow-hidden bg-slate-900/40">
-      {/* Controls Bar */}
-      <div className="flex items-center justify-between px-4 py-2 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 text-xs">
-        <span className="text-slate-600 dark:text-slate-300 font-medium">
+    <div className="w-full h-full min-h-0 flex flex-col overflow-hidden bg-app">
+      <div className="flex items-center justify-between px-4 py-2 bg-surface border-b border-border-default shrink-0 text-xs">
+        <span className="text-secondary font-medium">
           {numPages} {numPages === 1 ? 'Page' : 'Pages'}
         </span>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
+          <IconButton
+            label="Zoom Out"
+            size="sm"
             onClick={() => setScale(s => Math.max(0.5, Number((s - 0.2).toFixed(2))))}
-            className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
-            title="Zoom Out"
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
-          </button>
-          <span className="text-slate-500 text-[11px] w-12 text-center">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+          </IconButton>
+          <span className="text-muted text-[11px] w-12 text-center">
             {Math.round(scale * 100)}%
           </span>
-          <button
-            type="button"
+          <IconButton
+            label="Zoom In"
+            size="sm"
             onClick={() => setScale(s => Math.min(2.5, Number((s + 0.2).toFixed(2))))}
-            className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
-            title="Zoom In"
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
-          </button>
-          <button
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+          </IconButton>
+          <Button
             type="button"
+            variant="secondary"
+            size="sm"
             onClick={() => setScale(1.0)}
-            className="px-2 py-1 rounded-lg text-[11px] font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
           >
             Reset
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -1000,9 +967,9 @@ function PdfPage({ pageNum, pdfDoc, scale }) {
   }, [pdfDoc, pageNum, scale]);
 
   return (
-    <div className="shrink-0 flex flex-col items-center shadow-xl rounded-xl bg-white overflow-hidden">
+    <div className="shrink-0 flex flex-col items-center shadow-card border border-border-default rounded-card bg-white overflow-hidden">
       <canvas ref={canvasRef} className="block" />
-      <div className="w-full text-center py-1 text-[10px] text-slate-400 bg-slate-50 border-t border-slate-100 select-none">
+      <div className="w-full text-center py-1 text-[10px] text-muted bg-subtle border-t border-border-default select-none">
         Page {pageNum}
       </div>
     </div>

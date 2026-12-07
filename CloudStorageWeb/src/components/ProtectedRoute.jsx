@@ -11,24 +11,10 @@ export default function ProtectedRoute({ children }) {
 
   if (isLoading) {
     return (
-      <div style={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: 'var(--bg-primary)',
-      }}>
-        <div style={{ textAlign: 'center' }}>
-          <div style={{
-            width: 40,
-            height: 40,
-            border: '3px solid rgba(255,255,255,0.1)',
-            borderTopColor: 'var(--accent-blue)',
-            borderRadius: '50%',
-            animation: 'spin 0.7s linear infinite',
-            margin: '0 auto 16px',
-          }} />
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>Loading...</p>
+      <div className="min-h-screen flex items-center justify-center bg-app">
+        <div className="text-center space-y-4">
+          <div className="w-10 h-10 border-[3px] border-border-default border-t-accent rounded-full animate-spin mx-auto" />
+          <p className="text-secondary text-sm m-0">Loading...</p>
         </div>
       </div>
     );

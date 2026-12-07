@@ -2,6 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { AppLayout } from '../components/layout/AppLayout.jsx';
 import api from '../api/auth.js';
+import {
+  Card,
+  Button,
+  StatusPill,
+  ProgressBar,
+  EmptyState,
+} from '../components/ui/index.js';
 
 export default function ProgressPage() {
   const { id: workspaceId } = useParams();
@@ -12,7 +19,7 @@ export default function ProgressPage() {
 
   useEffect(() => {
     let active = true;
-    
+
     async function fetchTasks() {
       try {
         const res = await api.get(`/workspaces/${workspaceId}/tasks`);
@@ -43,50 +50,52 @@ export default function ProgressPage() {
   return (
     <AppLayout
       active="/workspaces"
+      title="Active Transfers"
+      subtitle="Real-time status of workspace uploads and downloads"
       breadcrumbs={[
         { label: 'Workspaces', path: '/dashboard' },
         { label: 'Files', path: `/workspaces/${workspaceId}/files` },
         { label: 'Active Transfers' },
       ]}
+      actions={
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={() => navigate(`/workspaces/${workspaceId}/files`)}
+        >
+          Back to Files
+        </Button>
+      }
     >
-      <div className="space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">Active Transfers</h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Real-time status of workspace uploads and downloads</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => navigate(`/workspaces/${workspaceId}/files`)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-all cursor-pointer"
-          >
-            Back to Files
-          </button>
-        </div>
-
+      <div className="space-y-4">
         {error && (
-          <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs">
+          <div className="p-4 rounded-control bg-pill-danger-bg border border-danger text-pill-danger-text text-xs font-medium">
             {error}
           </div>
         )}
 
         {loading && tasks.length === 0 ? (
-          <div className="text-center py-20 text-slate-400 text-xs">Loading active transfers…</div>
+          <div className="text-center py-20 text-muted text-xs">Loading active transfers…</div>
         ) : tasks.length === 0 && !error ? (
-          <div className="text-center py-16 px-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-2">
-            <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center mx-auto text-slate-400">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-            </div>
-            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">No Transfers In Progress</h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">All uploads and downloads are up to date.</p>
-          </div>
+          <EmptyState
+            icon={
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                <path d="m7 16-4-4 4-4" />
+                <path d="M3 12h18" />
+                <path d="m17 8 4 4-4 4" />
+              </svg>
+            }
+            title="No Transfers In Progress"
+            description="All uploads and downloads are up to date."
+          />
         ) : (
           <div className="space-y-3">
             {tasks.map(task => {
               const isUpload = task.action === 'DOWNLOAD_FILE';
               const isDownload = task.action === 'UPLOAD_FILE';
               const fileName = task.payload?.targetPath || task.payload?.sourcePath || task.payload?.path || 'Unknown file';
-              
+
               if (!isUpload && !isDownload) return null;
 
               const isCompleted = task.status === 'COMPLETED';
@@ -94,27 +103,26 @@ export default function ProgressPage() {
               const isInProgress = task.status === 'IN_PROGRESS';
               const isPending = task.status === 'PENDING';
 
+              const pillVariant = isCompleted ? 'success' : isFailed ? 'danger' : 'info';
+
               return (
-                <div
-                  key={task.id}
-                  className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col gap-3"
-                >
+                <Card key={task.id} className="flex flex-col gap-3">
                   <div className="flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3.5 min-w-0">
-                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                        isUpload ? 'bg-blue-500/10 text-blue-500' : 'bg-emerald-500/10 text-emerald-500'
+                      <div className={`w-10 h-10 rounded-control flex items-center justify-center shrink-0 ${
+                        isUpload ? 'bg-pill-info-bg text-pill-info-text' : 'bg-pill-success-bg text-pill-success-text'
                       }`}>
                         {isUpload ? (
-                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                         ) : (
-                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                         )}
                       </div>
                       <div className="min-w-0">
-                        <div className="font-semibold text-sm text-slate-900 dark:text-slate-100 truncate">
+                        <div className="font-semibold text-sm text-primary truncate">
                           {fileName.split('/').pop()}
                         </div>
-                        <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        <div className="flex items-center gap-2 text-xs text-secondary mt-0.5">
                           <span>{isUpload ? 'Upload to' : 'Download from'} {task.device_name || 'Connector'}</span>
                           {isInProgress && task.total_bytes > 0 && (
                             <>
@@ -126,10 +134,12 @@ export default function ProgressPage() {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 shrink-0">
                       {(isInProgress || isPending) && (
-                        <button
+                        <Button
                           type="button"
+                          variant="danger"
+                          size="sm"
                           onClick={async () => {
                             try {
                               await api.post(`/workspaces/${workspaceId}/tasks/${task.id}/cancel`);
@@ -138,32 +148,20 @@ export default function ProgressPage() {
                               alert('Failed to cancel task: ' + (e.response?.data?.message || e.message));
                             }
                           }}
-                          className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/25 transition-colors cursor-pointer"
                         >
                           Cancel
-                        </button>
+                        </Button>
                       )}
-                      <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                        isCompleted
-                          ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                          : isFailed
-                            ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
-                            : 'bg-blue-500/10 text-blue-400 border border-blue-500/20'
-                      }`}>
+                      <StatusPill variant={pillVariant}>
                         {isInProgress || isPending ? `${task.progress_percent || 0}%` : task.status}
-                      </span>
+                      </StatusPill>
                     </div>
                   </div>
 
                   {(isInProgress || isPending) && (
-                    <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-blue-500 transition-all duration-300"
-                        style={{ width: `${task.progress_percent || 0}%` }}
-                      />
-                    </div>
+                    <ProgressBar value={task.progress_percent || 0} />
                   )}
-                </div>
+                </Card>
               );
             })}
           </div>

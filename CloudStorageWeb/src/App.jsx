@@ -1,7 +1,6 @@
 import { Routes, Route, Navigate } from 'react-router-dom'
 import ProtectedRoute         from './components/ProtectedRoute.jsx'
-import LoginPage              from './pages/LoginPage.jsx'
-import RegisterPage           from './pages/RegisterPage.jsx'
+import AuthPage               from './pages/AuthPage.jsx'
 import VerifyEmailPage        from './pages/VerifyEmailPage.jsx'
 import ForgotPasswordPage     from './pages/ForgotPasswordPage.jsx'
 import DashboardPage          from './pages/DashboardPage.jsx'
@@ -18,6 +17,7 @@ import VerifyInvitePage       from './pages/VerifyInvitePage.jsx'
 import ReleasePage            from './pages/ReleasePage.jsx'
 import LandingPage            from './pages/LandingPage.jsx'
 import FeedbackPage           from './pages/FeedbackPage.jsx'
+import DesignSystemPage       from './pages/DesignSystemPage.jsx'
 import { GoogleOAuthProvider } from '@react-oauth/google';
 
 function Protected({ children }) {
@@ -34,12 +34,13 @@ export default function App() {
         <Route path="/"                element={<LandingPage />} />
         <Route path="/releases"        element={<ReleasePage />} />
         <Route path="/download"        element={<ReleasePage />} />
-        <Route path="/login"           element={<LoginPage />} />
-        <Route path="/register"        element={<RegisterPage />} />
+        <Route path="/login"           element={<AuthPage defaultTab="signin" />} />
+        <Route path="/register"        element={<AuthPage defaultTab="signup" />} />
         <Route path="/verify-email"    element={<VerifyEmailPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/shared/:type/:shareId" element={<SharedLinkPage />} />
         <Route path="/workspaces/verify-invite" element={<VerifyInvitePage />} />
+        <Route path="/design-system"   element={<DesignSystemPage />} />
 
         {/* Protected routes — require valid MSPK JWT */}
         <Route path="/dashboard" element={<Protected><DashboardPage /></Protected>} />
