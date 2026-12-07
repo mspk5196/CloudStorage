@@ -33,9 +33,17 @@ import {
   Dropdown,
   Popover,
   Toast,
+  BrandLogo,
+  Badge,
+  PublicFooter,
+  AppFooter,
+  usePageTitle,
 } from '../components/ui/index.js';
+import { useAuthModal } from '../context/AuthModalContext.jsx';
 
 export default function DesignSystemPage() {
+  usePageTitle('Design System');
+  const { openAuthModal } = useAuthModal();
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState('overview');
   const [viewMode, setViewMode] = useState('grid');
@@ -239,6 +247,68 @@ export default function DesignSystemPage() {
             description="Standard reusable empty state component."
             action={<Button size="sm">Create Item</Button>}
           />
+        </div>
+
+        {/* BrandLogo, AuthModal & Footers */}
+        <Card className="space-y-5">
+          <div className="flex items-center justify-between flex-wrap gap-3">
+            <h2 className="text-base font-semibold text-primary m-0">Branding, AuthModal &amp; Footers</h2>
+            <Button size="sm" onClick={() => openAuthModal({ tab: 'signin' })}>
+              Open AuthModal
+            </Button>
+          </div>
+          <div className="flex flex-wrap items-center gap-6">
+            <BrandLogo size="sm" />
+            <BrandLogo size="md" tagline="Private Distributed Storage" />
+            <BrandLogo size="lg" />
+            <BrandLogo size="md" iconOnly />
+          </div>
+          <div className="rounded-control border border-border-default overflow-hidden">
+            <AppFooter />
+          </div>
+          <div className="rounded-control border border-border-default overflow-hidden">
+            <PublicFooter />
+          </div>
+        </Card>
+
+        {/* File Toolbar, Bulk Bar, Timeline & Category Cards */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <Card className="space-y-4">
+            <h2 className="text-base font-semibold text-primary m-0">File Toolbar &amp; Bulk Bar</h2>
+            <div className="p-3 rounded-control border border-border-default bg-subtle flex items-center justify-between gap-2 flex-wrap">
+              <SearchInput placeholder="Search files…" shortcut="⌘K" className="flex-1 min-w-[10rem]" />
+              <SegmentedToggle
+                value={viewMode}
+                onChange={setViewMode}
+                options={[{ value: 'list', label: 'List' }, { value: 'grid', label: 'Grid' }]}
+              />
+            </div>
+            <div className="px-4 py-2.5 rounded-full bg-surface border border-border-default shadow-card inline-flex items-center gap-3">
+              <span className="text-sm font-semibold text-primary">2 selected</span>
+              <Button size="sm" variant="secondary">Download</Button>
+              <Button size="sm" variant="danger">Delete</Button>
+              <Button size="sm" variant="ghost">Clear</Button>
+            </div>
+          </Card>
+
+          <Card className="space-y-4">
+            <h2 className="text-base font-semibold text-primary m-0">Release Timeline &amp; Category Card</h2>
+            <div className="pl-4 border-l-2 border-border-default space-y-2">
+              <div className="flex items-center gap-2">
+                <Badge variant="info" className="font-mono">v2.4.0</Badge>
+                <StatusPill variant="success" dot>Latest</StatusPill>
+                <Badge variant="success">Improved</Badge>
+              </div>
+              <p className="text-sm text-secondary m-0">AES-256 streaming decryption and automatic partition indexing.</p>
+            </div>
+            <div className="p-4 rounded-[1rem] border border-accent bg-accent-soft/60 flex items-center justify-between">
+              <div>
+                <div className="font-semibold text-sm text-primary">Bug Report</div>
+                <div className="text-xs text-muted">Selected category card state</div>
+              </div>
+              <span className="w-5 h-5 rounded-full bg-accent text-white flex items-center justify-center text-xs">✓</span>
+            </div>
+          </Card>
         </div>
       </div>
 

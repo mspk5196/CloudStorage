@@ -22,7 +22,25 @@ import {
   EmptyState,
   Modal,
   Dropdown,
+  SegmentedToggle,
+  Skeleton,
+  BrandLogo,
 } from '../components/ui/index.js';
+
+function truncateMiddle(str = '', maxLen = 38) {
+  if (str.length <= maxLen) return str;
+  const keep = Math.floor((maxLen - 1) / 2);
+  return `${str.slice(0, keep)}…${str.slice(str.length - keep)}`;
+}
+
+function formatShortDate(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  const datePart = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const timePart = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  return `${datePart} · ${timePart}`;
+}
 
 function getFileTypeChipClass(name = '') {
   const ext = (name.split('.').pop() || '').toLowerCase();
@@ -386,6 +404,22 @@ export default function FileBrowserPage() {
   const [viewFileBlob,    setViewFileBlob]    = useState(null);
   const [viewFileBlobUrl, setViewFileBlobUrl] = useState(null);
   const [selectedFiles,   setSelectedFiles]   = useState(new Set());
+  const [selectedFolders, setSelectedFolders] = useState(new Set());
+  const [viewMode,        setViewMode]        = useState('list'); // 'list' | 'grid'
+  const [sortBy,          setSortBy]          = useState('name'); // 'name' | 'size' | 'date'
+  const [isDragging,      setIsDragging]      = useState(false);
+  const [contextMenu,     setContextMenu]     = useState(null); // { x, y, items }
+
+  useEffect(() => {
+    if (!contextMenu) return;
+    const close = () => setContextMenu(null);
+    window.addEventListener('click', close);
+    window.addEventListener('keydown', close);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('keydown', close);
+    };
+  }, [contextMenu]);
 
   // Modal states
   const [showCreate,      setShowCreate]      = useState(false);
@@ -754,21 +788,45 @@ export default function FileBrowserPage() {
     const selectable = files.filter(f => isOwner || f.accessLevel === 'FULL');
     if (selectedFiles.size === selectable.length) {
       setSelectedFiles(new Set());
+      setSelectedFolders(new Set());
     } else {
       setSelectedFiles(new Set(selectable.map(f => f.id)));
+      setSelectedFolders(new Set(currentSubfolders.filter(f => isOwner || f.accessLevel === 'FULL').map(f => f.id)));
     }
   };
 
+  const toggleFolderSelection = (id) => {
+    setSelectedFolders(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
   const handleBulkDelete = async () => {
-    if (!window.confirm(`Delete ${selectedFiles.size} selected files?`)) return;
+    const totalCount = selectedFiles.size + selectedFolders.size;
+    if (!totalCount || !window.confirm(`Delete ${totalCount} selected item(s)?`)) return;
     try {
       for (const id of selectedFiles) {
         await filesApi.delete(workspaceId, id);
       }
+      for (const id of selectedFolders) {
+        await foldersApi.delete(workspaceId, id);
+      }
       setFiles(p => p.filter(f => !selectedFiles.has(f.id)));
+      setFolders(p => p.filter(f => !selectedFolders.has(f.id)));
       setSelectedFiles(new Set());
+      setSelectedFolders(new Set());
     } catch (e) {
-      alert('Failed to delete some files');
+      alert('Failed to delete some items');
+    }
+  };
+
+  const handleBulkDownload = async () => {
+    for (const id of selectedFiles) {
+      const f = files.find(item => item.id === id);
+      if (f) await handleDownloadFile(f);
     }
   };
 
@@ -780,14 +838,75 @@ export default function FileBrowserPage() {
     curr = folders.find(f => f.id === curr.parent_folder_id);
   }
 
+  const currentSubfolders = folders
+    .filter(f => f.parent_folder_id === (selectedFolder?.id || null))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  const sortedFiles = [...files].sort((a, b) => {
+    if (sortBy === 'size') return (b.file_size || 0) - (a.file_size || 0);
+    if (sortBy === 'date') {
+      return new Date(b.last_modified_at || b.created_at || 0) - new Date(a.last_modified_at || a.created_at || 0);
+    }
+    return (a.file_name || '').localeCompare(b.file_name || '');
+  });
+
+  const totalItemsCount = currentSubfolders.length + sortedFiles.length;
+  const totalBytesSize = sortedFiles.reduce((acc, f) => acc + (Number(f.file_size) || 0), 0);
+  const totalSelectedCount = selectedFiles.size + selectedFolders.size;
+
+  const topbarBreadcrumbs = [
+    { label: 'Workspaces', path: '/dashboard' },
+    { label: workspace?.name || 'Workspace', path: `/workspaces/${workspaceId}` },
+    {
+      label: 'Files',
+      onClick: selectedFolder ? () => setSelectedFolder(null) : undefined,
+    },
+    ...folderPath.map((f, idx) => ({
+      label: f.name,
+      onClick: idx < folderPath.length - 1 ? () => setSelectedFolder(f) : undefined,
+    })),
+  ];
+
   return (
     <AppLayout
       active="/workspaces"
-      breadcrumbs={[
-        { label: 'Workspaces', path: '/dashboard' },
-        { label: workspace?.name || 'Workspace', path: `/workspaces/${workspaceId}` },
-        { label: selectedFolder ? selectedFolder.name : 'Files' },
-      ]}
+      title={selectedFolder ? selectedFolder.name : 'File Browser'}
+      subtitle={`${workspace?.name || 'Workspace'} · ${totalItemsCount} items`}
+      breadcrumbs={topbarBreadcrumbs}
+      actions={
+        (!workspace?.is_group_only || !!selectedFolder) ? (
+          <>
+            <input
+              type="file"
+              multiple
+              ref={fileInputRef}
+              className="hidden"
+              onChange={handleUploadFile}
+            />
+            <Button
+              id="upload-file-btn"
+              variant="secondary"
+              size="md"
+              onClick={() => {
+                if (!hasOnlineDevice) {
+                  alert('Cannot upload files: The storage device for this workspace is offline. Please start the MyStor Connector app on your host machine.');
+                  return;
+                }
+                fileInputRef.current?.click();
+              }}
+            >
+              <UploadIcon /> Upload
+            </Button>
+            <Button
+              id="create-folder-btn"
+              size="md"
+              onClick={() => setShowCreate(true)}
+            >
+              <PlusIcon /> New Folder
+            </Button>
+          </>
+        ) : null
+      }
     >
       {/* Viewer Modal */}
       {viewingFile && (
@@ -811,117 +930,7 @@ export default function FileBrowserPage() {
         />
       )}
 
-      <div className="space-y-6">
-        {/* Merged Header & Toolbar */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 text-[13.5px] font-medium text-secondary mb-2 flex-wrap">
-              {!(workspace?.is_group_only && folders.filter(f => !f.parent_folder_id).length === 1) && (
-                <span
-                  onClick={() => setSelectedFolder(null)}
-                  className={`cursor-pointer hover:text-accent-text ui-transition ${!selectedFolder ? 'text-primary font-semibold' : 'text-secondary'}`}
-                >
-                  {workspace?.is_group_only ? 'Groups' : 'Root'}
-                </span>
-              )}
-              {folderPath.map((f, idx) => (
-                <React.Fragment key={f.id}>
-                  {(idx > 0 || !(workspace?.is_group_only && folders.filter(fd => !fd.parent_folder_id).length === 1)) && <span className="text-muted">/</span>}
-                  <span
-                    onClick={() => setSelectedFolder(f)}
-                    className={`cursor-pointer hover:text-accent-text ui-transition ${selectedFolder?.id === f.id ? 'text-primary font-semibold' : 'text-secondary'}`}
-                  >
-                    {f.name}
-                  </span>
-                </React.Fragment>
-              ))}
-            </div>
-
-            <h1 className="text-[28px] sm:text-[32px] font-bold tracking-[-0.01em] leading-tight text-primary m-0">
-              {selectedFolder ? selectedFolder.name : 'File Browser'}
-            </h1>
-            <p className="text-[14.5px] text-muted mt-1 mb-0">
-              {workspace?.name} · {folders.length} folders
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2.5 flex-wrap">
-            {selectedFiles.size > 0 && (
-              <Button variant="danger" size="md" onClick={handleBulkDelete}>
-                <TrashIcon /> Delete {selectedFiles.size}
-              </Button>
-            )}
-
-            <SearchInput
-              placeholder="Search files…"
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              className="w-full sm:w-64"
-            />
-
-            <Button
-              id="manage-workspace-btn"
-              variant="secondary"
-              size="md"
-              onClick={() => navigate(`/workspaces/${workspaceId}`)}
-            >
-              <ShieldIcon /> Manage
-            </Button>
-
-            <Button
-              id="transfers-btn"
-              variant="secondary"
-              size="md"
-              onClick={() => navigate(`/workspaces/${workspaceId}/progress`)}
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="m7 16-4-4 4-4"/><path d="M3 12h18"/><path d="m17 8 4 4-4 4"/></svg> Transfers
-            </Button>
-
-            <Button
-              id="trash-btn"
-              variant="secondary"
-              size="md"
-              onClick={() => navigate(`/workspaces/${workspaceId}/trash`)}
-            >
-              <TrashIcon /> Trash
-            </Button>
-
-            <input
-              type="file"
-              multiple
-              ref={fileInputRef}
-              className="hidden"
-              onChange={handleUploadFile}
-            />
-
-            {(!workspace?.is_group_only || !!selectedFolder) && (
-              <>
-                <Button
-                  id="upload-file-btn"
-                  variant="secondary"
-                  size="md"
-                  onClick={() => {
-                    if (!hasOnlineDevice) {
-                      alert('Cannot upload files: The storage device for this workspace is offline. Please start the MyStor Connector app on your host machine.');
-                      return;
-                    }
-                    fileInputRef.current?.click();
-                  }}
-                >
-                  <UploadIcon /> Upload
-                </Button>
-
-                <Button
-                  id="create-folder-btn"
-                  size="md"
-                  onClick={() => setShowCreate(true)}
-                >
-                  <PlusIcon /> New Folder
-                </Button>
-              </>
-            )}
-          </div>
-        </div>
+      <div className="space-y-5">
 
         {error && (
           <div className="p-4 rounded-control bg-pill-danger-bg border border-danger text-pill-danger-text text-xs font-medium">
@@ -982,17 +991,166 @@ export default function FileBrowserPage() {
           </Card>
         )}
 
-        {/* Content Table Card */}
-        <Card padding="none" className="rounded-2xl overflow-hidden flex flex-col min-h-[500px]">
+        {/* Quick Access Horizontal Folder Chips (outside the table) */}
+        {!loading && searchResults === null && currentSubfolders.length > 0 && (
+          <div className="space-y-2.5">
+            <div className="text-[0.75rem] font-semibold uppercase tracking-wider text-muted px-1">
+              Quick Access
+            </div>
+            <div className="flex items-center gap-3 overflow-x-auto pb-1">
+              {currentSubfolders.slice(0, 8).map(f => (
+                <Card
+                  key={`qa-${f.id}`}
+                  hover
+                  padding="p-3.5"
+                  onClick={() => setSelectedFolder(f)}
+                  className="shrink-0 min-w-[13rem] max-w-[16rem] rounded-[0.875rem] flex items-center gap-3"
+                >
+                  <div className="w-10 h-10 rounded-[0.75rem] bg-accent-soft text-accent-text flex items-center justify-center shrink-0">
+                    <FolderIcon />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[0.875rem] font-semibold text-primary truncate" title={f.name}>
+                      {f.name}
+                    </div>
+                    <div className="text-[0.75rem] text-muted mt-0.5">
+                      {f.accessLevel || 'Folder'}
+                    </div>
+                  </div>
+                </Card>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Main File Card */}
+        <Card
+          padding="none"
+          onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
+          onDragLeave={() => setIsDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setIsDragging(false);
+            if (e.dataTransfer?.files?.length) {
+              handleUploadFile({ target: { files: e.dataTransfer.files, value: '' } });
+            }
+          }}
+          className={`rounded-2xl overflow-hidden flex flex-col min-h-[calc(100vh-18rem)] relative ui-transition ${
+            isDragging ? 'ring-2 ring-accent border-accent bg-accent-soft/20' : ''
+          }`}
+        >
+          {/* Drag & Drop Overlay */}
+          {isDragging && (
+            <div className="absolute inset-0 z-30 bg-surface/85 backdrop-blur-xs flex flex-col items-center justify-center gap-3 pointer-events-none">
+              <div className="w-14 h-14 rounded-2xl bg-accent-soft text-accent-text flex items-center justify-center">
+                <UploadIcon />
+              </div>
+              <div className="text-base font-semibold text-primary">Drop files to upload</div>
+              <div className="text-sm text-muted">
+                Uploading to {selectedFolder ? selectedFolder.name : workspace?.name}
+              </div>
+            </div>
+          )}
+
+          {/* Toolbar Row inside File Card */}
+          <div className="px-5 py-3.5 border-b border-border-default bg-surface flex flex-wrap items-center justify-between gap-3">
+            <SearchInput
+              placeholder="Search files…"
+              shortcut="⌘K"
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              className="flex-1 min-w-[13rem] max-w-md"
+            />
+
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <SegmentedToggle
+                value={viewMode}
+                onChange={setViewMode}
+                options={[
+                  {
+                    value: 'list',
+                    ariaLabel: 'List view',
+                    icon: (
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                        <line x1="8" x2="21" y1="6" y2="6" />
+                        <line x1="8" x2="21" y1="12" y2="12" />
+                        <line x1="8" x2="21" y1="18" y2="18" />
+                        <line x1="3" x2="3.01" y1="6" y2="6" />
+                        <line x1="3" x2="3.01" y1="12" y2="12" />
+                        <line x1="3" x2="3.01" y1="18" y2="18" />
+                      </svg>
+                    ),
+                  },
+                  {
+                    value: 'grid',
+                    ariaLabel: 'Grid view',
+                    icon: (
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                        <rect width="7" height="7" x="3" y="3" rx="1" />
+                        <rect width="7" height="7" x="14" y="3" rx="1" />
+                        <rect width="7" height="7" x="14" y="14" rx="1" />
+                        <rect width="7" height="7" x="3" y="14" rx="1" />
+                      </svg>
+                    ),
+                  },
+                ]}
+              />
+
+              <Select
+                value={sortBy}
+                onChange={e => setSortBy(e.target.value)}
+                aria-label="Sort files"
+                className="w-36 h-10 text-[0.875rem]"
+              >
+                <option value="name">Sort: Name</option>
+                <option value="size">Sort: Size</option>
+                <option value="date">Sort: Modified</option>
+              </Select>
+
+              <div className="flex items-center gap-1 pl-1 border-l border-border-default">
+                <IconButton
+                  id="transfers-btn"
+                  label="Transfers"
+                  variant="ghost"
+                  onClick={() => navigate(`/workspaces/${workspaceId}/progress`)}
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="m7 16-4-4 4-4" />
+                    <path d="M3 12h18" />
+                    <path d="m17 8 4 4-4 4" />
+                  </svg>
+                </IconButton>
+
+                <IconButton
+                  id="trash-btn"
+                  label="Trash"
+                  variant="ghost"
+                  onClick={() => navigate(`/workspaces/${workspaceId}/trash`)}
+                >
+                  <TrashIcon />
+                </IconButton>
+
+                <IconButton
+                  id="manage-workspace-btn"
+                  label="Manage Workspace"
+                  variant="ghost"
+                  onClick={() => navigate(`/workspaces/${workspaceId}`)}
+                >
+                  <ShieldIcon />
+                </IconButton>
+              </div>
+            </div>
+          </div>
+
           {selectedFolder && (
-            <div className="flex items-center justify-between px-6 py-4 border-b border-border-default bg-subtle">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-[12px] bg-accent-soft text-accent-text flex items-center justify-center shrink-0">
+            <div className="flex items-center justify-between px-5 py-3 border-b border-border-row bg-subtle">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-[0.625rem] bg-accent-soft text-accent-text flex items-center justify-center shrink-0">
                   <FolderIcon open />
                 </div>
-                <div>
-                  <div className="font-semibold text-[15px] text-primary">{selectedFolder.name}</div>
-                  <div className="text-[13px] text-muted tabular-nums">{files.length} files</div>
+                <div className="min-w-0">
+                  <div className="font-semibold text-[0.9375rem] text-primary truncate">{selectedFolder.name}</div>
+                  <div className="text-[0.8125rem] text-muted tabular-nums">{sortedFiles.length} files</div>
                 </div>
               </div>
               <Button
@@ -1006,98 +1164,150 @@ export default function FileBrowserPage() {
             </div>
           )}
 
-          {/* Quick Access Folder Cards */}
-          {!loading && searchResults === null && (() => {
-            const currentSubfolders = folders.filter(f => f.parent_folder_id === (selectedFolder?.id || null));
-            if (currentSubfolders.length === 0) return null;
-            return (
-              <div className="px-6 py-5 border-b border-border-default">
-                <div className="text-xs font-semibold uppercase tracking-wider text-muted mb-3.5">
-                  Quick Access
+          {/* Body: Loading Skeleton / Search / Empty / List or Grid */}
+          <div className="flex-1 flex flex-col">
+            {loading ? (
+              <div className="p-5 space-y-3">
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-14 w-full" />
+                <Skeleton className="h-14 w-full" />
+                <Skeleton className="h-14 w-full" />
+                <Skeleton className="h-14 w-full" />
+              </div>
+            ) : searchResults !== null ? (
+              <div>
+                <div className="px-5 py-3 text-[0.875rem] text-secondary border-b border-border-default bg-subtle flex items-center justify-between">
+                  <span>{searchResults.length} search result(s) for &quot;{searchQuery.trim()}&quot;</span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => { setSearchQuery(''); setSearchResults(null); }}
+                  >
+                    Clear Search
+                  </Button>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-                  {currentSubfolders.slice(0, 4).map(f => (
-                    <button
-                      key={`qa-${f.id}`}
-                      type="button"
-                      onClick={() => setSelectedFolder(f)}
-                      className="flex items-center gap-3.5 p-3.5 rounded-[14px] bg-subtle border border-border-default hover:border-accent/40 hover:bg-surface-hover text-left ui-transition cursor-pointer"
+                {searchResults.length === 0 ? (
+                  <EmptyState
+                    icon={<FileIcon />}
+                    title="No matching files"
+                    description="Try a different file name or clear your search filter."
+                  />
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <tbody className="divide-y divide-border-row">
+                        {searchResults.map(f => (
+                          <tr key={f.id} className="h-14 hover:bg-row-hover ui-transition">
+                            <td className="px-5 py-3">
+                              <div className="flex items-center gap-3">
+                                <div className={`w-9 h-9 rounded-[0.625rem] flex items-center justify-center shrink-0 ${getFileTypeChipClass(f.file_name)}`}>
+                                  <FileIcon />
+                                </div>
+                                <span className="text-[0.9375rem] font-semibold text-primary" title={f.file_name}>
+                                  {truncateMiddle(f.file_name)}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="px-5 py-3 text-[0.875rem] text-secondary">{f.relative_path}</td>
+                            <td className="px-5 py-3 text-[0.875rem] text-secondary tabular-nums">{formatBytes(f.file_size)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            ) : totalItemsCount === 0 ? (
+              <EmptyState
+                icon={<BrandLogo size="lg" iconOnly />}
+                title="This folder is empty"
+                description="Drag and drop files here, or use Upload to add files to this folder."
+                action={
+                  (!workspace?.is_group_only || !!selectedFolder) ? (
+                    <Button
+                      size="md"
+                      onClick={() => {
+                        if (!hasOnlineDevice) {
+                          alert('Cannot upload files: The storage device for this workspace is offline.');
+                          return;
+                        }
+                        fileInputRef.current?.click();
+                      }}
                     >
-                      <div className="w-11 h-11 rounded-[12px] bg-accent-soft text-accent-text flex items-center justify-center shrink-0">
+                      <UploadIcon /> Upload Files
+                    </Button>
+                  ) : null
+                }
+              />
+            ) : viewMode === 'grid' ? (
+              <div className="p-5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+                {currentSubfolders.map(f => (
+                  <Card
+                    key={`g-folder-${f.id}`}
+                    hover
+                    padding="p-4"
+                    onClick={() => setSelectedFolder(f)}
+                    className="rounded-[0.875rem] flex flex-col justify-between gap-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="w-11 h-11 rounded-[0.75rem] bg-accent-soft text-accent-text flex items-center justify-center shrink-0">
                         <FolderIcon />
                       </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="text-[14.5px] font-semibold text-primary truncate">{f.name}</div>
-                        <div className="text-[12.5px] text-muted mt-0.5">{f.accessLevel || 'Folder'}</div>
+                      <div onClick={e => e.stopPropagation()}>
+                        <Checkbox
+                          checked={selectedFolders.has(f.id)}
+                          onChange={() => toggleFolderSelection(f.id)}
+                        />
                       </div>
-                    </button>
-                  ))}
-                </div>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[0.9375rem] font-semibold text-primary truncate" title={f.name}>
+                        {f.name}
+                      </div>
+                      <div className="text-[0.75rem] text-muted mt-0.5">Folder</div>
+                    </div>
+                  </Card>
+                ))}
+                {sortedFiles.map(f => (
+                  <Card
+                    key={`g-file-${f.id}`}
+                    hover
+                    padding="p-4"
+                    className="rounded-[0.875rem] flex flex-col justify-between gap-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className={`w-11 h-11 rounded-[0.75rem] flex items-center justify-center shrink-0 ${getFileTypeChipClass(f.file_name)}`}>
+                        <FileIcon />
+                      </div>
+                      {(isOwner || f.accessLevel === 'FULL') && (
+                        <Checkbox
+                          checked={selectedFiles.has(f.id)}
+                          onChange={() => toggleFileSelection(f.id)}
+                        />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[0.9375rem] font-semibold text-primary truncate" title={f.file_name}>
+                        {truncateMiddle(f.file_name, 26)}
+                      </div>
+                      <div className="text-[0.75rem] text-muted mt-0.5 tabular-nums">
+                        {formatBytes(f.file_size)}
+                      </div>
+                    </div>
+                  </Card>
+                ))}
               </div>
-            );
-          })()}
-
-          {/* Table or Empty State */}
-          {loading ? (
-            <div className="text-center py-24 text-muted text-[15px]">Loading items…</div>
-          ) : searchResults !== null ? (
-            <div>
-              <div className="px-6 py-3.5 text-[14px] text-secondary border-b border-border-default bg-subtle flex items-center justify-between">
-                <span>{searchResults.length} search result(s) for "{searchQuery.trim()}"</span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => { setSearchQuery(''); setSearchResults(null); }}
-                >
-                  Clear Search
-                </Button>
-              </div>
-              {searchResults.length === 0 ? (
-                <EmptyState
-                  icon={<FileIcon />}
-                  title="No matching files"
-                  description="Try a different file name or clear your search filter."
-                />
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <tbody className="divide-y divide-border-row">
-                      {searchResults.map(f => (
-                        <tr key={f.id} className="h-[62px] hover:bg-row-hover ui-transition">
-                          <td className="px-5 py-3.5">
-                            <div className="flex items-center gap-3.5">
-                              <div className={`w-10 h-10 rounded-[12px] flex items-center justify-center shrink-0 ${getFileTypeChipClass(f.file_name)}`}>
-                                <FileIcon />
-                              </div>
-                              <span className="text-[15px] font-semibold text-primary">{f.file_name}</span>
-                            </div>
-                          </td>
-                          <td className="px-5 py-3.5 text-[14px] text-secondary">{f.relative_path}</td>
-                          <td className="px-5 py-3.5 text-[14px] text-secondary tabular-nums">{formatBytes(f.file_size)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          ) : (
-            files.length === 0 && folders.filter(f => f.parent_folder_id === (selectedFolder?.id || null)).length === 0 ? (
-              <EmptyState
-                icon={<FolderIcon />}
-                title="This folder is empty"
-                description="Upload files or create sub-folders to get started."
-              />
             ) : (
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto flex-1">
                 <table className="w-full text-left border-collapse">
                   <thead className="sticky top-0 z-10 bg-table-header border-b border-border-default">
-                    <tr className="h-12 text-muted font-semibold uppercase tracking-wider text-[12.5px]">
+                    <tr className="h-12 text-muted font-semibold uppercase tracking-wider text-[0.75rem]">
                       <th className="w-12 px-5 py-3">
                         <Checkbox
                           checked={
-                            files.filter(f => isOwner || f.accessLevel === 'FULL').length > 0 &&
-                            selectedFiles.size === files.filter(f => isOwner || f.accessLevel === 'FULL').length
+                            totalItemsCount > 0 &&
+                            selectedFiles.size === sortedFiles.filter(f => isOwner || f.accessLevel === 'FULL').length &&
+                            selectedFolders.size === currentSubfolders.filter(f => isOwner || f.accessLevel === 'FULL').length
                           }
                           onChange={toggleAllSelection}
                         />
@@ -1109,8 +1319,8 @@ export default function FileBrowserPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border-row">
-                    {/* Sub-Folders */}
-                    {folders.filter(f => f.parent_folder_id === (selectedFolder?.id || null)).map(f => {
+                    {/* Sub-Folders (sorted first) */}
+                    {currentSubfolders.map(f => {
                       const folderMenuItems = [
                         (isOwner || f.accessLevel === 'FULL') && {
                           label: 'Permissions & Share',
@@ -1143,30 +1353,48 @@ export default function FileBrowserPage() {
                         <tr
                           key={`folder-${f.id}`}
                           onClick={() => setSelectedFolder(f)}
-                          className="h-[62px] hover:bg-row-hover ui-transition cursor-pointer"
+                          onContextMenu={(e) => {
+                            if (!folderMenuItems.length) return;
+                            e.preventDefault();
+                            setContextMenu({ x: e.clientX, y: e.clientY, items: folderMenuItems });
+                          }}
+                          className={`group h-14 ui-transition cursor-pointer ${
+                            selectedFolders.has(f.id) ? 'bg-accent-soft/40' : 'hover:bg-row-hover'
+                          }`}
                         >
-                          <td className="px-5 py-3.5"></td>
-                          <td className="px-5 py-3.5">
-                            <div className="flex items-center gap-3.5">
-                              <div className="w-11 h-11 rounded-[14px] bg-accent-soft text-accent-text flex items-center justify-center shrink-0">
+                          <td className="px-5 py-2.5" onClick={e => e.stopPropagation()}>
+                            {(isOwner || f.accessLevel === 'FULL') && (
+                              <Checkbox
+                                checked={selectedFolders.has(f.id)}
+                                onChange={() => toggleFolderSelection(f.id)}
+                              />
+                            )}
+                          </td>
+                          <td className="px-5 py-2.5">
+                            <div className="flex items-center gap-3">
+                              <div className="w-9 h-9 rounded-[0.625rem] bg-accent-soft text-accent-text flex items-center justify-center shrink-0">
                                 <FolderIcon />
                               </div>
-                              <span className="text-[15px] font-semibold text-primary">{f.name}</span>
+                              <span className="text-[0.9375rem] font-semibold text-primary" title={f.name}>
+                                {truncateMiddle(f.name)}
+                              </span>
                             </div>
                           </td>
-                          <td className="px-5 py-3.5 text-[14px] text-muted tabular-nums">—</td>
-                          <td className="px-5 py-3.5 text-[14px] text-muted tabular-nums">—</td>
-                          <td className="px-5 py-3.5 text-right">
-                            <div className="flex items-center justify-end gap-1.5" onClick={e => e.stopPropagation()}>
+                          <td className="px-5 py-2.5 text-[0.875rem] text-muted tabular-nums">—</td>
+                          <td className="px-5 py-2.5 text-[0.875rem] text-muted tabular-nums">
+                            {formatShortDate(f.updated_at || f.created_at)}
+                          </td>
+                          <td className="px-5 py-2.5 text-right">
+                            <div className="flex items-center justify-end gap-1" onClick={e => e.stopPropagation()}>
                               {(isOwner || f.accessLevel === 'FULL') && (
-                                <IconButton label="Folder Permissions & Share" size="md" onClick={() => setAclItem({ data: f, type: 'folder' })}>
+                                <IconButton label="Folder Permissions & Share" size="sm" onClick={() => setAclItem({ data: f, type: 'folder' })}>
                                   <ShieldIcon />
                                 </IconButton>
                               )}
                               {folderMenuItems.length > 0 && (
                                 <Dropdown
                                   trigger={
-                                    <IconButton label="More folder actions" size="md">
+                                    <IconButton label="More folder actions" size="sm">
                                       <MoreIcon />
                                     </IconButton>
                                   }
@@ -1180,7 +1408,7 @@ export default function FileBrowserPage() {
                     })}
 
                     {/* Files */}
-                    {files.map(f => {
+                    {sortedFiles.map(f => {
                       const fileMenuItems = [
                         (isOwner || f.accessLevel === 'FULL') && {
                           label: 'Share & Permissions',
@@ -1210,8 +1438,18 @@ export default function FileBrowserPage() {
                       ].filter(Boolean);
 
                       return (
-                        <tr key={f.id} className="h-[62px] hover:bg-row-hover ui-transition">
-                          <td className="px-5 py-3.5">
+                        <tr
+                          key={f.id}
+                          onContextMenu={(e) => {
+                            if (!fileMenuItems.length) return;
+                            e.preventDefault();
+                            setContextMenu({ x: e.clientX, y: e.clientY, items: fileMenuItems });
+                          }}
+                          className={`group h-14 ui-transition ${
+                            selectedFiles.has(f.id) ? 'bg-accent-soft/40' : 'hover:bg-row-hover'
+                          }`}
+                        >
+                          <td className="px-5 py-2.5">
                             {(isOwner || f.accessLevel === 'FULL') && (
                               <Checkbox
                                 checked={selectedFiles.has(f.id)}
@@ -1219,29 +1457,33 @@ export default function FileBrowserPage() {
                               />
                             )}
                           </td>
-                          <td className="px-5 py-3.5">
-                            <div className="flex items-center gap-3.5">
-                              <div className={`w-11 h-11 rounded-[14px] flex items-center justify-center shrink-0 ${getFileTypeChipClass(f.file_name)}`}>
+                          <td className="px-5 py-2.5">
+                            <div className="flex items-center gap-3">
+                              <div className={`w-9 h-9 rounded-[0.625rem] flex items-center justify-center shrink-0 ${getFileTypeChipClass(f.file_name)}`}>
                                 <FileIcon />
                               </div>
-                              <span className="text-[15px] font-semibold text-primary">{f.file_name}</span>
+                              <span className="text-[0.9375rem] font-semibold text-primary" title={f.file_name}>
+                                {truncateMiddle(f.file_name)}
+                              </span>
                             </div>
                           </td>
-                          <td className="px-5 py-3.5 text-[14px] text-secondary tabular-nums">{formatBytes(f.file_size)}</td>
-                          <td className="px-5 py-3.5 text-[14px] text-secondary tabular-nums">
-                            {new Date(f.last_modified_at || f.created_at).toLocaleString()}
+                          <td className="px-5 py-2.5 text-[0.875rem] text-secondary tabular-nums">
+                            {formatBytes(f.file_size)}
                           </td>
-                          <td className="px-5 py-3.5 text-right">
-                            <div className="flex items-center justify-end gap-1.5">
+                          <td className="px-5 py-2.5 text-[0.875rem] text-secondary tabular-nums">
+                            {formatShortDate(f.last_modified_at || f.created_at)}
+                          </td>
+                          <td className="px-5 py-2.5 text-right">
+                            <div className="flex items-center justify-end gap-1">
                               {isViewableFile(f) && (
-                                <IconButton label="Preview" size="md" disabled={downloading === f.id} onClick={() => handleViewFile(f)}>
+                                <IconButton label="Preview" size="sm" disabled={downloading === f.id} onClick={() => handleViewFile(f)}>
                                   <EyeIcon />
                                 </IconButton>
                               )}
                               {downloading === f.id ? (
                                 <IconButton
                                   label="Cancel download"
-                                  size="md"
+                                  size="sm"
                                   className="text-pill-danger-text hover:bg-pill-danger-bg"
                                   onClick={() => {
                                     Object.keys(activeTransfersRef.current).forEach(k => {
@@ -1252,17 +1494,17 @@ export default function FileBrowserPage() {
                                     });
                                   }}
                                 >
-                                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                                 </IconButton>
                               ) : (
-                                <IconButton label="Download" size="md" onClick={() => handleDownloadFile(f)}>
+                                <IconButton label="Download" size="sm" onClick={() => handleDownloadFile(f)}>
                                   <DownloadIcon />
                                 </IconButton>
                               )}
                               {fileMenuItems.length > 0 && (
                                 <Dropdown
                                   trigger={
-                                    <IconButton label="More file actions" size="md">
+                                    <IconButton label="More file actions" size="sm">
                                       <MoreIcon />
                                     </IconButton>
                                   }
@@ -1277,9 +1519,87 @@ export default function FileBrowserPage() {
                   </tbody>
                 </table>
               </div>
-            )
-          )}
+            )}
+          </div>
+
+          {/* Card Footer: Item count & Total size */}
+          <div className="px-5 py-3 border-t border-border-row bg-table-header flex items-center justify-between text-[0.8125rem] text-muted tabular-nums">
+            <span>
+              {currentSubfolders.length} folder(s) · {sortedFiles.length} file(s)
+            </span>
+            <span>Total size: {formatBytes(totalBytesSize)}</span>
+          </div>
         </Card>
+
+        {/* Right-Click Context Menu */}
+        {contextMenu && (
+          <div
+            style={{ top: contextMenu.y, left: contextMenu.x }}
+            onClick={(e) => e.stopPropagation()}
+            className="fixed z-50 min-w-[12.5rem] bg-surface border border-border-default rounded-[0.875rem] shadow-card-hover py-1.5"
+          >
+            {contextMenu.items.map((item, idx) =>
+              item.divider ? (
+                <div key={idx} className="my-1 border-t border-border-row" />
+              ) : (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => {
+                    setContextMenu(null);
+                    item.onClick?.();
+                  }}
+                  className={`w-full px-3.5 py-2 text-left text-[0.875rem] font-medium flex items-center gap-2.5 hover:bg-row-hover bg-transparent border-none cursor-pointer ui-transition ${
+                    item.danger ? 'text-danger' : 'text-primary'
+                  }`}
+                >
+                  {item.icon}
+                  <span>{item.label}</span>
+                </button>
+              )
+            )}
+          </div>
+        )}
+
+        {/* Floating Bulk Action Bar */}
+        {totalSelectedCount > 0 && (
+          <div className="fixed bottom-12 left-1/2 -translate-x-1/2 z-40 px-4 py-2.5 rounded-full bg-surface border border-border-default shadow-card-hover flex items-center gap-3 ui-modal-in">
+            <span className="text-[0.875rem] font-semibold text-primary pl-1 tabular-nums">
+              {totalSelectedCount} selected
+            </span>
+            <div className="h-4 w-px bg-border-default" />
+            {selectedFiles.size > 0 && (
+              <Button size="sm" variant="secondary" onClick={handleBulkDownload}>
+                <DownloadIcon /> Download
+              </Button>
+            )}
+            {selectedFiles.size === 1 && selectedFolders.size === 0 && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  const f = files.find(item => selectedFiles.has(item.id));
+                  if (f) openMoveItem(f, 'file');
+                }}
+              >
+                Move
+              </Button>
+            )}
+            <Button size="sm" variant="danger" onClick={handleBulkDelete}>
+              <TrashIcon /> Delete
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setSelectedFiles(new Set());
+                setSelectedFolders(new Set());
+              }}
+            >
+              Clear
+            </Button>
+          </div>
+        )}
       </div>
 
       {/* Create Folder Modal */}

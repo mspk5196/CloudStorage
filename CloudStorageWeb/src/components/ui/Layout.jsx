@@ -2,12 +2,13 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { ThemeToggle } from './ThemeToggle.jsx';
 import { IconButton } from './Button.jsx';
+import { AppFooter, useScrolled } from './BrandLogo.jsx';
 
 export function Container({ maxWidth = 1400, className = '', children }) {
   return (
     <div
       style={maxWidth ? { maxWidth: `${maxWidth}px` } : undefined}
-      className={`w-full mx-auto px-6 sm:px-10 py-8 sm:py-10 space-y-8 ${className}`}
+      className={`w-full mx-auto px-5 sm:px-9 py-7 sm:py-9 space-y-7 ${className}`}
     >
       {children}
     </div>
@@ -17,7 +18,7 @@ export function Container({ maxWidth = 1400, className = '', children }) {
 export function Breadcrumbs({ items = [], className = '' }) {
   if (!items || items.length === 0) return null;
   return (
-    <nav aria-label="Breadcrumb" className={`flex items-center gap-2 text-[13.5px] flex-wrap ${className}`}>
+    <nav aria-label="Breadcrumb" className={`flex items-center gap-2 text-[0.875rem] flex-wrap ${className}`}>
       {items.map((item, idx) => {
         const isLast = idx === items.length - 1;
         return (
@@ -27,7 +28,7 @@ export function Breadcrumbs({ items = [], className = '' }) {
               <button
                 type="button"
                 onClick={item.onClick}
-                className={`ui-transition cursor-pointer bg-transparent border-none p-0 text-[13.5px] ${
+                className={`ui-transition cursor-pointer bg-transparent border-none p-0 text-[0.875rem] ${
                   isLast ? 'font-semibold text-primary' : 'text-secondary hover:text-primary'
                 }`}
               >
@@ -54,19 +55,26 @@ export function Breadcrumbs({ items = [], className = '' }) {
   );
 }
 
-export function PageHeader({ title, subtitle, breadcrumbs = [], actions, className = '' }) {
+export function PageHeader({ title, subtitle, breadcrumbs = [], icon, actions, className = '' }) {
   return (
-    <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8 ${className}`}>
-      <div className="min-w-0 space-y-1.5">
-        {breadcrumbs.length > 0 && <Breadcrumbs items={breadcrumbs} />}
-        {title && (
-          <h1 className="text-[28px] sm:text-[32px] font-bold text-primary tracking-[-0.01em] leading-tight m-0">
-            {title}
-          </h1>
+    <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-7 ${className}`}>
+      <div className="min-w-0 flex items-start gap-3.5">
+        {icon && (
+          <div className="w-12 h-12 rounded-[0.875rem] bg-accent-soft text-accent-text flex items-center justify-center shrink-0 mt-0.5">
+            {icon}
+          </div>
         )}
-        {subtitle && <p className="text-[15px] text-muted m-0">{subtitle}</p>}
+        <div className="min-w-0 space-y-1">
+          {breadcrumbs.length > 0 && <Breadcrumbs items={breadcrumbs} />}
+          {title && (
+            <h1 className="text-[1.75rem] sm:text-[2rem] font-bold text-primary tracking-[-0.01em] leading-tight m-0">
+              {title}
+            </h1>
+          )}
+          {subtitle && <p className="text-[0.9375rem] text-muted m-0">{subtitle}</p>}
+        </div>
       </div>
-      {actions && <div className="flex items-center gap-3 flex-wrap shrink-0">{actions}</div>}
+      {actions && <div className="flex items-center gap-2.5 flex-wrap shrink-0">{actions}</div>}
     </div>
   );
 }
@@ -75,7 +83,7 @@ export function SidebarSection({ title, collapsed = false, children }) {
   return (
     <div className="mt-6 first:mt-0 space-y-1">
       {!collapsed && title && (
-        <div className="px-3 mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
+        <div className="px-3 mb-2 text-[0.75rem] font-semibold uppercase tracking-wider text-muted">
           {title}
         </div>
       )}
@@ -94,8 +102,8 @@ export function SidebarItem({
   badge,
   rightSlot,
 }) {
-  const baseCls = `relative flex items-center gap-3 h-[44px] rounded-control text-[15px] font-medium ui-transition no-underline cursor-pointer ${
-    collapsed ? 'justify-center px-0' : 'px-3'
+  const baseCls = `group relative flex items-center gap-2.5 h-[2.625rem] rounded-control text-[0.9375rem] font-medium ui-transition no-underline cursor-pointer active:scale-[0.98] ${
+    collapsed ? 'justify-center px-0' : 'px-3 hover:translate-x-[2px]'
   } ${
     active
       ? 'bg-nav-active text-nav-active-text font-semibold'
@@ -108,11 +116,19 @@ export function SidebarItem({
         <span className="hidden dark:block absolute left-0 top-2 bottom-2 w-[3px] rounded-r bg-accent" />
       )}
       {icon && (
-        <span className={`shrink-0 flex items-center [&>svg]:w-5 [&>svg]:h-5 ${active ? 'text-nav-active-text' : 'text-muted'}`}>
+        <span
+          className={`shrink-0 flex items-center ui-transition [&>svg]:w-5 [&>svg]:h-5 ${
+            active ? 'text-nav-active-text scale-105' : 'text-muted group-hover:text-primary'
+          }`}
+        >
           {icon}
         </span>
       )}
-      {!collapsed && <span className="truncate flex-1 text-left">{label}</span>}
+      {!collapsed && (
+        <span className="truncate flex-1 text-left whitespace-nowrap ui-transition">
+          {label}
+        </span>
+      )}
       {!collapsed && badge}
       {!collapsed && rightSlot}
     </>
@@ -150,32 +166,32 @@ export function Sidebar({
     <>
       {mobileOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/50 backdrop-blur-xs lg:hidden"
+          className="fixed inset-0 z-40 bg-black/50 backdrop-blur-xs lg:hidden ui-transition"
           onClick={onMobileClose}
         />
       )}
 
       <aside
         className={`fixed lg:sticky top-0 left-0 z-50 h-screen flex flex-col shrink-0 bg-sidebar border-r border-border-sidebar select-none ui-transition ${
-          collapsed ? 'w-[76px]' : 'w-[280px]'
+          collapsed ? 'w-[4.75rem]' : 'w-[17.5rem]'
         } ${mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
       >
         {header && (
-          <div className="h-[72px] px-5 border-b border-border-sidebar flex items-center justify-between shrink-0">
+          <div className="h-[4.5rem] px-4 border-b border-border-sidebar flex items-center justify-between shrink-0">
             {header}
           </div>
         )}
 
         {primaryAction && (
-          <div className="px-4 pt-4 pb-1 shrink-0">{primaryAction}</div>
+          <div className="px-3.5 pt-4 pb-1 shrink-0">{primaryAction}</div>
         )}
 
-        <div className="flex-1 overflow-y-auto px-3.5 py-4">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-4">
           {children}
         </div>
 
         {footer && (
-          <div className="p-4 border-t border-border-sidebar shrink-0">
+          <div className="p-3 border-t border-border-sidebar shrink-0">
             {footer}
           </div>
         )}
@@ -185,8 +201,13 @@ export function Sidebar({
 }
 
 export function Topbar({ left, right, onMenuClick }) {
+  const scrolled = useScrolled(4);
   return (
-    <header className="h-[72px] min-h-[72px] px-6 sm:px-8 bg-topbar backdrop-blur-md border-b border-border-topbar sticky top-0 z-30 flex items-center justify-between gap-4">
+    <header
+      className={`h-[4.5rem] min-h-[4.5rem] px-5 sm:px-8 bg-topbar backdrop-blur-md sticky top-0 z-30 flex items-center justify-between gap-4 ui-transition border-b ${
+        scrolled ? 'border-border-topbar shadow-xs' : 'border-border-topbar/60'
+      }`}
+    >
       <div className="flex items-center gap-3 min-w-0 flex-1">
         {onMenuClick && (
           <IconButton label="Open menu" className="lg:hidden" onClick={onMenuClick}>
@@ -200,7 +221,7 @@ export function Topbar({ left, right, onMenuClick }) {
         <div className="min-w-0 flex-1">{left}</div>
       </div>
 
-      <div className="flex items-center gap-3 shrink-0">
+      <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
         {right}
         <ThemeToggle />
       </div>
@@ -217,6 +238,7 @@ export function AppShell({ sidebar, topbar, maxWidth = 1400, children }) {
         <main className="flex-1">
           <Container maxWidth={maxWidth}>{children}</Container>
         </main>
+        <AppFooter />
       </div>
     </div>
   );

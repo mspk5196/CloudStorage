@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
+import { PublicLayout } from '../components/layout/PublicLayout.jsx';
 import api from '../api/auth.js';
 import {
   Card,
@@ -12,7 +12,7 @@ import {
   FormField,
   SegmentedToggle,
   StatusPill,
-  ThemeToggle,
+  Badge,
 } from '../components/ui/index.js';
 
 const DownloadIcon = () => (
@@ -75,7 +75,6 @@ const TerminalIcon = () => (
 );
 
 export default function ReleasePage() {
-  const navigate = useNavigate();
   const { token, user } = useAuth();
 
   // Platform selection state
@@ -85,6 +84,7 @@ export default function ReleasePage() {
 
   const [latestRelease, setLatestRelease] = useState(null);
   const [releases, setReleases] = useState([]);
+  const [expandedReleaseId, setExpandedReleaseId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [copiedHash, setCopiedHash] = useState(false);
   const [copiedCmd, setCopiedCmd] = useState('');
@@ -247,148 +247,150 @@ export default function ReleasePage() {
   );
 
   return (
-    <div className="min-h-screen bg-app text-primary flex flex-col font-sans">
-      {/* Top Navigation Bar */}
-      <header className="sticky top-0 z-50 bg-topbar border-b border-border-topbar">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <Link to="/" className="flex items-center gap-3 no-underline">
-            <img
-              src="/logo.png"
-              alt="MyStor Logo"
-              className="w-9 h-9 rounded-control object-contain"
-            />
-            <div>
-              <div className="font-semibold text-base tracking-tight text-primary flex items-center gap-2">
-                MyStor
-                <StatusPill variant="info" className="text-[10px]">Releases</StatusPill>
-              </div>
-              <div className="text-[11px] text-secondary">
-                Desktop Connector • Windows & Linux
-              </div>
-            </div>
-          </Link>
+    <PublicLayout title="Releases">
+      {/* Hero Section */}
+      <section className="relative pt-16 pb-10 sm:pt-20 sm:pb-12 overflow-hidden">
+        <div
+          className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[56rem] h-[28rem] -z-10 opacity-50 dark:opacity-25 blur-3xl"
+          style={{
+            background: 'radial-gradient(closest-side, var(--accent-soft), transparent 75%)',
+          }}
+        />
+        <div className="max-w-[68.75rem] mx-auto px-5 sm:px-8 text-center space-y-6">
+          <StatusPill variant="info" className="px-4 py-1.5">
+            Releases
+          </StatusPill>
 
-          <div className="flex items-center gap-2.5">
-            <ThemeToggle />
-            <Link to="/" className="no-underline">
-              <Button variant="ghost" size="sm">Home</Button>
-            </Link>
-            {token ? (
-              <Button size="sm" onClick={() => navigate('/dashboard')}>
-                Go to Dashboard →
-              </Button>
-            ) : (
-              <Button size="sm" onClick={() => navigate('/login')}>
-                Sign In →
-              </Button>
-            )}
+          <h1 className="text-4xl sm:text-5xl font-bold tracking-[-0.02em] text-primary leading-[1.1] m-0">
+            MyStor Connector
+          </h1>
+
+          <p className="text-lg text-muted max-w-[42rem] mx-auto leading-relaxed m-0">
+            Connect local drives, partitions, or mobile devices to your AES-256 encrypted private cloud across Windows, Linux, and Android.
+          </p>
+
+          <div className="flex justify-center pt-2">
+            <SegmentedToggle
+              value={selectedPlatform}
+              onChange={setSelectedPlatform}
+              className="flex-wrap"
+              options={[
+                {
+                  value: 'windows',
+                  icon: <WindowsIcon />,
+                  label: (
+                    <span className="inline-flex items-center gap-2">
+                      <span>Windows</span>
+                      {detectedOs === 'windows' && <Badge variant="info">Detected</Badge>}
+                    </span>
+                  ),
+                },
+                {
+                  value: 'linux',
+                  icon: <LinuxIcon />,
+                  label: (
+                    <span className="inline-flex items-center gap-2">
+                      <span>Linux</span>
+                      {detectedOs === 'linux' && <Badge variant="info">Detected</Badge>}
+                    </span>
+                  ),
+                },
+                {
+                  value: 'android',
+                  icon: <AndroidIcon />,
+                  label: (
+                    <span className="inline-flex items-center gap-2">
+                      <span>Android</span>
+                      {detectedOs === 'android' && <Badge variant="info">Detected</Badge>}
+                    </span>
+                  ),
+                },
+              ]}
+            />
           </div>
+
+          <p className="text-[0.8125rem] text-muted m-0">
+            Universal Compatibility • Automatic In-App Updates
+          </p>
         </div>
-      </header>
+      </section>
 
       {/* Main Content Container */}
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-10 space-y-10">
-        {/* OS Platform Switcher Tabs */}
-        <Card padding="sm" className="flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-2 w-full sm:w-auto flex-wrap">
-            <Button
-              type="button"
-              size="sm"
-              variant={selectedPlatform === 'windows' ? 'primary' : 'ghost'}
-              onClick={() => setSelectedPlatform('windows')}
-              className="flex-1 sm:flex-none"
-            >
-              <WindowsIcon />
-              <span>Windows Build</span>
-              {detectedOs === 'windows' && (
-                <StatusPill variant="neutral" className="text-[10px]">Detected</StatusPill>
-              )}
-            </Button>
-
-            <Button
-              type="button"
-              size="sm"
-              variant={selectedPlatform === 'linux' ? 'primary' : 'ghost'}
-              onClick={() => setSelectedPlatform('linux')}
-              className="flex-1 sm:flex-none"
-            >
-              <LinuxIcon />
-              <span>Linux (All Distros)</span>
-              {detectedOs === 'linux' && (
-                <StatusPill variant="neutral" className="text-[10px]">Detected</StatusPill>
-              )}
-            </Button>
-
-            <Button
-              type="button"
-              size="sm"
-              variant={selectedPlatform === 'android' ? 'primary' : 'ghost'}
-              onClick={() => setSelectedPlatform('android')}
-              className="flex-1 sm:flex-none"
-            >
-              <AndroidIcon />
-              <span>Android Mobile App</span>
-              {detectedOs === 'android' && (
-                <StatusPill variant="neutral" className="text-[10px]">Detected</StatusPill>
-              )}
-            </Button>
-          </div>
-
-          <div className="text-[11px] text-secondary font-medium px-2 text-center sm:text-right">
-            <span>Universal Compatibility • Automatic In-App Updates</span>
-          </div>
-        </Card>
-
-        {/* Hero Download Card */}
-        <Card className="p-8 sm:p-12 text-center bg-accent-soft border-border-focus">
-          <div className="max-w-2xl mx-auto space-y-6">
-            <StatusPill variant="success" className="px-3.5 py-1.5 text-xs">
-              <ShieldCheckIcon />
-              <span>
-                {selectedPlatform === 'windows'
-                  ? 'Official Windows Agent Installer • Verified SHA-256'
-                  : selectedPlatform === 'linux'
-                  ? 'Universal Linux Binary • Compatible with all Distributions'
-                  : latestRelease?.update_type === 'MANDATORY'
-                  ? 'Android App • Mandatory Security Update Enforced'
-                  : 'Android App • Official Build (Flexible Update Policy)'}
-              </span>
-            </StatusPill>
-
-            <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-primary m-0">
-              {selectedPlatform === 'windows'
-                ? 'MyStor Connector for Windows'
-                : selectedPlatform === 'linux'
-                ? 'MyStor Connector for Linux'
-                : 'MyStor Mobile App for Android'}
-            </h1>
-
-            <p className="text-sm sm:text-base text-secondary leading-relaxed m-0">
-              {selectedPlatform === 'windows'
-                ? 'Connect local hard drives, desktop partitions, or Windows workstations directly to your private cloud with hardware-accelerated AES-256 physical encryption.'
-                : selectedPlatform === 'linux'
-                ? 'Universal package for Ubuntu, Debian, Fedora, Arch, RHEL, CentOS, openSUSE, Mint, and Manjaro. Runs standalone or as a system service.'
-                : 'Access and synchronize your workspaces, browse encrypted nodes, copy and move multi-level nested folders, and view downloads directly on your Android phone or tablet.'}
-            </p>
-
-            {selectedPlatform === 'linux' && (
-              <div className="flex justify-center pt-1">
-                <SegmentedToggle
-                  value={linuxPackageTab}
-                  onChange={setLinuxPackageTab}
-                  options={[
-                    { value: 'appimage', label: 'Universal .AppImage' },
-                    { value: 'deb', label: 'Debian / Ubuntu (.deb)' },
-                    { value: 'rpm', label: 'Fedora / RHEL (.rpm)' },
-                    { value: 'script', label: 'Terminal 1-Liner (curl)' },
-                  ]}
-                />
+      <div className="max-w-[68.75rem] w-full mx-auto px-5 sm:px-8 pb-20 space-y-24">
+        {/* Main Download Card */}
+        <Card padding="p-7 sm:p-10" className="space-y-8">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+            <div className="flex items-start gap-4 min-w-0">
+              <div className="w-14 h-14 rounded-[1rem] bg-accent-soft text-accent-text flex items-center justify-center shrink-0">
+                {selectedPlatform === 'windows' ? <WindowsIcon /> : selectedPlatform === 'linux' ? <LinuxIcon /> : <AndroidIcon />}
               </div>
-            )}
+              <div className="space-y-2 min-w-0">
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <h2 className="text-2xl font-bold tracking-[-0.01em] text-primary m-0">
+                    {selectedPlatform === 'windows'
+                      ? 'MyStor Connector for Windows'
+                      : selectedPlatform === 'linux'
+                      ? 'MyStor Connector for Linux'
+                      : 'MyStor Mobile App for Android'}
+                  </h2>
+                  <StatusPill variant="success" dot>
+                    <ShieldCheckIcon />
+                    <span>Verified</span>
+                  </StatusPill>
+                </div>
+                <p className="text-[0.9375rem] text-secondary leading-relaxed max-w-2xl m-0">
+                  {selectedPlatform === 'windows'
+                    ? 'Connect local hard drives, desktop partitions, or Windows workstations directly to your private cloud with hardware-accelerated AES-256 physical encryption.'
+                    : selectedPlatform === 'linux'
+                    ? 'Universal package for Ubuntu, Debian, Fedora, Arch, RHEL, CentOS, openSUSE, Mint, and Manjaro. Runs standalone or as a system service.'
+                    : 'Access and synchronize your workspaces, browse encrypted nodes, copy and move multi-level nested folders, and view downloads directly on your Android phone or tablet.'}
+                </p>
+              </div>
+            </div>
 
-            <div className="pt-2 flex flex-col items-center gap-3">
-              {selectedPlatform === 'linux' && linuxPackageTab === 'script' ? (
-                <div className="w-full max-w-lg p-3 bg-surface text-primary rounded-card border border-border-default text-left font-mono text-xs flex items-center justify-between gap-3">
+            <div className="shrink-0">
+              {selectedPlatform === 'linux' && linuxPackageTab === 'script' ? null : selectedPlatform === 'android' ? (
+                <a
+                  href={latestRelease?.download_url || '#'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="no-underline"
+                >
+                  <Button size="xl">
+                    <DownloadIcon />
+                    <span>Download APK (v{latestRelease?.version || '1.0.0'})</span>
+                  </Button>
+                </a>
+              ) : (
+                <a href={currentDownloadUrl} download className="no-underline">
+                  <Button size="xl">
+                    <DownloadIcon />
+                    <span>
+                      {selectedPlatform === 'windows'
+                        ? 'Download for Windows (.exe)'
+                        : `Download (.${linuxPackageTab === 'appimage' ? 'AppImage' : linuxPackageTab})`}
+                    </span>
+                  </Button>
+                </a>
+              )}
+            </div>
+          </div>
+
+          {selectedPlatform === 'linux' && (
+            <div className="space-y-3">
+              <SegmentedToggle
+                value={linuxPackageTab}
+                onChange={setLinuxPackageTab}
+                className="flex-wrap"
+                options={[
+                  { value: 'appimage', label: 'Universal .AppImage' },
+                  { value: 'deb', label: 'Debian / Ubuntu (.deb)' },
+                  { value: 'rpm', label: 'Fedora / RHEL (.rpm)' },
+                  { value: 'script', label: 'Terminal 1-Liner (curl)' },
+                ]}
+              />
+              {linuxPackageTab === 'script' && (
+                <div className="p-3.5 bg-subtle text-primary rounded-control border border-border-default font-mono text-[0.8125rem] flex items-center justify-between gap-3">
                   <span className="truncate select-all">
                     curl -fsSL {window.location.origin}/api/connector/install.sh | bash
                   </span>
@@ -400,71 +402,66 @@ export default function ReleasePage() {
                     {copiedCmd === 'curl' ? <CheckIcon /> : <CopyIcon />}
                   </IconButton>
                 </div>
-              ) : selectedPlatform === 'android' ? (
-                <a
-                  href={latestRelease?.download_url || '#'}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="no-underline"
-                >
-                  <Button size="lg">
-                    <DownloadIcon />
-                    <span>Download Android APK (v{latestRelease?.version || '1.0.0'})</span>
-                  </Button>
-                </a>
-              ) : (
-                <a href={currentDownloadUrl} download className="no-underline">
-                  <Button size="lg">
-                    <DownloadIcon />
-                    <span>
-                      {selectedPlatform === 'windows'
-                        ? 'Download for Windows (.exe)'
-                        : `Download for Linux (.${linuxPackageTab === 'appimage' ? 'AppImage' : linuxPackageTab})`}
-                    </span>
-                  </Button>
-                </a>
               )}
+            </div>
+          )}
 
-              <div className="flex flex-wrap items-center justify-center gap-3 text-xs text-secondary font-medium">
-                <span>Version: <strong className="text-primary">v{latestRelease?.version || '1.0.0'}</strong></span>
-                <span>•</span>
-                {selectedPlatform === 'android' ? (
-                  <>
-                    <span>
-                      Policy:{' '}
-                      <strong className={latestRelease?.update_type === 'MANDATORY' ? 'text-pill-danger-text font-semibold' : 'text-pill-success-text font-semibold'}>
-                        {latestRelease?.update_type || 'FLEXIBLE'} UPDATE
-                      </strong>
-                    </span>
-                    <span>•</span>
-                    <span>Min Required: <strong className="text-primary">v{latestRelease?.min_version || '1.0.0'}</strong></span>
-                  </>
-                ) : (
-                  <>
-                    <span>Arch: <strong className="text-primary">x86_64 / amd64</strong></span>
-                    <span>•</span>
-                    <span>Size: <strong className="text-primary">{latestRelease?.file_size ? `${(latestRelease.file_size / (1024 * 1024)).toFixed(1)} MB` : '19.8 MB'}</strong></span>
-                  </>
-                )}
+          {/* 4 Equal Mini-Stats */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-6 border-t border-border-row">
+            <div className="p-3.5 rounded-control bg-subtle border border-border-default">
+              <div className="text-[0.75rem] font-medium text-muted">Version</div>
+              <div className="text-base font-semibold text-primary mt-0.5 tabular-nums">
+                v{latestRelease?.version || '1.0.0'}
               </div>
             </div>
-
-            {latestRelease?.checksum_sha256 && (
-              <div className="pt-2 flex items-center justify-center gap-2 text-xs text-muted">
-                <span className="font-mono">SHA-256:</span>
-                <code className="font-mono bg-surface px-2 py-1 rounded-control border border-border-default text-[11px] select-all max-w-[240px] sm:max-w-none truncate text-primary">
-                  {latestRelease.checksum_sha256}
-                </code>
-                <IconButton
-                  label="Copy full SHA256"
-                  size="sm"
-                  onClick={() => handleCopy(latestRelease.checksum_sha256, 'hash')}
-                >
-                  {copiedHash ? <CheckIcon /> : <CopyIcon />}
-                </IconButton>
+            <div className="p-3.5 rounded-control bg-subtle border border-border-default">
+              <div className="text-[0.75rem] font-medium text-muted">
+                {selectedPlatform === 'android' ? 'Update Policy' : 'Architecture'}
               </div>
-            )}
+              <div className="text-base font-semibold text-primary mt-0.5">
+                {selectedPlatform === 'android'
+                  ? latestRelease?.update_type || 'Flexible'
+                  : latestRelease?.architecture || 'x86_64 / amd64'}
+              </div>
+            </div>
+            <div className="p-3.5 rounded-control bg-subtle border border-border-default">
+              <div className="text-[0.75rem] font-medium text-muted">
+                {selectedPlatform === 'android' ? 'Min Required' : 'Size'}
+              </div>
+              <div className="text-base font-semibold text-primary mt-0.5 tabular-nums">
+                {selectedPlatform === 'android'
+                  ? `v${latestRelease?.min_version || '1.0.0'}`
+                  : latestRelease?.file_size
+                  ? `${(latestRelease.file_size / (1024 * 1024)).toFixed(1)} MB`
+                  : '19.8 MB'}
+              </div>
+            </div>
+            <div className="p-3.5 rounded-control bg-subtle border border-border-default">
+              <div className="text-[0.75rem] font-medium text-muted">Release Date</div>
+              <div className="text-base font-semibold text-primary mt-0.5 tabular-nums">
+                {latestRelease?.created_at
+                  ? new Date(latestRelease.created_at).toLocaleDateString()
+                  : 'Latest'}
+              </div>
+            </div>
           </div>
+
+          {/* SHA-256 Checksum Pill (only when present) */}
+          {latestRelease?.checksum_sha256 && (
+            <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-full bg-subtle border border-border-default text-[0.8125rem] font-mono text-secondary">
+              <span className="truncate">
+                <strong className="font-sans text-primary mr-2">SHA-256:</strong>
+                {latestRelease.checksum_sha256}
+              </span>
+              <IconButton
+                label="Copy SHA-256 checksum"
+                size="sm"
+                onClick={() => handleCopy(latestRelease.checksum_sha256, 'hash')}
+              >
+                {copiedHash ? <CheckIcon /> : <CopyIcon />}
+              </IconButton>
+            </div>
+          )}
         </Card>
 
         {/* Linux Quick Run / Installation Terminal Guide */}
@@ -518,67 +515,77 @@ sudo dpkg -i MyStorConnector.deb&#10;sudo apt-get install -f
         )}
 
         {/* Operating System Compatibility Matrix */}
-        <div className="space-y-4">
-          <div className="text-center space-y-1">
-            <h2 className="text-xl font-semibold text-primary m-0">Operating System Compatibility</h2>
-            <p className="text-xs text-secondary m-0">Run MyStor Connector across all workstations and storage servers</p>
+        <div className="space-y-6">
+          <div className="text-center space-y-1.5">
+            <h2 className="text-2xl font-bold tracking-[-0.01em] text-primary m-0">Operating System Compatibility</h2>
+            <p className="text-[0.9375rem] text-muted m-0">Run MyStor Connector across all workstations and storage servers</p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <Card hoverable className="space-y-3 border-border-focus">
-              <div className="flex items-center justify-between">
-                <div className="w-10 h-10 rounded-control bg-accent-soft text-accent-text flex items-center justify-center">
-                  <WindowsIcon />
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <Card hover className="h-full flex flex-col justify-between gap-5">
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="w-12 h-12 rounded-[0.875rem] bg-accent-soft text-accent-text flex items-center justify-center">
+                    <WindowsIcon />
+                  </div>
+                  <StatusPill variant="success" dot>Available</StatusPill>
                 </div>
-                <StatusPill variant="success">AVAILABLE NOW</StatusPill>
-              </div>
-              <div>
-                <h3 className="font-semibold text-sm text-primary m-0">Windows 10 / 11 / Server</h3>
-                <p className="text-xs text-secondary mt-1 mb-0">x64 architecture with system tray integration, auto-updates, and live heartbeat.</p>
+                <div>
+                  <h3 className="font-semibold text-[1.0625rem] text-primary m-0">Windows 10 / 11 / Server</h3>
+                  <p className="text-[0.875rem] text-secondary mt-1.5 mb-0 leading-relaxed">
+                    x64 architecture with system tray integration, auto-updates, and live heartbeat.
+                  </p>
+                </div>
               </div>
               <a
                 href={getDownloadUrl('windows', 'exe')}
                 download
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent-text hover:underline pt-1 no-underline"
+                className="inline-flex items-center gap-1.5 text-[0.875rem] font-semibold text-accent-text hover:underline no-underline"
               >
                 Download Windows Installer (.exe) →
               </a>
             </Card>
 
-            <Card hoverable className="space-y-3 border-success">
-              <div className="flex items-center justify-between">
-                <div className="w-10 h-10 rounded-control bg-pill-success-bg text-pill-success-text flex items-center justify-center">
-                  <LinuxIcon />
+            <Card hover className="h-full flex flex-col justify-between gap-5">
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="w-12 h-12 rounded-[0.875rem] bg-pill-success-bg text-pill-success-text flex items-center justify-center">
+                    <LinuxIcon />
+                  </div>
+                  <StatusPill variant="success" dot>Available</StatusPill>
                 </div>
-                <StatusPill variant="success">AVAILABLE NOW</StatusPill>
-              </div>
-              <div>
-                <h3 className="font-semibold text-sm text-primary m-0">All Linux Distributions</h3>
-                <p className="text-xs text-secondary mt-1 mb-0">
-                  Universal AppImage, .deb, .rpm, systemd daemon, and 1-line curl installer.
-                </p>
+                <div>
+                  <h3 className="font-semibold text-[1.0625rem] text-primary m-0">All Linux Distributions</h3>
+                  <p className="text-[0.875rem] text-secondary mt-1.5 mb-0 leading-relaxed">
+                    Universal AppImage, .deb, .rpm, systemd daemon, and 1-line curl installer.
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedPlatform('linux')}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-pill-success-text hover:underline pt-1 bg-transparent border-none p-0 cursor-pointer"
+                className="inline-flex items-center gap-1.5 text-[0.875rem] font-semibold text-accent-text hover:underline bg-transparent border-none p-0 cursor-pointer text-left"
               >
                 View Linux Packages & Instructions →
               </button>
             </Card>
 
-            <Card className="space-y-3 opacity-80">
-              <div className="flex items-center justify-between">
-                <div className="w-10 h-10 rounded-control bg-subtle text-secondary flex items-center justify-center border border-border-default">
-                  <AppleIcon />
+            <Card className="h-full flex flex-col justify-between gap-5 opacity-65">
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="w-12 h-12 rounded-[0.875rem] bg-subtle text-secondary flex items-center justify-center border border-border-default">
+                    <AppleIcon />
+                  </div>
+                  <StatusPill variant="neutral">Coming soon</StatusPill>
                 </div>
-                <StatusPill variant="neutral">COMING SOON</StatusPill>
+                <div>
+                  <h3 className="font-semibold text-[1.0625rem] text-primary m-0">macOS</h3>
+                  <p className="text-[0.875rem] text-secondary mt-1.5 mb-0 leading-relaxed">
+                    Apple Silicon (M1/M2/M3/M4) and Intel Universal Binary.
+                  </p>
+                </div>
               </div>
-              <div>
-                <h3 className="font-semibold text-sm text-primary m-0">macOS</h3>
-                <p className="text-xs text-secondary mt-1 mb-0">Apple Silicon (M1/M2/M3/M4) and Intel Universal Binary.</p>
-              </div>
-              <span className="text-xs text-muted block">In internal preview</span>
+              <span className="text-[0.875rem] text-muted">In internal preview</span>
             </Card>
           </div>
         </div>
@@ -740,61 +747,85 @@ sudo dpkg -i MyStorConnector.deb&#10;sudo apt-get install -f
             </Card>
           )}
 
-          {/* Releases list */}
-          <div className="space-y-3">
-            {releases.map((rel) => {
+          {/* Releases Vertical Timeline */}
+          <div className="relative pl-6 border-l-2 border-border-default space-y-5">
+            {releases.map((rel, idx) => {
               const isAndroid = selectedPlatform === 'android' || rel.platform === 'android';
+              const isLatest = idx === 0 || rel.is_latest || rel.is_active;
+              const isExpanded = expandedReleaseId === null ? idx === 0 : expandedReleaseId === rel.id;
               return (
-                <Card key={rel.id} hoverable className="space-y-2">
-                  <div className="flex items-center justify-between gap-3 flex-wrap">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-semibold text-sm text-primary font-mono">v{rel.version}</span>
-                      {isAndroid ? (
-                        <>
-                          <StatusPill variant="success">Build #{rel.version_code || 1}</StatusPill>
-                          <StatusPill variant={rel.update_type === 'MANDATORY' ? 'danger' : 'success'}>
-                            {rel.update_type || 'FLEXIBLE'} UPDATE
+                <div key={rel.id} className="relative">
+                  <span
+                    className={`absolute -left-[1.9375rem] top-5 w-3.5 h-3.5 rounded-full border-2 border-surface ${
+                      isLatest ? 'bg-accent' : 'bg-border-default'
+                    }`}
+                  />
+                  <Card padding="p-5 sm:p-6" className="space-y-3">
+                    <button
+                      type="button"
+                      onClick={() => setExpandedReleaseId(isExpanded ? -1 : rel.id)}
+                      className="w-full flex items-center justify-between gap-3 flex-wrap text-left bg-transparent border-none p-0 cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2.5 flex-wrap">
+                        <Badge variant={isLatest ? 'info' : 'neutral'} className="font-mono text-[0.8125rem] px-2.5 py-1">
+                          v{rel.version}
+                        </Badge>
+                        {isAndroid ? (
+                          <>
+                            <StatusPill variant="success">Build #{rel.version_code || 1}</StatusPill>
+                            <StatusPill variant={rel.update_type === 'MANDATORY' ? 'danger' : 'info'}>
+                              {rel.update_type || 'Flexible'}
+                            </StatusPill>
+                          </>
+                        ) : (
+                          <StatusPill variant="neutral">
+                            {rel.os_type || 'windows'} · {rel.package_type || 'exe'}
                           </StatusPill>
-                          {rel.min_version && (
-                            <span className="text-[11px] font-medium text-muted">
-                              (Min: v{rel.min_version})
-                            </span>
-                          )}
-                        </>
-                      ) : (
-                        <StatusPill variant="info">
-                          {rel.os_type || 'windows'} • {rel.package_type || 'exe'}
-                        </StatusPill>
-                      )}
-                      {(rel.is_latest || rel.is_active) && (
-                        <StatusPill variant="success">LATEST ACTIVE</StatusPill>
-                      )}
-                    </div>
-                    <span className="text-xs text-muted">
-                      {new Date(rel.created_at).toLocaleDateString()}
-                    </span>
-                  </div>
-                  <p className="text-xs text-secondary whitespace-pre-wrap leading-relaxed m-0">
-                    {rel.release_notes || (isAndroid ? 'Mobile app updates and performance improvements.' : 'Physical storage encryption at rest, streaming decryption, and automatic partition indexing.')}
-                  </p>
-                  {rel.download_url && (
-                    <div className="pt-1">
-                      <a
-                        href={rel.download_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-xs font-semibold text-accent-text hover:underline inline-flex items-center gap-1 no-underline"
-                      >
-                        Download / Store Link →
-                      </a>
-                    </div>
-                  )}
-                  {rel.checksum_sha256 && (
-                    <div className="text-[10px] font-mono text-muted truncate">
-                      SHA-256: {rel.checksum_sha256}
-                    </div>
-                  )}
-                </Card>
+                        )}
+                        {isLatest && <StatusPill variant="success" dot>Latest</StatusPill>}
+                        <Badge variant="info">New</Badge>
+                        <Badge variant="success">Improved</Badge>
+                      </div>
+                      <div className="flex items-center gap-3 text-[0.8125rem] text-muted tabular-nums">
+                        <span>{new Date(rel.created_at).toLocaleDateString()}</span>
+                        <svg
+                          className={`w-4 h-4 ui-transition ${isExpanded ? 'rotate-180' : ''}`}
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.75"
+                        >
+                          <polyline points="6 9 12 15 18 9" />
+                        </svg>
+                      </div>
+                    </button>
+
+                    {isExpanded && (
+                      <div className="pt-3 border-t border-border-row space-y-2.5">
+                        <p className="text-[0.875rem] text-secondary whitespace-pre-wrap leading-relaxed m-0">
+                          {rel.release_notes || (isAndroid ? 'Mobile app updates and performance improvements.' : 'Physical storage encryption at rest, streaming decryption, and automatic partition indexing.')}
+                        </p>
+                        {rel.download_url && (
+                          <div>
+                            <a
+                              href={rel.download_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-[0.875rem] font-semibold text-accent-text hover:underline inline-flex items-center gap-1 no-underline"
+                            >
+                              Download / Store Link →
+                            </a>
+                          </div>
+                        )}
+                        {rel.checksum_sha256 && (
+                          <div className="text-[0.75rem] font-mono text-muted truncate">
+                            SHA-256: {rel.checksum_sha256}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </Card>
+                </div>
               );
             })}
           </div>
@@ -830,38 +861,14 @@ sudo dpkg -i MyStorConnector.deb&#10;sudo apt-get install -f
             </Card>
 
             <Card className="space-y-1.5">
-              <h3 className="text-xs font-semibold text-primary m-0">Are files on my drive readable without MyStor?</h3>
-              <p className="text-xs text-secondary leading-relaxed m-0">
+              <h3 className="text-[0.9375rem] font-semibold text-primary m-0">Are files on my drive readable without MyStor?</h3>
+              <p className="text-[0.875rem] text-secondary leading-relaxed m-0">
                 No. All file blocks are encrypted using unique AES-256 keys tied to your workspace. Raw physical reads without the workspace token will see only encrypted bytes.
               </p>
             </Card>
           </div>
         </div>
-      </main>
-
-      {/* Footer */}
-      <footer className="border-t border-border-default bg-surface py-8 text-center text-xs text-secondary">
-        <div className="max-w-6xl mx-auto px-4 space-y-2">
-          <div>
-            © 2026 MyStor. Developed by{' '}
-            <a
-              href="https://mspkapps.in"
-              target="_blank"
-              rel="noreferrer"
-              className="text-accent-text font-semibold hover:underline no-underline"
-            >
-              MSPK Apps™ (mspkapps.in)
-            </a>
-          </div>
-          <div className="flex items-center justify-center gap-4 text-muted text-[11px]">
-            <Link to="/" className="hover:text-accent-text no-underline text-inherit">Home</Link>
-            <span>•</span>
-            <Link to="/releases" className="hover:text-accent-text no-underline text-inherit">Downloads</Link>
-            <span>•</span>
-            <Link to="/support" className="hover:text-accent-text no-underline text-inherit">Support & Feedback</Link>
-          </div>
-        </div>
-      </footer>
-    </div>
+      </div>
+    </PublicLayout>
   );
 }

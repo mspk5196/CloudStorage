@@ -1,4 +1,12 @@
 export { ThemeToggle } from './ThemeToggle.jsx';
+export {
+  BrandLogo,
+  PublicHeader,
+  PublicFooter,
+  AppFooter,
+  usePageTitle,
+  useScrolled,
+} from './BrandLogo.jsx';
 export { Button, IconButton } from './Button.jsx';
 export {
   Input,

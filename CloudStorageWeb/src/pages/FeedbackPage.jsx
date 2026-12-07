@@ -14,6 +14,9 @@ import {
   Textarea,
   Checkbox,
   StatusPill,
+  Badge,
+  SegmentedToggle,
+  Skeleton,
   EmptyState,
   Modal,
 } from '../components/ui/index.js';
@@ -280,25 +283,70 @@ export default function FeedbackPage() {
   };
 
   const categories = [
-    { id: 'BUG_REPORT', label: 'Bug Report', desc: 'Something is broken or behaving unexpectedly' },
-    { id: 'CONNECTOR_ISSUE', label: 'Connector / Sync Issue', desc: 'Problems linking partitions or streaming files' },
-    { id: 'FEATURE_REQUEST', label: 'Feature Request', desc: 'Ideas and suggestions for new capabilities' },
-    { id: 'PERFORMANCE', label: 'Performance', desc: 'Slow transfers, high CPU, or UI latency' },
-    { id: 'GENERAL', label: 'General Inquiry', desc: 'Questions about account, workspace, or billing' },
+    {
+      id: 'BUG_REPORT',
+      label: 'Bug Report',
+      desc: 'Something is broken or behaving unexpectedly',
+      icon: (
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+          <path d="m8 2 1.88 1.88" /><path d="M14.12 3.88 16 2" />
+          <path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1" />
+          <path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6" />
+          <path d="M12 20v-9" /><path d="M6.53 9C4.6 8.8 3 7.1 3 5" /><path d="M6 13H2" />
+          <path d="M3 21c0-2.1 1.7-3.9 3.8-4" /><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4" />
+          <path d="M22 13h-4" /><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4" />
+        </svg>
+      ),
+    },
+    {
+      id: 'CONNECTOR_ISSUE',
+      label: 'Connector / Sync Issue',
+      desc: 'Problems linking partitions or streaming files',
+      icon: (
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+          <rect width="20" height="8" x="2" y="2" rx="2" /><rect width="20" height="8" x="2" y="14" rx="2" />
+          <line x1="6" x2="6.01" y1="6" y2="6" /><line x1="6" x2="6.01" y1="18" y2="18" />
+        </svg>
+      ),
+    },
+    {
+      id: 'FEATURE_REQUEST',
+      label: 'Feature Request',
+      desc: 'Ideas and suggestions for new capabilities',
+      icon: (
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" />
+          <path d="M9 18h6" /><path d="M10 22h4" />
+        </svg>
+      ),
+    },
+    {
+      id: 'PERFORMANCE',
+      label: 'Performance',
+      desc: 'Slow transfers, high CPU, or UI latency',
+      icon: (
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+        </svg>
+      ),
+    },
+    {
+      id: 'GENERAL',
+      label: 'General Inquiry',
+      desc: 'Questions about account, workspace, or billing',
+      icon: <MessageSquareIcon />,
+    },
   ];
 
-  const priorities = [
-    { id: 'NORMAL', label: 'Normal' },
-    { id: 'HIGH', label: 'High' },
-    { id: 'URGENT', label: 'Urgent' },
-  ];
+  const getCategoryMeta = (id) => categories.find(c => c.id === id) || categories[4];
 
   return (
     <AppLayout
       active="/support"
       title="Support & Feedback"
       subtitle="Have an issue or idea? Submit directly to the MyStor engineering and support team."
-      maxWidth={960}
+      icon={<MessageSquareIcon />}
+      maxWidth={900}
     >
       <div className="space-y-6">
         <Tabs
@@ -312,179 +360,260 @@ export default function FeedbackPage() {
 
         {/* Submit Tab */}
         {activeTab === 'submit' && (
-          <Card>
-            <form onSubmit={handleSubmit} className="space-y-6">
-              {submitSuccess && (
-                <div className="p-4 rounded-card bg-pill-success-bg border border-success flex items-start gap-3">
-                  <CheckCircleIcon />
-                  <div className="space-y-1 text-sm">
-                    <div className="font-semibold text-pill-success-text">
-                      Ticket #{submitSuccess.id} Submitted Successfully!
-                    </div>
-                    <p className="text-pill-success-text text-xs m-0 opacity-90">
-                      Our team has received your ticket and attachment. We'll follow up directly to your registered email ({user?.email}).
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {submitError && (
-                <div className="p-3.5 rounded-control bg-pill-danger-bg border border-danger text-pill-danger-text text-xs font-medium">
-                  {submitError}
-                </div>
-              )}
-
-              <div className="space-y-2">
-                <label className="block text-xs font-semibold text-secondary uppercase tracking-wider">
-                  Category
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                  {categories.map(cat => (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => setCategory(cat.id)}
-                      className={`text-left p-3.5 rounded-card border ui-transition cursor-pointer ${
-                        category === cat.id
-                          ? 'border-border-focus bg-accent-soft'
-                          : 'border-border-default hover:border-border-focus bg-surface'
-                      }`}
-                    >
-                      <div className="font-semibold text-xs text-primary">{cat.label}</div>
-                      <div className="text-[11px] text-secondary mt-0.5 leading-snug">{cat.desc}</div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <FormField label="Priority">
-                  <div className="flex items-center gap-2">
-                    {priorities.map(p => (
-                      <Button
-                        key={p.id}
-                        type="button"
-                        variant={priority === p.id ? 'primary' : 'secondary'}
-                        size="sm"
-                        className="flex-1"
-                        onClick={() => setPriority(p.id)}
-                      >
-                        {p.label}
-                      </Button>
-                    ))}
-                  </div>
-                </FormField>
-
-                <FormField label="Related Workspace (Optional)">
-                  <Select
-                    value={workspaceId}
-                    onChange={(e) => setWorkspaceId(e.target.value)}
-                  >
-                    <option value="">None / General Issue</option>
-                    {workspaces.map(ws => (
-                      <option key={ws.id} value={ws.id}>{ws.name}</option>
-                    ))}
-                  </Select>
-                </FormField>
-              </div>
-
-              <FormField label="Subject / Title" required>
-                <Input
-                  type="text"
-                  value={subject}
-                  onChange={(e) => setSubject(e.target.value)}
-                  placeholder="Brief summary of the issue or idea..."
-                  maxLength={150}
-                  required
-                />
-              </FormField>
-
-              <FormField
-                label="Description / Reproduction Steps"
-                required
-                hint={`${description.length} chars`}
-              >
-                <Textarea
-                  rows={5}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="What happened? What did you expect? Any error messages displayed?"
-                  required
-                />
-              </FormField>
-
-              <div className="space-y-2">
-                <label className="block text-xs font-semibold text-secondary">
-                  File Attachment (Screenshots, Logs, Documents)
-                </label>
-
-                {attachment ? (
-                  <div className="p-3.5 rounded-card bg-subtle border border-border-default flex items-center justify-between">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-9 h-9 rounded-control bg-accent-soft text-accent-text flex items-center justify-center shrink-0">
-                        <PaperclipIcon />
+          <Card padding="none" className="overflow-hidden">
+            <form onSubmit={handleSubmit}>
+              <div className="divide-y divide-border-row">
+                {(submitSuccess || submitError) && (
+                  <div className="p-6 sm:p-7 space-y-3">
+                    {submitSuccess && (
+                      <div className="p-4 rounded-card bg-pill-success-bg border border-success flex items-start gap-3">
+                        <CheckCircleIcon />
+                        <div className="space-y-1 text-sm">
+                          <div className="font-semibold text-pill-success-text">
+                            Ticket #{submitSuccess.id} Submitted Successfully!
+                          </div>
+                          <p className="text-pill-success-text text-xs m-0 opacity-90">
+                            Our team has received your ticket and attachment. We&apos;ll follow up directly to your registered email ({user?.email}).
+                          </p>
+                        </div>
                       </div>
-                      <div className="min-w-0">
-                        <div className="font-semibold text-xs text-primary truncate">{attachment.name}</div>
-                        <div className="text-[11px] text-muted">{formatBytes(attachment.size)} • {attachment.type || 'file'}</div>
+                    )}
+                    {submitError && (
+                      <div className="p-3.5 rounded-control bg-pill-danger-bg border border-danger text-pill-danger-text text-[0.875rem] font-medium">
+                        {submitError}
                       </div>
-                    </div>
-                    <IconButton
-                      label="Remove attachment"
-                      size="sm"
-                      onClick={() => {
-                        setAttachment(null);
-                        if (fileInputRef.current) fileInputRef.current.value = '';
-                      }}
-                      className="text-muted hover:text-pill-danger-text hover:bg-pill-danger-bg"
-                    >
-                      <TrashIcon />
-                    </IconButton>
-                  </div>
-                ) : (
-                  <div
-                    onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
-                    onDragLeave={() => setIsDragging(false)}
-                    onDrop={handleDrop}
-                    onClick={() => fileInputRef.current?.click()}
-                    className={`p-6 rounded-card border border-dashed text-center ui-transition cursor-pointer ${
-                      isDragging
-                        ? 'border-border-focus bg-accent-soft'
-                        : 'border-border-default hover:border-border-focus bg-subtle'
-                    }`}
-                  >
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      onChange={handleFileChange}
-                      className="hidden"
-                      accept="image/*,.log,.txt,.pdf,.zip,.tar,.gz,.json"
-                    />
-                    <div className="w-10 h-10 rounded-control bg-surface border border-border-default text-muted flex items-center justify-center mx-auto mb-2">
-                      <PaperclipIcon />
-                    </div>
-                    <div className="text-xs font-semibold text-primary">
-                      Click to browse or drag and drop a file
-                    </div>
-                    <div className="text-[11px] text-muted mt-0.5">
-                      Images, Log files, ZIP or PDF (Max: 25 MB)
-                    </div>
+                    )}
                   </div>
                 )}
+
+                {/* Section 1: Category */}
+                <div className="p-6 sm:p-7 space-y-4">
+                  <div>
+                    <h2 className="text-[1.0625rem] font-semibold text-primary m-0">1. Category</h2>
+                    <p className="text-[0.8125rem] text-muted mt-0.5 m-0">Choose the topic that best matches your request.</p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5" role="radiogroup" aria-label="Ticket Category">
+                    {categories.map((cat, idx) => {
+                      const selected = category === cat.id;
+                      const isLastOddDesktop = categories.length % 3 === 2 && idx === categories.length - 1;
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          onClick={() => setCategory(cat.id)}
+                          className={`relative text-left p-4 rounded-[1rem] border ui-transition cursor-pointer flex flex-col justify-between gap-2.5 h-full ${
+                            isLastOddDesktop ? 'lg:col-span-2' : ''
+                          } ${
+                            selected
+                              ? 'border-accent bg-accent-soft/60 shadow-xs'
+                              : 'border-border-default hover:border-accent/40 bg-surface'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className={`w-9 h-9 rounded-[0.625rem] flex items-center justify-center shrink-0 ${
+                              selected ? 'bg-accent text-white' : 'bg-accent-soft text-accent-text'
+                            }`}>
+                              {cat.icon}
+                            </div>
+                            {selected && (
+                              <span className="w-5 h-5 rounded-full bg-accent text-white flex items-center justify-center shrink-0">
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                                  <polyline points="20 6 9 17 4 12" />
+                                </svg>
+                              </span>
+                            )}
+                          </div>
+                          <div>
+                            <div className="font-semibold text-[0.9375rem] text-primary">{cat.label}</div>
+                            <div className="text-[0.8125rem] text-muted mt-0.5 leading-snug">{cat.desc}</div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Section 2: Priority & Workspace */}
+                <div className="p-6 sm:p-7 space-y-4">
+                  <div>
+                    <h2 className="text-[1.0625rem] font-semibold text-primary m-0">2. Priority &amp; Context</h2>
+                    <p className="text-[0.8125rem] text-muted mt-0.5 m-0">Set urgency and optionally link an affected workspace.</p>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    <FormField label="Priority" required>
+                      <SegmentedToggle
+                        value={priority}
+                        onChange={setPriority}
+                        fullWidth
+                        options={[
+                          {
+                            value: 'NORMAL',
+                            label: (
+                              <span className="inline-flex items-center gap-2">
+                                <span className="w-2 h-2 rounded-full bg-accent" />
+                                <span>Normal</span>
+                              </span>
+                            ),
+                          },
+                          {
+                            value: 'HIGH',
+                            label: (
+                              <span className="inline-flex items-center gap-2">
+                                <span className="w-2 h-2 rounded-full bg-warning" />
+                                <span>High</span>
+                              </span>
+                            ),
+                          },
+                          {
+                            value: 'URGENT',
+                            label: (
+                              <span className="inline-flex items-center gap-2">
+                                <span className="w-2 h-2 rounded-full bg-danger" />
+                                <span>Urgent</span>
+                              </span>
+                            ),
+                          },
+                        ]}
+                      />
+                    </FormField>
+
+                    <FormField label="Related Workspace" hint="Optional — helps us trace workspace logs">
+                      <Select
+                        value={workspaceId}
+                        onChange={(e) => setWorkspaceId(e.target.value)}
+                      >
+                        <option value="">None / General Issue</option>
+                        {workspaces.map(ws => (
+                          <option key={ws.id} value={ws.id}>{ws.name}</option>
+                        ))}
+                      </Select>
+                    </FormField>
+                  </div>
+                </div>
+
+                {/* Section 3: Subject, Description & Attachment */}
+                <div className="p-6 sm:p-7 space-y-5">
+                  <div>
+                    <h2 className="text-[1.0625rem] font-semibold text-primary m-0">3. Details</h2>
+                    <p className="text-[0.8125rem] text-muted mt-0.5 m-0">Describe what happened and attach any helpful screenshots or logs.</p>
+                  </div>
+
+                  <FormField label="Subject / Title" required hint={`${subject.length}/150 characters`}>
+                    <Input
+                      type="text"
+                      value={subject}
+                      onChange={(e) => setSubject(e.target.value)}
+                      placeholder="Brief summary of the issue or idea..."
+                      maxLength={150}
+                      required
+                    />
+                  </FormField>
+
+                  <FormField
+                    label="Description / Reproduction Steps"
+                    required
+                    hint={`${description.length} characters`}
+                  >
+                    <Textarea
+                      rows={5}
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      placeholder="What happened? What did you expect? Any error messages displayed?"
+                      required
+                    />
+                  </FormField>
+
+                  <FormField label="File Attachment (Screenshots, Logs, Documents)">
+                    {attachment ? (
+                      <div className="p-3.5 rounded-control bg-subtle border border-border-default flex items-center justify-between">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-9 h-9 rounded-control bg-accent-soft text-accent-text flex items-center justify-center shrink-0">
+                            <PaperclipIcon />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-semibold text-[0.875rem] text-primary truncate">{attachment.name}</div>
+                            <div className="text-[0.75rem] text-muted">{formatBytes(attachment.size)} · {attachment.type || 'file'}</div>
+                          </div>
+                        </div>
+                        <IconButton
+                          label="Remove attachment"
+                          size="sm"
+                          onClick={() => {
+                            setAttachment(null);
+                            if (fileInputRef.current) fileInputRef.current.value = '';
+                          }}
+                          className="text-muted hover:text-pill-danger-text hover:bg-pill-danger-bg"
+                        >
+                          <TrashIcon />
+                        </IconButton>
+                      </div>
+                    ) : (
+                      <div
+                        onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
+                        onDragLeave={() => setIsDragging(false)}
+                        onDrop={handleDrop}
+                        onClick={() => fileInputRef.current?.click()}
+                        className={`p-6 rounded-card border border-dashed text-center ui-transition cursor-pointer ${
+                          isDragging
+                            ? 'border-border-focus bg-accent-soft'
+                            : 'border-border-default hover:border-border-focus bg-subtle'
+                        }`}
+                      >
+                        <input
+                          ref={fileInputRef}
+                          type="file"
+                          onChange={handleFileChange}
+                          className="hidden"
+                          accept="image/*,.log,.txt,.pdf,.zip,.tar,.gz,.json"
+                        />
+                        <div className="w-10 h-10 rounded-control bg-surface border border-border-default text-muted flex items-center justify-center mx-auto mb-2">
+                          <PaperclipIcon />
+                        </div>
+                        <div className="text-[0.875rem] font-semibold text-primary">
+                          Click to browse or drag and drop a file
+                        </div>
+                        <div className="text-[0.75rem] text-muted mt-0.5">
+                          Images, Log files, ZIP or PDF (Max: 25 MB)
+                        </div>
+                      </div>
+                    )}
+                  </FormField>
+
+                  <label className="flex items-center gap-2.5 text-[0.875rem] text-secondary cursor-pointer select-none">
+                    <Checkbox
+                      checked={includeDiagnostics}
+                      onChange={(e) => setIncludeDiagnostics(e.target.checked)}
+                    />
+                    <span>Include anonymous browser, OS, and screen diagnostic data to speed up debugging</span>
+                  </label>
+                </div>
               </div>
 
-              <label className="flex items-center gap-2.5 text-xs text-secondary cursor-pointer select-none">
-                <Checkbox
-                  checked={includeDiagnostics}
-                  onChange={(e) => setIncludeDiagnostics(e.target.checked)}
-                />
-                <span>Include anonymous browser, OS, and screen diagnostic data to speed up debugging</span>
-              </label>
-
-              <div className="flex items-center justify-end pt-2">
-                <Button type="submit" loading={submitting}>
-                  {submitting ? 'Submitting…' : 'Send Ticket →'}
-                </Button>
+              {/* Sticky Bottom Action Bar */}
+              <div className="sticky bottom-0 z-10 px-6 sm:px-7 py-4 bg-surface/95 backdrop-blur-xs border-t border-border-default flex items-center justify-between gap-3">
+                <span className="text-[0.8125rem] text-muted hidden sm:inline">
+                  Fields marked with <span className="text-danger">*</span> are required
+                </span>
+                <div className="flex items-center gap-3 ml-auto">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="md"
+                    onClick={() => {
+                      setSubject('');
+                      setDescription('');
+                      setAttachment(null);
+                      setSubmitError('');
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                  <Button type="submit" size="md" loading={submitting}>
+                    {submitting ? 'Submitting…' : 'Send Ticket →'}
+                  </Button>
+                </div>
               </div>
             </form>
           </Card>
@@ -494,84 +623,110 @@ export default function FeedbackPage() {
         {activeTab === 'history' && (
           <div className="space-y-4">
             {loadingTickets ? (
-              <div className="text-center py-16 text-muted text-sm">Loading your tickets…</div>
-            ) : tickets.length === 0 ? (
-              <EmptyState
-                icon={<MessageSquareIcon />}
-                title="No Tickets Submitted"
-                description="You haven't submitted any support requests or feedback yet."
-              />
-            ) : (
               <div className="space-y-3">
-                {tickets.map(ticket => (
-                  <Card key={ticket.id} hoverable className="space-y-3">
-                    <div className="flex items-start justify-between gap-3 flex-wrap">
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-mono text-xs text-muted">#{ticket.id}</span>
-                          <span className="font-semibold text-sm text-primary">{ticket.subject}</span>
-                          <StatusPill variant="info">{ticket.category?.replace('_', ' ')}</StatusPill>
+                <Skeleton className="h-32 w-full" />
+                <Skeleton className="h-32 w-full" />
+                <Skeleton className="h-32 w-full" />
+              </div>
+            ) : tickets.length === 0 ? (
+              <Card padding="p-0">
+                <EmptyState
+                  icon={<MessageSquareIcon />}
+                  title="No Tickets Submitted"
+                  description="You haven't submitted any support requests or feedback yet."
+                  action={
+                    <Button size="md" onClick={() => setActiveTab('submit')}>
+                      Submit Feedback
+                    </Button>
+                  }
+                />
+              </Card>
+            ) : (
+              <div className="space-y-4">
+                {tickets.map(ticket => {
+                  const catMeta = getCategoryMeta(ticket.category);
+                  const prioVariant =
+                    ticket.priority === 'URGENT'
+                      ? 'danger'
+                      : ticket.priority === 'HIGH'
+                      ? 'warning'
+                      : 'neutral';
+                  return (
+                    <Card key={ticket.id} hover className="space-y-3.5">
+                      <div className="flex items-start justify-between gap-3 flex-wrap">
+                        <div className="flex items-start gap-3 min-w-0">
+                          <div className="w-10 h-10 rounded-[0.75rem] bg-accent-soft text-accent-text flex items-center justify-center shrink-0">
+                            {catMeta.icon}
+                          </div>
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-mono text-[0.8125rem] text-muted">#{ticket.id}</span>
+                              <span className="font-semibold text-base text-primary">{ticket.subject}</span>
+                              <Badge variant={prioVariant}>{ticket.priority || 'NORMAL'}</Badge>
+                            </div>
+                            <div className="text-[0.8125rem] text-muted tabular-nums">
+                              Submitted {new Date(ticket.created_at).toLocaleDateString()} at {new Date(ticket.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                              {ticket.workspace_name && ` · Workspace: ${ticket.workspace_name}`}
+                            </div>
+                          </div>
                         </div>
-                        <div className="text-xs text-muted">
-                          Submitted on {new Date(ticket.created_at).toLocaleDateString()} at {new Date(ticket.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                          {ticket.workspace_name && ` • Workspace: ${ticket.workspace_name}`}
-                        </div>
+
+                        <StatusPill
+                          dot
+                          variant={
+                            ticket.status === 'RESOLVED'
+                              ? 'success'
+                              : ticket.status === 'IN_PROGRESS'
+                              ? 'warning'
+                              : 'info'
+                          }
+                        >
+                          {ticket.status || 'OPEN'}
+                        </StatusPill>
                       </div>
 
-                      <StatusPill
-                        variant={
-                          ticket.status === 'RESOLVED'
-                            ? 'success'
-                            : ticket.status === 'IN_PROGRESS'
-                            ? 'warning'
-                            : 'info'
-                        }
-                      >
-                        {ticket.status || 'OPEN'}
-                      </StatusPill>
-                    </div>
+                      <p className="text-[0.875rem] text-secondary leading-relaxed bg-subtle p-3.5 rounded-control border border-border-default whitespace-pre-wrap m-0">
+                        {ticket.description}
+                      </p>
 
-                    <p className="text-xs text-secondary leading-relaxed bg-subtle p-3.5 rounded-control border border-border-default whitespace-pre-wrap m-0">
-                      {ticket.description}
-                    </p>
-
-                    {ticket.attachment_name && (
-                      <div className="flex items-center justify-between p-2.5 rounded-control bg-subtle border border-border-default text-xs">
-                        <div className="flex items-center gap-2 text-secondary truncate">
-                          <PaperclipIcon />
-                          <span className="font-medium truncate">{ticket.attachment_name}</span>
-                          {ticket.attachment_size && (
-                            <span className="text-[11px] text-muted">({formatBytes(ticket.attachment_size)})</span>
-                          )}
+                      {ticket.attachment_name && (
+                        <div className="flex items-center justify-between p-2.5 rounded-control bg-subtle border border-border-default text-[0.8125rem]">
+                          <div className="flex items-center gap-2 text-secondary truncate">
+                            <PaperclipIcon />
+                            <span className="font-medium truncate">{ticket.attachment_name}</span>
+                            {ticket.attachment_size && (
+                              <span className="text-[0.75rem] text-muted tabular-nums">({formatBytes(ticket.attachment_size)})</span>
+                            )}
+                          </div>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleDownloadAttachment(ticket.id, ticket.attachment_name)}
+                          >
+                            <DownloadIcon />
+                            <span>Download</span>
+                          </Button>
                         </div>
+                      )}
+
+                      <div className="flex items-center justify-end pt-1">
                         <Button
                           type="button"
-                          variant="ghost"
+                          variant="secondary"
                           size="sm"
-                          onClick={() => handleDownloadAttachment(ticket.id, ticket.attachment_name)}
+                          onClick={() => openThreadModal(ticket)}
                         >
-                          <DownloadIcon />
-                          <span>Download</span>
-                        </Button>
-                      </div>
-                    )}
-
-                    <div className="flex items-center justify-end pt-1">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => openThreadModal(ticket)}
-                      >
-                        <MessageSquareIcon />
-                        <span>View Conversation Thread →</span>
-                        {ticket.reply_count > 0 && (
-                          <StatusPill variant="info">{ticket.reply_count}</StatusPill>
-                        )}
+                          <MessageSquareIcon />
+                          <span>View Conversation Thread →</span>
+                          {ticket.reply_count > 0 && (
+                            <Badge variant="info">{ticket.reply_count}</Badge>
+                          )}
                       </Button>
                     </div>
                   </Card>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

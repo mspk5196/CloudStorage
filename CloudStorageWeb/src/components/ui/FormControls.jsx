@@ -26,15 +26,18 @@ export function FormField({ label, hint, error, success, required, htmlFor, chil
   );
 }
 
-export function Input({
-  error,
-  success,
-  leftIcon,
-  rightElement,
-  className = '',
-  wrapperClassName = '',
-  ...props
-}) {
+export const Input = React.forwardRef(function Input(
+  {
+    error,
+    success,
+    leftIcon,
+    rightElement,
+    className = '',
+    wrapperClassName = '',
+    ...props
+  },
+  ref
+) {
   if (leftIcon || rightElement) {
     return (
       <div className={`relative flex items-center ${wrapperClassName}`}>
@@ -44,6 +47,7 @@ export function Input({
           </span>
         )}
         <input
+          ref={ref}
           className={`${CONTROL_BASE} h-11 rounded-control text-base ${leftIcon ? 'pl-11' : 'px-4'} ${rightElement ? 'pr-12' : 'pr-4'} ${stateBorder(error, success)} ${className}`}
           {...props}
         />
@@ -58,11 +62,12 @@ export function Input({
 
   return (
     <input
+      ref={ref}
       className={`${CONTROL_BASE} h-11 px-4 rounded-control text-base ${stateBorder(error, success)} ${className}`}
       {...props}
     />
   );
-}
+});
 
 export function SearchInput({
   value,

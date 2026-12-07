@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
-import { Card, Button, StatusPill, ProgressBar, ThemeToggle } from '../components/ui/index.js';
+import { useAuthModal } from '../context/AuthModalContext.jsx';
+import { PublicLayout } from '../components/layout/PublicLayout.jsx';
+import { Card, Button, StatusPill, ProgressBar } from '../components/ui/index.js';
 
 // ── Icons (1.5px stroke) ───────────────────────────────────────────────────
 const ServerIcon = () => (
@@ -54,11 +56,18 @@ const DownloadIcon = () => (
   </svg>
 );
 
-export default function LandingPage() {
+export default function LandingPage({ initialAuthTab = null, redirectTo = null }) {
   const { token } = useAuth();
+  const { openAuthModal } = useAuthModal();
   const navigate = useNavigate();
 
   const [detectedOs, setDetectedOs] = useState('windows');
+
+  useEffect(() => {
+    if (initialAuthTab && !token) {
+      openAuthModal({ tab: initialAuthTab, redirectTo });
+    }
+  }, [initialAuthTab, redirectTo, token, openAuthModal]);
 
   useEffect(() => {
     const ua = navigator.userAgent || '';
@@ -71,60 +80,7 @@ export default function LandingPage() {
   }, []);
 
   return (
-    <div className="min-h-screen text-primary flex flex-col font-sans overflow-x-hidden">
-      {/* Top Navbar */}
-      <header className="sticky top-0 z-50 bg-topbar backdrop-blur-md border-b border-border-topbar">
-        <div className="max-w-[1280px] mx-auto px-6 sm:px-8 h-[72px] flex items-center justify-between gap-4">
-          <Link to="/" className="flex items-center gap-3 no-underline">
-            <img
-              src="/logo.png"
-              alt="MyStor Logo"
-              className="w-9 h-9 rounded-control object-contain"
-            />
-            <div>
-              <div className="font-semibold text-[16px] tracking-tight text-primary flex items-center gap-2">
-                MyStor
-                <StatusPill variant="info" className="text-[11px] px-2.5 py-0.5">Cloud</StatusPill>
-              </div>
-              <div className="text-[12px] text-muted leading-none mt-0.5">
-                Private Distributed Storage
-              </div>
-            </div>
-          </Link>
-
-          <nav className="hidden md:flex items-center gap-8 text-[14.5px] font-medium text-secondary">
-            <a href="#features" className="hover:text-accent-text ui-transition no-underline text-inherit">Features</a>
-            <a href="#how-it-works" className="hover:text-accent-text ui-transition no-underline text-inherit">How It Works</a>
-            <a href="#architecture" className="hover:text-accent-text ui-transition no-underline text-inherit">Architecture</a>
-            <Link to="/releases" className="hover:text-accent-text ui-transition no-underline text-inherit">Downloads</Link>
-          </nav>
-
-          <div className="flex items-center gap-3">
-            <ThemeToggle />
-
-            {token ? (
-              <Button size="md" onClick={() => navigate('/dashboard')}>
-                Go to Dashboard →
-              </Button>
-            ) : (
-              <>
-                <Button
-                  variant="secondary"
-                  size="md"
-                  onClick={() => navigate('/login')}
-                  className="hidden sm:inline-flex"
-                >
-                  Sign In
-                </Button>
-                <Button size="md" onClick={() => navigate('/register')}>
-                  Get Started Free
-                </Button>
-              </>
-            )}
-          </div>
-        </div>
-      </header>
-
+    <PublicLayout title="Private Distributed Storage">
       {/* Hero Section */}
       <section className="relative py-24 sm:py-28 overflow-hidden">
         {/* Soft Hero Glow */}
@@ -159,11 +115,12 @@ export default function LandingPage() {
           </p>
 
           <div className="flex flex-wrap items-center justify-center gap-4">
-            <Link to={token ? '/dashboard' : '/register'} className="no-underline">
-              <Button size="xl">
-                {token ? 'Go to Dashboard →' : 'Create Workspace Free →'}
-              </Button>
-            </Link>
+            <Button
+              size="xl"
+              onClick={() => (token ? navigate('/dashboard') : openAuthModal({ tab: 'signup' }))}
+            >
+              {token ? 'Go to Dashboard →' : 'Create Workspace Free →'}
+            </Button>
 
             <a href={`/api/connector/download/latest?os=${detectedOs}`} download className="no-underline">
               <Button variant="secondary" size="xl">
@@ -407,34 +364,6 @@ export default function LandingPage() {
           </div>
         </Card>
       </section>
-
-      {/* Footer */}
-      <footer className="border-t border-border-default bg-surface py-10 text-xs text-secondary">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-4 text-center sm:text-left sm:flex sm:items-center sm:justify-between sm:space-y-0">
-          <div className="space-y-1">
-            <div className="font-semibold text-sm text-primary">MyStor Cloud</div>
-            <div>
-              © 2026 MyStor. Developed by{' '}
-              <a
-                href="https://mspkapps.in"
-                target="_blank"
-                rel="noreferrer"
-                className="text-accent-text font-semibold hover:underline no-underline"
-              >
-                MSPK Apps™ (mspkapps.in)
-              </a>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap justify-center sm:justify-end gap-6 text-xs">
-            <Link to="/" className="hover:text-accent-text ui-transition no-underline text-inherit">Home</Link>
-            <Link to="/releases" className="hover:text-accent-text ui-transition no-underline text-inherit">Downloads</Link>
-            <Link to="/support" className="hover:text-accent-text ui-transition no-underline text-inherit">Support & Feedback</Link>
-            <Link to="/login" className="hover:text-accent-text ui-transition no-underline text-inherit">Sign In</Link>
-            <Link to="/register" className="hover:text-accent-text ui-transition no-underline text-inherit">Register</Link>
-          </div>
-        </div>
-      </footer>
-    </div>
+    </PublicLayout>
   );
 }
