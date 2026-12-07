@@ -486,7 +486,7 @@ export default function WorkspaceGroupsTab({ workspaceId, members, isWorkspaceAd
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
-                    {canManageActiveGroup && (
+                    {isCurrentGroupAdmin && (
                       <button
                         type="button"
                         onClick={() => {
@@ -689,7 +689,8 @@ export default function WorkspaceGroupsTab({ workspaceId, members, isWorkspaceAd
                   )}
                 </div>
 
-                {/* Group Folder ACLs */}
+                {/* Group Folder ACLs (only visible to Group Admin of this group) */}
+                {isCurrentGroupAdmin && (
                 <div className="space-y-2.5">
                   <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">Group Folder Access ({activeGroup.acls?.length || 0})</h4>
                   <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
@@ -720,7 +721,7 @@ export default function WorkspaceGroupsTab({ workspaceId, members, isWorkspaceAd
                     ))}
                   </div>
 
-                  {canManageActiveGroup && (
+                  {isCurrentGroupAdmin && (
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       <select
                         value={aclFolderId}
@@ -748,6 +749,7 @@ export default function WorkspaceGroupsTab({ workspaceId, members, isWorkspaceAd
                     </div>
                   )}
                 </div>
+                )}
               </>
             )}
           </div>

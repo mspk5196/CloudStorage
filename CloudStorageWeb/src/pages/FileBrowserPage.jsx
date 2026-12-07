@@ -432,12 +432,21 @@ export default function FileBrowserPage() {
       devicesApi.getByWorkspace(workspaceId).catch(() => ({ data: { data: [] } })),
     ]);
     const ws = wsRes.data?.data;
+    const loadedFolders = fRes.data?.data || [];
     setWorkspace(ws);
     setIsOwner(!!ws?.is_owner);
-    setFolders(fRes.data?.data || []);
+    setFolders(loadedFolders);
     setMembers(mRes.data?.data || []);
     setDevices(devRes.data?.data || []);
     setDevicesLoading(false);
+
+    // For group-only members/admins, automatically enter their group's root folder as their root
+    if (ws?.is_group_only) {
+      const rootFolders = loadedFolders.filter(f => !f.parent_folder_id);
+      if (rootFolders.length === 1) {
+        setSelectedFolder(prev => prev || rootFolders[0]);
+      }
+    }
   }, [workspaceId]);
 
   const isDeviceOnline = (d) => {
@@ -773,15 +782,17 @@ export default function FileBrowserPage() {
           <div>
             {/* Breadcrumbs */}
             <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5 flex-wrap">
-              <span
-                onClick={() => setSelectedFolder(null)}
-                className={`cursor-pointer hover:text-blue-500 transition-colors ${!selectedFolder ? 'text-blue-600 dark:text-blue-400' : ''}`}
-              >
-                Root
-              </span>
-              {folderPath.map(f => (
+              {!(workspace?.is_group_only && folders.filter(f => !f.parent_folder_id).length === 1) && (
+                <span
+                  onClick={() => setSelectedFolder(null)}
+                  className={`cursor-pointer hover:text-blue-500 transition-colors ${!selectedFolder ? 'text-blue-600 dark:text-blue-400' : ''}`}
+                >
+                  {workspace?.is_group_only ? 'Groups' : 'Root'}
+                </span>
+              )}
+              {folderPath.map((f, idx) => (
                 <React.Fragment key={f.id}>
-                  <span>/</span>
+                  {(idx > 0 || !(workspace?.is_group_only && folders.filter(fd => !fd.parent_folder_id).length === 1)) && <span>/</span>}
                   <span
                     onClick={() => setSelectedFolder(f)}
                     className={`cursor-pointer hover:text-blue-500 transition-colors ${selectedFolder?.id === f.id ? 'text-blue-600 dark:text-blue-400 font-bold' : ''}`}
@@ -842,27 +853,31 @@ export default function FileBrowserPage() {
               onChange={handleUploadFile}
             />
 
-            <button
-              id="upload-file-btn"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-all cursor-pointer"
-              onClick={() => {
-                if (!hasOnlineDevice) {
-                  alert("Cannot upload files: The storage device for this workspace is offline. Please start the MyStor Connector app on your host machine.");
-                  return;
-                }
-                fileInputRef.current?.click();
-              }}
-            >
-              <UploadIcon /> Upload
-            </button>
+            {(!workspace?.is_group_only || !!selectedFolder) && (
+              <>
+                <button
+                  id="upload-file-btn"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-all cursor-pointer"
+                  onClick={() => {
+                    if (!hasOnlineDevice) {
+                      alert("Cannot upload files: The storage device for this workspace is offline. Please start the MyStor Connector app on your host machine.");
+                      return;
+                    }
+                    fileInputRef.current?.click();
+                  }}
+                >
+                  <UploadIcon /> Upload
+                </button>
 
-            <button
-              id="create-folder-btn"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-600/20 transition-all cursor-pointer"
-              onClick={() => setShowCreate(true)}
-            >
-              <PlusIcon /> New Folder
-            </button>
+                <button
+                  id="create-folder-btn"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-600/20 transition-all cursor-pointer"
+                  onClick={() => setShowCreate(true)}
+                >
+                  <PlusIcon /> New Folder
+                </button>
+              </>
+            )}
           </div>
         </div>
 

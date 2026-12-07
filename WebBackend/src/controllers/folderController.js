@@ -55,7 +55,7 @@ export const getFolders = async (req, res) => {
     if (!ws) return res.status(403).json({ success: false, message: 'Workspace not found or access denied' });
     const folders = await FolderModel.getByWorkspace(req.params.workspaceId);
 
-    // Enrich folders with effective access levels
+    // Enrich folders with effective access levels and strictly filter out inaccessible folders
     const userEmail = getUserEmail(req);
     const enrichedFolders = [];
     for (const f of folders) {
@@ -63,19 +63,23 @@ export const getFolders = async (req, res) => {
       const hasWrite = hasFull ? true : await ACLModel.checkInheritedAccess(f.id, req.params.workspaceId, authUserId, userEmail, 'WRITE');
       const hasRead = hasWrite ? true : await ACLModel.checkInheritedAccess(f.id, req.params.workspaceId, authUserId, userEmail, 'READ');
 
-      // Strictly hide isolated group folders from anyone who does not have access to that group
-      if (!hasRead) {
-        const owningGroupId = await ACLModel.getOwningGroupId(f.id);
-        if (owningGroupId) continue;
-      }
+      if (!hasRead) continue;
 
       enrichedFolders.push({
         ...f,
-        accessLevel: hasFull ? 'FULL' : (hasWrite ? 'WRITE' : (hasRead ? 'READ' : 'NONE'))
+        accessLevel: hasFull ? 'FULL' : (hasWrite ? 'WRITE' : 'READ')
       });
     }
 
-    return res.json({ success: true, data: enrichedFolders });
+    // If a folder's parent is inaccessible (e.g. a sub-group root for its Group Admin), promote it to root for display
+    const accessibleIds = new Set(enrichedFolders.map(f => String(f.id)));
+    const normalizedFolders = enrichedFolders.map(f => (
+      f.parent_folder_id && !accessibleIds.has(String(f.parent_folder_id))
+        ? { ...f, parent_folder_id: null }
+        : f
+    ));
+
+    return res.json({ success: true, data: normalizedFolders });
   } catch (err) {
     return res.status(err.status || 500).json({ success: false, message: err.message });
   }

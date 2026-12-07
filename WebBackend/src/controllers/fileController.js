@@ -162,10 +162,12 @@ export const getFiles = async (req, res) => {
       const hasFull = await ACLModel.checkFileInheritedAccess(f.id, f.folder_id, ws.id, authUserId, userEmail, 'FULL');
       const hasWrite = hasFull ? true : await ACLModel.checkFileInheritedAccess(f.id, f.folder_id, ws.id, authUserId, userEmail, 'WRITE');
       const hasRead = hasWrite ? true : await ACLModel.checkFileInheritedAccess(f.id, f.folder_id, ws.id, authUserId, userEmail, 'READ');
-      
+
+      if (!hasRead) continue;
+
       enrichedFiles.push({
         ...f,
-        accessLevel: hasFull ? 'FULL' : (hasWrite ? 'WRITE' : (hasRead ? 'READ' : 'NONE')),
+        accessLevel: hasFull ? 'FULL' : (hasWrite ? 'WRITE' : 'READ'),
       });
     }
 
@@ -208,6 +210,17 @@ export const uploadFiles = async (req, res) => {
 
     if (!req.files || req.files.length === 0) {
       return res.status(400).json({ success: false, message: 'No files uploaded' });
+    }
+
+    const userEmail = getUserEmail(req);
+    const hasWriteAccess = await ACLModel.checkInheritedAccess(targetFolderId, req.params.workspaceId, authUserId, userEmail, 'WRITE');
+    if (!hasWriteAccess) {
+      return res.status(403).json({
+        success: false,
+        message: targetFolderId
+          ? 'Permission denied: WRITE access required to upload to this folder'
+          : 'Permission denied: You cannot upload files to the workspace root',
+      });
     }
 
     let totalUploadSize = 0;
