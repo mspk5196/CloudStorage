@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useState, useRef } from 'react';
+import { createPortal } from 'react-dom';
 
 export function Card({
   children,
@@ -259,14 +260,45 @@ export function Skeleton({ className = '' }) {
 }
 
 export function Tooltip({ content, children, className = '' }) {
+  const [open, setOpen] = useState(false);
+  const [coords, setCoords] = useState({ top: 0, left: 0 });
+  const ref = useRef(null);
+
+  const show = () => {
+    if (!content || !ref.current) return;
+    const rect = ref.current.getBoundingClientRect();
+    const top = rect.top > 40 ? rect.top - 8 : rect.bottom + 8;
+    const left = Math.max(8, Math.min(rect.left + rect.width / 2, window.innerWidth - 8));
+    setCoords({ top, left, above: rect.top > 40 });
+    setOpen(true);
+  };
+
   return (
-    <span className={`relative group inline-flex ${className}`} title={typeof content === 'string' ? content : undefined}>
+    <span
+      ref={ref}
+      onMouseEnter={show}
+      onMouseLeave={() => setOpen(false)}
+      onFocus={show}
+      onBlur={() => setOpen(false)}
+      className={`inline-flex ${className}`}
+    >
       {children}
-      {content && (
-        <span className="pointer-events-none opacity-0 group-hover:opacity-100 ui-transition absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-2.5 py-1 rounded-lg bg-primary text-surface text-xs font-medium whitespace-nowrap shadow-md z-50">
-          {content}
-        </span>
-      )}
+      {open &&
+        content &&
+        createPortal(
+          <span
+            style={{
+              position: 'fixed',
+              top: coords.top,
+              left: coords.left,
+              transform: coords.above ? 'translate(-50%, -100%)' : 'translate(-50%, 0)',
+            }}
+            className="pointer-events-none z-[var(--z-toast)] px-2.5 py-1 rounded-lg bg-primary text-surface text-xs font-medium whitespace-nowrap shadow-card-hover"
+          >
+            {content}
+          </span>,
+          document.body
+        )}
     </span>
   );
 }

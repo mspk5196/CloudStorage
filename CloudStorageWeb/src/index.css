@@ -119,6 +119,10 @@
     --shadow-card-hover: 0 4px 12px rgba(16, 24, 40, 0.06), 0 16px 32px rgba(16, 24, 40, 0.09);
     --transition-ui: 180ms ease;
 
+    --z-menu: 60;
+    --z-modal: 70;
+    --z-toast: 80;
+
     /* Backwards-compatible aliases pointing to tokens */
     --bg-primary: var(--bg-app);
     --bg-secondary: var(--bg-surface);
@@ -258,15 +262,43 @@
 .ui-tab-fade {
   animation: ui-tab-fade 200ms cubic-bezier(0.4, 0, 0.2, 1) both;
 }
+.ui-menu-in {
+  animation: ui-menu-in 180ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+.ui-drawer-right {
+  animation: ui-drawer-right 220ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
 
 @keyframes ui-modal-in {
   from {
     opacity: 0;
-    transform: scale(0.96);
+    transform: scale(0.97);
   }
   to {
     opacity: 1;
     transform: scale(1);
+  }
+}
+
+@keyframes ui-menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes ui-drawer-right {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
   }
 }
 

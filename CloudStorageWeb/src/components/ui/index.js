@@ -36,8 +36,10 @@ export {
 export { DataTable } from './DataTable.jsx';
 export {
   Modal,
+  Drawer,
   ConfirmDialog,
   Dropdown,
+  Menu,
   Popover,
   Toast,
   ToastContainer,

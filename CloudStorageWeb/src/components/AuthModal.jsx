@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { GoogleLogin } from '@react-oauth/google';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -380,9 +381,9 @@ export default function AuthModal({
 
   const strength = getStrength(regForm.password);
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end md:items-center justify-center md:p-6 bg-black/55 backdrop-blur-xs"
+      className="fixed inset-0 z-[var(--z-modal)] flex items-end md:items-center justify-center md:p-6 bg-black/55 backdrop-blur-xs"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -787,6 +788,7 @@ export default function AuthModal({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

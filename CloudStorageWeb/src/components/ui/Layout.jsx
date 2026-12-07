@@ -98,27 +98,37 @@ export function SidebarItem({
   icon,
   label,
   active = false,
+  ancestor = false,
   collapsed = false,
   badge,
   rightSlot,
 }) {
-  const baseCls = `group relative flex items-center gap-2.5 h-[2.625rem] rounded-control text-[0.9375rem] font-medium ui-transition no-underline cursor-pointer active:scale-[0.98] ${
+  const baseCls = `group relative flex items-center gap-2.5 h-[2.625rem] rounded-control text-[0.9375rem] font-medium ui-transition ui-focus-ring no-underline cursor-pointer active:scale-[0.98] ${
     collapsed ? 'justify-center px-0' : 'px-3 hover:translate-x-[2px]'
   } ${
     active
-      ? 'bg-nav-active text-nav-active-text font-semibold'
+      ? 'bg-accent/[0.14] text-accent-text font-semibold ring-1 ring-inset ring-accent/20'
+      : ancestor
+      ? 'text-accent-text font-semibold hover:bg-surface-hover'
       : 'text-secondary hover:text-primary hover:bg-surface-hover'
   }`;
 
   const content = (
     <>
       {active && (
-        <span className="hidden dark:block absolute left-0 top-2 bottom-2 w-[3px] rounded-r bg-accent" />
+        <span
+          aria-hidden="true"
+          className="absolute left-1 top-2 bottom-2 w-[3px] rounded-full bg-accent ui-transition"
+        />
       )}
       {icon && (
         <span
           className={`shrink-0 flex items-center ui-transition [&>svg]:w-5 [&>svg]:h-5 ${
-            active ? 'text-nav-active-text scale-105' : 'text-muted group-hover:text-primary'
+            active
+              ? 'text-accent-text scale-105'
+              : ancestor
+              ? 'text-accent-text'
+              : 'text-muted group-hover:text-primary'
           }`}
         >
           {icon}
@@ -136,7 +146,12 @@ export function SidebarItem({
 
   if (to) {
     return (
-      <Link to={to} title={collapsed ? label : undefined} className={baseCls}>
+      <Link
+        to={to}
+        title={collapsed ? label : undefined}
+        aria-current={active ? 'page' : undefined}
+        className={baseCls}
+      >
         {content}
       </Link>
     );
@@ -146,6 +161,7 @@ export function SidebarItem({
       type="button"
       onClick={onClick}
       title={collapsed ? label : undefined}
+      aria-current={active ? 'page' : undefined}
       className={`w-full border-none bg-transparent ${baseCls}`}
     >
       {content}
