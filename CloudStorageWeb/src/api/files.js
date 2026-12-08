@@ -47,9 +47,10 @@ export const filesApi = {
     });
   },
 
-  /** Fetch the raw blob for a file (useful for viewing inline) */
-  async getFileBlob(workspaceId, fileId, signal) {
-    const res = await api.get(`/files/workspace/${workspaceId}/${fileId}/download?inline=true`, {
+  /** Fetch the raw blob for a file (useful for viewing inline or thumbnails) */
+  async getFileBlob(workspaceId, fileId, signal, opts = {}) {
+    const thumbQuery = opts?.thumbnail ? '&thumbnail=true' : '';
+    const res = await api.get(`/files/workspace/${workspaceId}/${fileId}/download?inline=true${thumbQuery}`, {
       responseType: 'blob',
       signal
     });

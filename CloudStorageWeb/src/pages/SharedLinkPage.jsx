@@ -44,6 +44,56 @@ function getPreviewKind(file) {
   return 'none';
 }
 
+const LockOpenIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+    <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+    <path d="M7 11V7a5 5 0 0 1 9.9-1" />
+  </svg>
+);
+
+const FileDocIcon = ({ size = 18 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+    <polyline points="14 2 14 8 20 8" />
+  </svg>
+);
+
+const EditIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+  </svg>
+);
+
+const TrashIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M3 6h18" />
+    <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+    <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+  </svg>
+);
+
+const CloseIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M18 6 6 18" />
+    <path d="m6 6 12 12" />
+  </svg>
+);
+
+const EyeIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+    <circle cx="12" cy="12" r="3" />
+  </svg>
+);
+
+const DownloadIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+    <polyline points="7 10 12 15 17 10" />
+    <line x1="12" y1="15" x2="12" y2="3" />
+  </svg>
+);
+
 const ACCESS_META = {
   READ: { label: 'Viewer', variant: 'info' },
   WRITE: { label: 'Editor', variant: 'warning' },
@@ -546,7 +596,9 @@ export default function SharedLinkPage() {
               {activePassword && (
                 <div className="flex items-center justify-between">
                   <span className="text-secondary">Protection</span>
-                  <span className="text-pill-success-text font-medium">🔒 Unlocked</span>
+                  <span className="inline-flex items-center gap-1.5 text-pill-success-text font-medium">
+                    <LockOpenIcon /> Unlocked
+                  </span>
                 </div>
               )}
             </div>
@@ -571,7 +623,9 @@ export default function SharedLinkPage() {
           {actionError && (
             <div className="bg-pill-danger-bg border border-danger text-pill-danger-text text-xs px-4 py-2.5 rounded-control flex items-center justify-between font-medium">
               <span>{actionError}</span>
-              <IconButton label="Dismiss error" size="sm" onClick={() => setActionError('')}>✕</IconButton>
+              <IconButton label="Dismiss error" size="sm" onClick={() => setActionError('')}>
+                <CloseIcon />
+              </IconButton>
             </div>
           )}
 
@@ -585,7 +639,9 @@ export default function SharedLinkPage() {
               <div className="flex-1 flex items-center justify-center p-4 bg-app">
                 {fileKind === 'none' ? (
                   <div className="text-center space-y-3 py-12">
-                    <div className="text-4xl">📄</div>
+                    <div className="w-14 h-14 mx-auto rounded-2xl bg-subtle border border-border-default text-secondary flex items-center justify-center">
+                      <FileDocIcon size={26} />
+                    </div>
                     <div className="text-sm text-primary font-medium">Inline preview is not available for this file type</div>
                     <Button size="sm" onClick={() => handleDownload()} disabled={downloading}>
                       Download to View
@@ -704,11 +760,11 @@ export default function SharedLinkPage() {
                   <div className="flex items-center gap-1.5" onClick={e => e.stopPropagation()}>
                     {getPreviewKind(f) !== 'none' && (
                       <Button variant="secondary" size="sm" onClick={() => handlePreviewFolderFile(f)}>
-                        View
+                        <EyeIcon /> View
                       </Button>
                     )}
                     <Button variant="secondary" size="sm" onClick={() => handleDownload(f.id)} disabled={downloading}>
-                      Download
+                      <DownloadIcon /> Download
                     </Button>
                     {(accessLevel === 'WRITE' || accessLevel === 'FULL' || accessLevel === 'OWNER') && (
                       <IconButton
@@ -716,17 +772,17 @@ export default function SharedLinkPage() {
                         size="sm"
                         onClick={() => { setRenameTarget({ id: f.id, name: f.file_name }); setRenameValue(f.file_name); }}
                       >
-                        ✏️
+                        <EditIcon />
                       </IconButton>
                     )}
-                    {(accessLevel === 'FULL' || accessLevel === 'OWNER') && (
+                    {(accessLevel === 'WRITE' || accessLevel === 'FULL' || accessLevel === 'OWNER') && (
                       <IconButton
                         label="Delete"
                         size="sm"
                         className="text-pill-danger-text hover:bg-pill-danger-bg"
                         onClick={() => setDeleteTarget({ id: f.id, name: f.file_name })}
                       >
-                        🗑️
+                        <TrashIcon />
                       </IconButton>
                     )}
                   </div>

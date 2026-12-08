@@ -165,12 +165,32 @@ export const getSharedFile = async (req, res) => {
     if (file) {
       const denied = await checkLinkAccess(file, req);
       if (denied) return res.status(denied.status).json(denied.payload);
+
+      let accessLevel = file.link_access_level || 'READ';
+      const user = await optionalAuth(req);
+      if (user) {
+        const userId = user.id || user.userId;
+        if (file.owner_auth_user_id === userId) {
+          accessLevel = 'OWNER';
+        } else {
+          const { rows: [aclEntry] } = await pool.query(`
+            SELECT access_level FROM file_acl
+            WHERE file_id = $1 AND (auth_user_id = $2 OR LOWER(email) = LOWER($3))
+            LIMIT 1
+          `, [file.id, userId, user.email || '']);
+          if (aclEntry && (aclEntry.access_level === 'WRITE' || aclEntry.access_level === 'FULL')) {
+            accessLevel = aclEntry.access_level;
+          }
+        }
+      }
+
       // Strip sensitive link metadata from the public payload
       const { link_password_hash, ...safeFile } = file;
       return res.json({
         success: true,
         data: safeFile,
         accessMode: 'public',
+        accessLevel,
         requiresPassword: !!file.link_password_hash,
         expiresAt: file.link_expires_at || null,
       });
@@ -307,11 +327,31 @@ export const getSharedFolder = async (req, res) => {
     if (folder) {
       const denied = await checkLinkAccess(folder, req);
       if (denied) return res.status(denied.status).json(denied.payload);
+
+      let accessLevel = folder.link_access_level || 'READ';
+      const user = await optionalAuth(req);
+      if (user) {
+        const userId = user.id || user.userId;
+        if (folder.owner_auth_user_id === userId) {
+          accessLevel = 'OWNER';
+        } else {
+          const { rows: [aclEntry] } = await pool.query(`
+            SELECT access_level FROM folder_acl
+            WHERE folder_id = $1 AND (auth_user_id = $2 OR LOWER(email) = LOWER($3))
+            LIMIT 1
+          `, [folder.id, userId, user.email || '']);
+          if (aclEntry && (aclEntry.access_level === 'WRITE' || aclEntry.access_level === 'FULL')) {
+            accessLevel = aclEntry.access_level;
+          }
+        }
+      }
+
       const { link_password_hash, ...safeFolder } = folder;
       return res.json({
         success: true,
         data: safeFolder,
         accessMode: 'public',
+        accessLevel,
         requiresPassword: !!folder.link_password_hash,
         expiresAt: folder.link_expires_at || null,
       });

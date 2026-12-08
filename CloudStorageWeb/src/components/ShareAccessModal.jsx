@@ -87,10 +87,26 @@ export default function ShareAccessModal({
   workspaceId,
   item,
   itemType,
+  items,
   members = [],
   onClose,
   currentUserEmail,
 }) {
+  const targetItems = useMemo(() => {
+    if (Array.isArray(items) && items.length > 0) return items;
+    if (item) return [{ data: item, type: itemType }];
+    return [];
+  }, [items, item, itemType]);
+
+  const isMulti = targetItems.length > 1;
+  const primaryItem = targetItems[0]?.data || null;
+  const primaryType = targetItems[0]?.type || itemType || 'file';
+
+  const targetSignature = useMemo(
+    () => targetItems.map((t) => `${t.type}:${t.data?.id}`).join(','),
+    [targetItems]
+  );
+
   const [entries, setEntries] = useState([]);
   const [loading, setLoading] = useState(true);
   const [addEmail, setAddEmail] = useState('');
@@ -102,40 +118,126 @@ export default function ShareAccessModal({
   const [copied, setCopied] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
 
-  const [linkEnabled, setLinkEnabled] = useState(!!item?.link_enabled);
-  const [linkLevel, setLinkLevel] = useState(item?.link_access_level || 'READ');
-  const [linkShareId, setLinkShareId] = useState(item?.link_share_id || null);
+  const [linkState, setLinkState] = useState(
+    primaryItem?.link_enabled ? 'ANYONE' : 'RESTRICTED'
+  );
+  const [linkLevel, setLinkLevel] = useState(primaryItem?.link_access_level || 'READ');
+  const [linkShareIds, setLinkShareIds] = useState(() => {
+    const map = {};
+    targetItems.forEach((t) => {
+      if (t.data?.id && t.data?.link_share_id) {
+        map[`${t.type}:${t.data.id}`] = t.data.link_share_id;
+      }
+    });
+    return map;
+  });
   const [linkSaving, setLinkSaving] = useState(false);
 
-  const shareUrl = linkShareId
-    ? `${window.location.origin}/shared/${itemType === 'folder' ? 'folder' : 'file'}/${linkShareId}`
+  const primaryLinkShareId = primaryItem
+    ? linkShareIds[`${primaryType}:${primaryItem.id}`] || primaryItem.link_share_id || null
     : null;
 
-  useEffect(() => {
-    if (!item?.id) return;
+  const shareUrl = !isMulti && primaryLinkShareId
+    ? `${window.location.origin}/shared/${primaryType === 'folder' ? 'folder' : 'file'}/${primaryLinkShareId}`
+    : null;
+
+  const loadPermissions = async () => {
+    if (!targetItems.length || !workspaceId) return;
     setLoading(true);
     setError('');
-    const getFn = itemType === 'folder' ? aclApi.getForFolder : aclApi.getForFile;
-    getFn(workspaceId, item.id)
-      .then((r) => {
-        setEntries(r.data?.data || []);
-        const linkInfo = r.data?.linkInfo || {};
-        if (linkInfo.link_share_id) setLinkShareId(linkInfo.link_share_id);
-        if (linkInfo.link_access_level) setLinkLevel(linkInfo.link_access_level);
-        setLinkEnabled(!!linkInfo.link_enabled);
-      })
-      .catch((err) => {
-        setEntries([]);
-        setError(err.response?.data?.message || 'Failed to load sharing permissions.');
-      })
-      .finally(() => setLoading(false));
-  }, [item?.id, workspaceId, itemType]);
+    try {
+      const results = await Promise.all(
+        targetItems.map(async (t) => {
+          const getFn = t.type === 'folder' ? aclApi.getForFolder : aclApi.getForFile;
+          const r = await getFn(workspaceId, t.data.id);
+          return { target: t, data: r.data?.data || [], linkInfo: r.data?.linkInfo || {} };
+        })
+      );
+
+      const nextShareIds = {};
+      let enabledCount = 0;
+      results.forEach(({ target, linkInfo }) => {
+        if (linkInfo.link_share_id) {
+          nextShareIds[`${target.type}:${target.data.id}`] = linkInfo.link_share_id;
+          target.data.link_share_id = linkInfo.link_share_id;
+        }
+        if (linkInfo.link_enabled) {
+          enabledCount++;
+        }
+        target.data.link_enabled = !!linkInfo.link_enabled;
+        if (linkInfo.link_access_level) {
+          target.data.link_access_level = linkInfo.link_access_level;
+        }
+      });
+
+      setLinkShareIds((prev) => ({ ...prev, ...nextShareIds }));
+      if (!isMulti) {
+        const firstLink = results[0]?.linkInfo || {};
+        setLinkLevel(firstLink.link_access_level || 'READ');
+        setLinkState(firstLink.link_enabled ? 'ANYONE' : 'RESTRICTED');
+        setEntries(results[0]?.data || []);
+      } else {
+        setLinkState(
+          enabledCount === 0
+            ? 'RESTRICTED'
+            : enabledCount === results.length
+              ? 'ANYONE'
+              : 'MIXED'
+        );
+
+        const grouped = new Map();
+        results.forEach(({ target, data }) => {
+          data.forEach((e) => {
+            const isGroup = !!(e.group_id || e.is_group);
+            const emailKey = (e.email || e.grantee_email || e.auth_user_id || '').toLowerCase();
+            const key = isGroup ? `group:${e.group_id || e.name || e.group_name}` : `user:${emailKey}`;
+            if (!grouped.has(key)) {
+              grouped.set(key, {
+                ...e,
+                id: key,
+                aclRefs: [],
+              });
+            }
+            grouped.get(key).aclRefs.push({
+              itemId: target.data.id,
+              itemType: target.type,
+              aclId: e.id,
+              access_level: e.access_level,
+            });
+          });
+        });
+
+        const aggregated = Array.from(grouped.values()).map((entry) => {
+          const levels = new Set(entry.aclRefs.map((r) => r.access_level));
+          const allItemsCovered = entry.aclRefs.length === targetItems.length;
+          return {
+            ...entry,
+            access_level: allItemsCovered && levels.size === 1 ? entry.aclRefs[0].access_level : 'MIXED',
+            coveredCount: entry.aclRefs.length,
+          };
+        });
+        setEntries(aggregated);
+      }
+    } catch (err) {
+      setEntries([]);
+      setError(err.response?.data?.message || 'Failed to load sharing permissions.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!targetItems.length) return;
+    loadPermissions();
+  }, [targetSignature, workspaceId]);
 
   const memberSuggestions = useMemo(() => {
     const q = addEmail.trim().toLowerCase();
     if (!q) return [];
     const existingEmails = new Set(
-      entries.map((e) => (e.email || e.grantee_email || '').toLowerCase())
+      isMulti
+        ? []
+        : entries.map((e) => (e.email || e.grantee_email || '').toLowerCase())
     );
     return (members || [])
       .filter((m) => {
@@ -145,7 +247,7 @@ export default function ShareAccessModal({
         return email.includes(q) || name.includes(q);
       })
       .slice(0, 5);
-  }, [addEmail, members, entries]);
+  }, [addEmail, members, entries, isMulti]);
 
   async function handleShare() {
     if (!addEmail || !addEmail.includes('@')) {
@@ -155,17 +257,37 @@ export default function ShareAccessModal({
     setSaving(true);
     setError('');
     setSuccess('');
+    const targetEmail = addEmail.trim();
     try {
-      const shareFn = itemType === 'folder' ? aclApi.shareFolder : aclApi.shareFile;
-      const r = await shareFn(workspaceId, item.id, addEmail.trim(), addLevel);
-      if (r.data?.linkShareId && !linkShareId) {
-        setLinkShareId(r.data.linkShareId);
-        item.link_share_id = r.data.linkShareId;
+      if (!isMulti) {
+        const shareFn = primaryType === 'folder' ? aclApi.shareFolder : aclApi.shareFile;
+        const r = await shareFn(workspaceId, primaryItem.id, targetEmail, addLevel);
+        if (r.data?.linkShareId && !primaryLinkShareId) {
+          setLinkShareIds((prev) => ({ ...prev, [`${primaryType}:${primaryItem.id}`]: r.data.linkShareId }));
+          primaryItem.link_share_id = r.data.linkShareId;
+        }
+        await loadPermissions();
+        setSuccess(`Shared with ${targetEmail}`);
+      } else {
+        const results = await Promise.allSettled(
+          targetItems.map(async (t) => {
+            const shareFn = t.type === 'folder' ? aclApi.shareFolder : aclApi.shareFile;
+            const r = await shareFn(workspaceId, t.data.id, targetEmail, addLevel);
+            if (r.data?.linkShareId) {
+              t.data.link_share_id = r.data.linkShareId;
+            }
+            return r;
+          })
+        );
+        const okCount = results.filter((r) => r.status === 'fulfilled').length;
+        const failCount = results.length - okCount;
+        await loadPermissions();
+        if (failCount === 0) {
+          setSuccess(`Shared ${okCount} items with ${targetEmail}`);
+        } else {
+          setError(`Shared ${okCount} of ${results.length} items (${failCount} failed)`);
+        }
       }
-      const getFn = itemType === 'folder' ? aclApi.getForFolder : aclApi.getForFile;
-      const res = await getFn(workspaceId, item.id);
-      setEntries(res.data?.data || []);
-      setSuccess(`Shared with ${addEmail.trim()}`);
       setAddEmail('');
       setShowSuggestions(false);
     } catch (e) {
@@ -175,25 +297,58 @@ export default function ShareAccessModal({
     }
   }
 
-  async function handleRevokeById(aclId) {
+  async function handleRevokeEntry(entry) {
     setError('');
     try {
-      const revokeFn = itemType === 'folder' ? aclApi.revokeFolder : aclApi.revokeFile;
-      await revokeFn(workspaceId, item.id, aclId);
-      setEntries((prev) => prev.filter((e) => e.id !== aclId));
+      if (!isMulti) {
+        const revokeFn = primaryType === 'folder' ? aclApi.revokeFolder : aclApi.revokeFile;
+        await revokeFn(workspaceId, primaryItem.id, entry.id);
+        setEntries((prev) => prev.filter((e) => e.id !== entry.id));
+      } else {
+        await Promise.all(
+          (entry.aclRefs || []).map((ref) => {
+            const revokeFn = ref.itemType === 'folder' ? aclApi.revokeFolder : aclApi.revokeFile;
+            return revokeFn(workspaceId, ref.itemId, ref.aclId);
+          })
+        );
+        await loadPermissions();
+      }
     } catch (e) {
       setError(e.response?.data?.message || 'Failed to revoke access');
     }
   }
 
   async function handleUpdateLevel(entry, newLevel) {
+    if (newLevel === 'MIXED') return;
     setError('');
     try {
-      const updateFn = itemType === 'folder' ? aclApi.updateFolderEntry : aclApi.updateFileEntry;
-      await updateFn(workspaceId, item.id, entry.id, newLevel);
-      setEntries((prev) =>
-        prev.map((e) => (e.id === entry.id ? { ...e, access_level: newLevel } : e))
-      );
+      if (!isMulti) {
+        const updateFn = primaryType === 'folder' ? aclApi.updateFolderEntry : aclApi.updateFileEntry;
+        await updateFn(workspaceId, primaryItem.id, entry.id, newLevel);
+        setEntries((prev) =>
+          prev.map((e) => (e.id === entry.id ? { ...e, access_level: newLevel } : e))
+        );
+      } else {
+        const email = entry.email || entry.grantee_email;
+        const refByKey = new Map(
+          (entry.aclRefs || []).map((r) => [`${r.itemType}:${r.itemId}`, r])
+        );
+        await Promise.all(
+          targetItems.map((t) => {
+            const ref = refByKey.get(`${t.type}:${t.data.id}`);
+            if (ref) {
+              const updateFn = t.type === 'folder' ? aclApi.updateFolderEntry : aclApi.updateFileEntry;
+              return updateFn(workspaceId, t.data.id, ref.aclId, newLevel);
+            }
+            if (email && !entry.group_id && !entry.is_group) {
+              const shareFn = t.type === 'folder' ? aclApi.shareFolder : aclApi.shareFile;
+              return shareFn(workspaceId, t.data.id, email, newLevel);
+            }
+            return Promise.resolve();
+          })
+        );
+        await loadPermissions();
+      }
     } catch (e) {
       setError(e.response?.data?.message || 'Failed to update access level');
     }
@@ -203,15 +358,33 @@ export default function ShareAccessModal({
     setLinkSaving(true);
     setError('');
     try {
-      const res = await aclApi.updateLinkAccess(workspaceId, itemType, item.id, enabled, level);
-      setLinkEnabled(enabled);
-      setLinkLevel(level);
-      if (res.data?.linkShareId) {
-        setLinkShareId(res.data.linkShareId);
-        item.link_share_id = res.data.linkShareId;
+      if (!isMulti) {
+        const res = await aclApi.updateLinkAccess(workspaceId, primaryType, primaryItem.id, enabled, level);
+        setLinkState(enabled ? 'ANYONE' : 'RESTRICTED');
+        setLinkLevel(level);
+        if (res.data?.linkShareId) {
+          setLinkShareIds((prev) => ({ ...prev, [`${primaryType}:${primaryItem.id}`]: res.data.linkShareId }));
+          primaryItem.link_share_id = res.data.linkShareId;
+        }
+        primaryItem.link_enabled = enabled;
+        primaryItem.link_access_level = level;
+      } else {
+        const nextShareIds = {};
+        await Promise.all(
+          targetItems.map(async (t) => {
+            const res = await aclApi.updateLinkAccess(workspaceId, t.type, t.data.id, enabled, level);
+            if (res.data?.linkShareId) {
+              nextShareIds[`${t.type}:${t.data.id}`] = res.data.linkShareId;
+              t.data.link_share_id = res.data.linkShareId;
+            }
+            t.data.link_enabled = enabled;
+            t.data.link_access_level = level;
+          })
+        );
+        setLinkShareIds((prev) => ({ ...prev, ...nextShareIds }));
+        setLinkState(enabled ? 'ANYONE' : 'RESTRICTED');
+        setLinkLevel(level);
       }
-      item.link_enabled = enabled;
-      item.link_access_level = level;
     } catch (e) {
       setError(e.response?.data?.message || e.message || 'Failed to update link sharing');
     } finally {
@@ -220,39 +393,93 @@ export default function ShareAccessModal({
   }
 
   const copyLink = async () => {
-    let urlToCopy = shareUrl;
-    if (!urlToCopy) {
-      setLinkSaving(true);
-      setError('');
-      try {
-        const res = await aclApi.updateLinkAccess(workspaceId, itemType, item.id, true, linkLevel);
-        setLinkEnabled(true);
-        if (res.data?.linkShareId) {
-          setLinkShareId(res.data.linkShareId);
-          item.link_share_id = res.data.linkShareId;
-          item.link_enabled = true;
-          urlToCopy = `${window.location.origin}/shared/${itemType === 'folder' ? 'folder' : 'file'}/${res.data.linkShareId}`;
+    if (!isMulti) {
+      let urlToCopy = shareUrl;
+      if (!urlToCopy) {
+        setLinkSaving(true);
+        setError('');
+        try {
+          const res = await aclApi.updateLinkAccess(workspaceId, primaryType, primaryItem.id, true, linkLevel);
+          setLinkState('ANYONE');
+          if (res.data?.linkShareId) {
+            setLinkShareIds((prev) => ({ ...prev, [`${primaryType}:${primaryItem.id}`]: res.data.linkShareId }));
+            primaryItem.link_share_id = res.data.linkShareId;
+            primaryItem.link_enabled = true;
+            urlToCopy = `${window.location.origin}/shared/${primaryType === 'folder' ? 'folder' : 'file'}/${res.data.linkShareId}`;
+          }
+        } catch (e) {
+          setError(e.response?.data?.message || e.message || 'Failed to generate share link');
+          setLinkSaving(false);
+          return;
+        } finally {
+          setLinkSaving(false);
         }
-      } catch (e) {
-        setError(e.response?.data?.message || e.message || 'Failed to generate share link');
-        setLinkSaving(false);
-        return;
-      } finally {
-        setLinkSaving(false);
       }
+      if (!urlToCopy) return;
+      await navigator.clipboard.writeText(urlToCopy);
+      setCopied(true);
+      setToastMsg('Share link copied to clipboard');
+      setTimeout(() => setCopied(false), 2000);
+      setTimeout(() => setToastMsg(''), 2800);
+      return;
     }
-    if (!urlToCopy) return;
-    await navigator.clipboard.writeText(urlToCopy);
-    setCopied(true);
-    setToastMsg('Share link copied to clipboard');
-    setTimeout(() => setCopied(false), 2000);
-    setTimeout(() => setToastMsg(''), 2800);
+
+    setLinkSaving(true);
+    setError('');
+    try {
+      const nextShareIds = {};
+      const lines = [];
+      for (const t of targetItems) {
+        const key = `${t.type}:${t.data.id}`;
+        let sid = linkShareIds[key] || t.data.link_share_id;
+        if (!sid || !t.data.link_enabled) {
+          const res = await aclApi.updateLinkAccess(workspaceId, t.type, t.data.id, true, linkLevel);
+          if (res.data?.linkShareId) {
+            sid = res.data.linkShareId;
+            nextShareIds[key] = sid;
+            t.data.link_share_id = sid;
+          }
+          t.data.link_enabled = true;
+        }
+        if (sid) {
+          const name = t.type === 'folder' ? t.data.name : t.data.file_name;
+          lines.push(`${name}: ${window.location.origin}/shared/${t.type === 'folder' ? 'folder' : 'file'}/${sid}`);
+        }
+      }
+      setLinkShareIds((prev) => ({ ...prev, ...nextShareIds }));
+      setLinkState('ANYONE');
+      if (lines.length > 0) {
+        await navigator.clipboard.writeText(lines.join('\n'));
+        setCopied(true);
+        setToastMsg(`Copied ${lines.length} share links to clipboard`);
+        setTimeout(() => setCopied(false), 2000);
+        setTimeout(() => setToastMsg(''), 2800);
+      }
+    } catch (e) {
+      setError(e.response?.data?.message || e.message || 'Failed to generate share links');
+    } finally {
+      setLinkSaving(false);
+    }
   };
 
-  if (!item) return null;
+  if (!targetItems.length) return null;
 
-  const itemName = itemType === 'folder' ? item.name : item.file_name;
-  const metaLine = itemType === 'folder' ? 'Folder' : `File · ${formatBytes(item.file_size)}`;
+  const folderCount = targetItems.filter((t) => t.type === 'folder').length;
+  const fileCount = targetItems.filter((t) => t.type === 'file').length;
+  const itemName = isMulti
+    ? `${targetItems.length} items`
+    : primaryType === 'folder'
+      ? primaryItem.name
+      : primaryItem.file_name;
+  const metaLine = isMulti
+    ? [
+        fileCount > 0 ? `${fileCount} file${fileCount === 1 ? '' : 's'}` : '',
+        folderCount > 0 ? `${folderCount} folder${folderCount === 1 ? '' : 's'}` : '',
+      ].filter(Boolean).join(' · ')
+    : primaryType === 'folder'
+      ? 'Folder'
+      : `File · ${formatBytes(primaryItem.file_size)}`;
+
   const ownerEntry = (members || []).find(
     (m) => m.role === 'OWNER' || (currentUserEmail && m.email === currentUserEmail)
   );
@@ -269,7 +496,7 @@ export default function ShareAccessModal({
       className={`w-full justify-center ${copied ? 'bg-pill-success-bg text-pill-success-text border-success' : ''}`}
     >
       {copied ? <CheckIcon /> : <LinkIcon />}
-      <span>{copied ? 'Copied' : 'Copy link'}</span>
+      <span>{copied ? 'Copied' : isMulti ? 'Copy all links' : 'Copy link'}</span>
     </Button>
   );
 
@@ -279,8 +506,8 @@ export default function ShareAccessModal({
         open={open}
         onClose={onClose}
         size="md"
-        icon={itemType === 'folder' ? <FolderIcon /> : <FileIcon />}
-        title={`Share "${itemName}"`}
+        icon={isMulti ? <UsersIcon /> : primaryType === 'folder' ? <FolderIcon /> : <FileIcon />}
+        title={isMulti ? `Share ${itemName}` : `Share "${itemName}"`}
         subtitle={metaLine}
         footer={
           <div className="w-full flex items-center justify-between gap-3 flex-wrap">
@@ -377,7 +604,7 @@ export default function ShareAccessModal({
               <span className="text-[0.75rem] font-semibold uppercase tracking-wider text-muted">
                 People with access
               </span>
-              {itemType === 'folder' && item.parent_folder_id && (
+              {!isMulti && primaryType === 'folder' && primaryItem?.parent_folder_id && (
                 <span className="text-[0.75rem] text-muted">Inherited from parent</span>
               )}
             </div>
@@ -430,8 +657,15 @@ export default function ShareAccessModal({
                           <Avatar name={displayName} size="sm" />
                         )}
                         <div className="min-w-0 flex-1">
-                          <div className="text-[0.875rem] font-semibold text-primary truncate" title={displayName}>
-                            {displayName}
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="text-[0.875rem] font-semibold text-primary truncate" title={displayName}>
+                              {displayName}
+                            </span>
+                            {isMulti && e.coveredCount < targetItems.length && (
+                              <Badge variant="neutral" className="shrink-0">
+                                {e.coveredCount}/{targetItems.length}
+                              </Badge>
+                            )}
                           </div>
                           <div className="text-[0.75rem] text-muted truncate" title={displayEmail}>
                             {displayEmail}
@@ -444,13 +678,16 @@ export default function ShareAccessModal({
                           onChange={(ev) => handleUpdateLevel(e, ev.target.value)}
                           className="w-auto h-9 px-2.5 text-[0.8125rem] font-medium"
                         >
+                          {e.access_level === 'MIXED' && (
+                            <option value="MIXED" disabled>Mixed</option>
+                          )}
                           <option value="READ">Viewer</option>
                           <option value="WRITE">Editor</option>
                         </Select>
                         <IconButton
                           label="Remove access"
                           size="sm"
-                          onClick={() => handleRevokeById(e.id)}
+                          onClick={() => handleRevokeEntry(e)}
                           className="text-muted hover:text-pill-danger-text hover:bg-pill-danger-bg opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 ui-transition"
                         >
                           <TrashIcon />
@@ -471,27 +708,35 @@ export default function ShareAccessModal({
             <div className="flex items-start gap-3 min-w-0">
               <div
                 className={`w-10 h-10 rounded-[0.75rem] flex items-center justify-center shrink-0 ${
-                  linkEnabled
+                  linkState === 'ANYONE'
                     ? 'bg-pill-success-bg text-pill-success-text'
                     : 'bg-surface border border-border-default text-secondary'
                 }`}
               >
-                {linkEnabled ? <GlobeIcon /> : <LockIcon />}
+                {linkState === 'ANYONE' ? <GlobeIcon /> : <LockIcon />}
               </div>
               <div className="flex-1 min-w-0 space-y-1.5">
                 <Select
-                  value={linkEnabled ? 'ANYONE' : 'RESTRICTED'}
-                  onChange={(e) => handleLinkUpdate(e.target.value === 'ANYONE', linkLevel)}
+                  value={linkState}
+                  onChange={(e) => {
+                    if (e.target.value === 'MIXED') return;
+                    handleLinkUpdate(e.target.value === 'ANYONE', linkLevel);
+                  }}
                   disabled={linkSaving}
                   className="h-10 text-[0.875rem] font-semibold"
                 >
+                  {linkState === 'MIXED' && (
+                    <option value="MIXED" disabled>Mixed (some links enabled)</option>
+                  )}
                   <option value="RESTRICTED">Restricted</option>
                   <option value="ANYONE">Anyone with the link</option>
                 </Select>
                 <p className="text-[0.8125rem] text-muted m-0">
-                  {linkEnabled
+                  {linkState === 'ANYONE'
                     ? 'Anyone on the internet with this link can view.'
-                    : 'Only people with access can open with the link.'}
+                    : linkState === 'MIXED'
+                      ? 'Some selected items have public links enabled.'
+                      : 'Only people with access can open with the link.'}
                 </p>
               </div>
             </div>

@@ -76,6 +76,19 @@ export const addMember = async (req, res) => {
       return res.status(400).json({ success: false, message: 'This member has already been added to the workspace' });
     }
 
+    if (roleId) {
+      const { rows: [targetRole] } = await pool.query(
+        'SELECT id, name FROM roles WHERE id = $1 AND workspace_id = $2',
+        [roleId, req.params.workspaceId]
+      );
+      if (!targetRole) {
+        return res.status(400).json({ success: false, message: 'Invalid role selected' });
+      }
+      if (targetRole.name?.toLowerCase() === 'owner') {
+        return res.status(400).json({ success: false, message: 'The Owner role is reserved for the workspace creator' });
+      }
+    }
+
     // Generate secure verification token
     const inviteToken = crypto.randomBytes(32).toString('hex');
     const inviteTokenExpiresAt = new Date();
@@ -145,6 +158,17 @@ export const changeMemberRole = async (req, res) => {
 
     const { roleId } = req.body;
     if (!roleId) return res.status(400).json({ success: false, message: 'roleId is required' });
+
+    const { rows: [targetRole] } = await pool.query(
+      'SELECT id, name FROM roles WHERE id = $1 AND workspace_id = $2',
+      [roleId, req.params.workspaceId]
+    );
+    if (!targetRole) {
+      return res.status(400).json({ success: false, message: 'Invalid role selected' });
+    }
+    if (targetRole.name?.toLowerCase() === 'owner') {
+      return res.status(400).json({ success: false, message: 'The Owner role is reserved for the workspace creator' });
+    }
 
     const updated = await WorkspaceMemberModel.changeMemberRole(
       req.params.workspaceId,

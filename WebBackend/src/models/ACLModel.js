@@ -296,9 +296,8 @@ export const ACLModel = {
     if (member.capabilities && typeof member.capabilities === 'object') {
       if (member.capabilities.FILES_DELETE || member.capabilities.MEMBERS_MANAGE) baseLevel = 3;
       else if (member.capabilities.FILES_UPLOAD || member.capabilities.FOLDERS_CREATE) baseLevel = 2;
-      else if (member.capabilities.MEMBERS_VIEW !== undefined) {
-        baseLevel = member.role_name.toLowerCase().includes('restricted') ? 0 : 1;
-      }
+      else if (member.role_name.toLowerCase().includes('restricted')) baseLevel = 0;
+      else baseLevel = 1;
     } else {
       const roleName = member.role_name.toLowerCase();
       if (roleName.includes('restricted')) baseLevel = 0;

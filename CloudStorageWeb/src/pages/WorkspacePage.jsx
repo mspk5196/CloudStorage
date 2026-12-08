@@ -10,7 +10,6 @@ import { filesApi } from '../api/files.js';
 import { WorkspaceAuditPage } from './WorkspaceAuditPage.jsx';
 import WorkspaceGroupsTab from '../components/workspace/WorkspaceGroupsTab.jsx';
 import WorkspaceRolesModal from '../components/workspace/WorkspaceRolesModal.jsx';
-import MemberTreePermissionsModal from '../components/workspace/MemberTreePermissionsModal.jsx';
 import {
   Card,
   StatCard,
@@ -447,6 +446,15 @@ export default function WorkspacePage() {
   };
 
   const isOwner = !!workspace?.is_owner;
+  const caps = workspace?.capabilities || {};
+  const canManageMembers = isOwner || !!caps.MEMBERS_MANAGE;
+  const canInviteMembers = isOwner || !!caps.MEMBERS_INVITE || canManageMembers;
+  const canManageRoles = isOwner || !!caps.WORKSPACE_SETTINGS || canManageMembers;
+  const canManageGroups = isOwner || !!caps.GROUPS_MANAGE;
+  const canEditSettings = isOwner || !!caps.WORKSPACE_SETTINGS;
+  const assignableRoles = roles.filter(
+    r => r.name?.toLowerCase() !== 'owner' && r.role_type !== 'OWNER'
+  );
   const isDeviceOnline = (d) => {
     if (d.status !== 'ONLINE') return false;
     if (d.last_seen && (Date.now() - new Date(d.last_seen).getTime() > 90000)) return false;
@@ -514,7 +522,7 @@ export default function WorkspacePage() {
                 <Button id="refresh-workspace" type="button" variant="secondary" size="sm" onClick={load}>
                   <RefreshIcon /> Refresh
                 </Button>
-                {isOwner && (
+                {canEditSettings && (
                   <Button
                     id="delete-workspace-btn"
                     type="button"
@@ -602,7 +610,7 @@ export default function WorkspacePage() {
                             total={device.total_storage_bytes}
                             free={device.free_space}
                           />
-                          {isOwner && (
+                          {canEditSettings && (
                             <IconButton
                               id={`remove-device-${device.id}`}
                               label="Remove device"
@@ -655,44 +663,21 @@ export default function WorkspacePage() {
                       className="w-52"
                     />
                   </div>
-                  {isOwner && (
+                  {(canManageRoles || canInviteMembers) && (
                     <div className="flex items-center gap-2">
-                      <Button type="button" variant="secondary" size="sm" onClick={() => setShowRolesModal(true)}>
-                        Manage Roles
-                      </Button>
-                      <Button id="add-member-btn" type="button" size="sm" onClick={() => setShowAddMember(true)}>
-                        + Add Member
-                      </Button>
+                      {canManageRoles && (
+                        <Button type="button" variant="secondary" size="sm" onClick={() => setShowRolesModal(true)}>
+                          Manage Roles
+                        </Button>
+                      )}
+                      {canInviteMembers && (
+                        <Button id="add-member-btn" type="button" size="sm" onClick={() => setShowAddMember(true)}>
+                          + Add Member
+                        </Button>
+                      )}
                     </div>
                   )}
                 </div>
-
-                {isOwner && (
-                  <Card className="flex flex-wrap items-center justify-between gap-4">
-                    <div>
-                      <div className="text-xs font-semibold text-primary">Security & Policy Guardrails</div>
-                      <div className="text-[11px] text-secondary">Enforce workspace-wide sharing and authentication rules</div>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-4 text-xs">
-                      {[
-                        { key: 'allow_external_sharing', label: 'Allow External Sharing', def: true },
-                        { key: 'disable_public_links_for_viewers', label: 'Block Public Links for Viewers', def: false },
-                        { key: 'require_2fa_for_admins', label: 'Require 2FA for Admins', def: false },
-                      ].map(pol => {
-                        const checked = workspace?.policy_settings?.[pol.key] !== undefined ? !!workspace.policy_settings[pol.key] : pol.def;
-                        return (
-                          <label key={pol.key} className="inline-flex items-center gap-2 cursor-pointer text-primary font-medium">
-                            <Checkbox
-                              checked={checked}
-                              onChange={e => handleTogglePolicy(pol.key, e.target.checked)}
-                            />
-                            <span>{pol.label}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </Card>
-                )}
 
                 {filteredMembers.length === 0 ? (
                   <EmptyState
@@ -709,15 +694,19 @@ export default function WorkspacePage() {
                       const usedGB = (usedBytes / 1073741824).toFixed(2);
                       const limitGB = limitBytes ? (limitBytes / 1073741824).toFixed(1) : null;
                       const quotaTone = pct > 90 ? 'danger' : pct > 75 ? 'warning' : 'accent';
+                      const displayName = m.name || m.email || `User ${m.auth_user_id?.slice(0, 8)}`;
 
                       return (
-                      <div key={m.id || i} className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 hover:bg-row-hover ui-transition">
-                        <div className="flex items-center gap-3.5 min-w-0">
-                          <Avatar name={m.name || m.email || 'U'} size="md" />
-                          <div className="min-w-0 space-y-1">
+                      <div
+                        key={m.id || i}
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-3.5 hover:bg-row-hover ui-transition"
+                      >
+                        <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                          <Avatar name={displayName} size="md" />
+                          <div className="min-w-0 flex-1 space-y-0.5">
                             <div className="flex items-center gap-2 flex-wrap">
-                              <span className="font-semibold text-sm text-primary truncate">
-                                {m.name || m.email || `User ${m.auth_user_id?.slice(0, 8)}`}
+                              <span className="font-semibold text-[0.9375rem] text-primary truncate">
+                                {displayName}
                               </span>
                               {Array.isArray(m.groups) && m.groups.map(g => (
                                 <StatusPill key={g.id} variant="info">
@@ -725,37 +714,37 @@ export default function WorkspacePage() {
                                 </StatusPill>
                               ))}
                             </div>
-                            <div className="flex items-center gap-2 text-xs text-secondary">
-                              <span className="truncate max-w-[180px]">{m.email || m.auth_user_id?.slice(0, 14)}</span>
-                              <span>•</span>
+                            <div className="flex items-center gap-2 text-[0.8125rem] text-secondary flex-wrap">
+                              <span className="truncate max-w-[220px]">{m.email || m.auth_user_id?.slice(0, 14)}</span>
+                              <span className="text-muted">·</span>
                               <span
-                                className={isOwner && !m.is_owner ? 'cursor-pointer hover:text-accent-text underline decoration-dotted' : ''}
-                                title={isOwner && !m.is_owner ? 'Click to change storage limit' : ''}
-                                onClick={() => isOwner && !m.is_owner && handleOpenStorageLimit(m)}
+                                className={canManageMembers && !m.is_owner ? 'cursor-pointer hover:text-accent-text underline decoration-dotted' : ''}
+                                title={canManageMembers && !m.is_owner ? 'Click to change storage limit' : ''}
+                                onClick={() => canManageMembers && !m.is_owner && handleOpenStorageLimit(m)}
                               >
                                 {m.is_owner ? `${usedGB} GB / Unlimited` : `${usedGB} GB / ${limitGB ? `${limitGB} GB` : 'Unlimited'}`}
                               </span>
                             </div>
                             {limitBytes && !m.is_owner && (
-                              <div className="w-40">
+                              <div className="w-40 pt-1">
                                 <ProgressBar value={pct} tone={quotaTone} />
                               </div>
                             )}
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2 self-end sm:self-center">
+                        <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap shrink-0 self-end sm:self-center">
                           <StatusPill variant={m.status === 'ACTIVE' ? 'success' : 'warning'}>
                             {m.status === 'ACTIVE' ? 'Active' : 'Pending'}
                           </StatusPill>
 
-                          {isOwner && !m.is_owner && roles.length > 0 ? (
+                          {canManageMembers && !m.is_owner && assignableRoles.length > 0 ? (
                             <Select
                               value={m.role_id || ''}
                               onChange={e => handleChangeMemberRole(m.auth_user_id, parseInt(e.target.value, 10))}
-                              className="w-auto py-1 text-xs font-semibold"
+                              className="!w-auto min-w-[124px] h-9 px-3 py-1 text-[0.8125rem] font-semibold"
                             >
-                              {roles.map(r => (
+                              {assignableRoles.map(r => (
                                 <option key={r.id} value={r.id}>
                                   {r.name}
                                 </option>
@@ -765,7 +754,7 @@ export default function WorkspacePage() {
                             <StatusPill variant="info">{m.role_name || 'Member'}</StatusPill>
                           )}
 
-                          {isOwner && m.status !== 'ACTIVE' && (
+                          {canInviteMembers && m.status !== 'ACTIVE' && (
                             <>
                               <Button
                                 type="button"
@@ -786,18 +775,7 @@ export default function WorkspacePage() {
                             </>
                           )}
 
-                          {isOwner && !m.is_owner && (
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              size="sm"
-                              onClick={() => setTreePermMember(m)}
-                            >
-                              Permissions
-                            </Button>
-                          )}
-
-                          {isOwner && m.auth_user_id !== user?.userId && m.auth_user_id !== user?.id && m.auth_user_id !== user?.sub && (
+                          {canManageMembers && !m.is_owner && m.auth_user_id !== user?.userId && m.auth_user_id !== user?.id && m.auth_user_id !== user?.sub && (
                             <IconButton
                               id={`remove-member-${m.auth_user_id}`}
                               label="Remove member"
@@ -823,7 +801,7 @@ export default function WorkspacePage() {
               <WorkspaceGroupsTab
                 workspaceId={id}
                 members={members}
-                isWorkspaceAdmin={isOwner}
+                isWorkspaceAdmin={canManageGroups}
                 currentUserId={user?.userId || user?.id || user?.sub}
               />
             )}
@@ -893,7 +871,7 @@ export default function WorkspacePage() {
             <FormField label="Role">
               <Select value={addRoleId} onChange={e => setAddRoleId(e.target.value)}>
                 <option value="">Default (Viewer)</option>
-                {roles.map(r => (
+                {assignableRoles.map(r => (
                   <option key={r.id} value={r.id}>{r.name}</option>
                 ))}
               </Select>
@@ -921,132 +899,6 @@ export default function WorkspacePage() {
           onRolesUpdated={refreshRoles}
         />
       )}
-
-      {/* Tree Permissions Modal */}
-      {treePermMember && (
-        <MemberTreePermissionsModal
-          workspaceId={id}
-          member={treePermMember}
-          onClose={() => setTreePermMember(null)}
-        />
-      )}
-
-      {/* Bulk Permissions Modal */}
-      <Modal
-        isOpen={Boolean(showPermissionsModal && selectedMember)}
-        onClose={() => setShowPermissionsModal(false)}
-        title="Manage Permissions"
-        size="md"
-        footer={
-          <>
-            <Button type="button" variant="secondary" onClick={() => setShowPermissionsModal(false)}>
-              Cancel
-            </Button>
-            <Button type="button" onClick={handleSavePermissions} loading={modalSaving}>
-              {modalSaving ? 'Saving...' : 'Apply Permissions'}
-            </Button>
-          </>
-        }
-      >
-        {selectedMember && (
-          <div className="space-y-4">
-            <p className="text-xs text-secondary m-0">
-              Configure item access for <strong className="text-primary">{selectedMember.name || selectedMember.email}</strong>.
-            </p>
-
-            <SearchInput
-              placeholder="Search files & folders..."
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-            />
-
-            <div className="overflow-y-auto border border-border-default rounded-card p-3 bg-subtle max-h-56 space-y-3">
-              <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-muted mb-1.5">Folders</div>
-                {allFolders.filter(f => f.name.toLowerCase().includes(searchQuery.toLowerCase())).map(folder => {
-                  const key = `folder:${folder.id}`;
-                  return (
-                    <label key={key} className="flex items-center gap-2.5 py-1 text-xs text-primary cursor-pointer hover:text-accent-text">
-                      <Checkbox
-                        checked={selectedItems.has(key)}
-                        onChange={e => {
-                          const next = new Set(selectedItems);
-                          if (e.target.checked) next.add(key);
-                          else next.delete(key);
-                          setSelectedItems(next);
-                        }}
-                      />
-                      📁 {folder.name}
-                    </label>
-                  );
-                })}
-              </div>
-
-              <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-muted mb-1.5">Files</div>
-                {allFiles.filter(f => (f.name || f.file_name || '').toLowerCase().includes(searchQuery.toLowerCase())).map(file => {
-                  const key = `file:${file.id}`;
-                  return (
-                    <label key={key} className="flex items-center gap-2.5 py-1 text-xs text-primary cursor-pointer hover:text-accent-text">
-                      <Checkbox
-                        checked={selectedItems.has(key)}
-                        onChange={e => {
-                          const next = new Set(selectedItems);
-                          if (e.target.checked) next.add(key);
-                          else next.delete(key);
-                          setSelectedItems(next);
-                        }}
-                      />
-                      📄 {file.name || file.file_name}
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="text-xs font-semibold text-primary">Currently Granted Access</div>
-              <div className="max-h-28 overflow-y-auto border border-border-default rounded-card p-2 bg-subtle">
-                {existingPermissions.length === 0 ? (
-                  <div className="text-xs text-muted text-center py-2">No individual file or folder access configured.</div>
-                ) : (
-                  <div className="space-y-1.5">
-                    {existingPermissions.map(p => (
-                      <div key={`${p.type}:${p.id}`} className="flex items-center justify-between text-xs px-2 py-1 rounded-control bg-surface border border-border-default">
-                        <span className="truncate max-w-[65%] text-primary">
-                          {p.type === 'folder' ? '📁' : '📄'} {p.name || `ID ${p.id}`}
-                        </span>
-                        <div className="flex items-center gap-2">
-                          <StatusPill variant="info">{p.accessLevel}</StatusPill>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="text-pill-danger-text"
-                            onClick={() => handleRevokePermission(p.type, p.id)}
-                          >
-                            Revoke
-                          </Button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <FormField label="Permission Level">
-              <Select value={modalAccessLevel} onChange={e => setModalAccessLevel(e.target.value)}>
-                <option value="READ">Read</option>
-                <option value="WRITE">Write</option>
-                <option value="FULL">Full Access</option>
-              </Select>
-            </FormField>
-
-            {modalError && <div className="text-xs text-pill-danger-text font-medium">{modalError}</div>}
-          </div>
-        )}
-      </Modal>
 
       {/* Storage Limit Modal */}
       <Modal

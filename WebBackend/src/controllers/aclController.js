@@ -7,6 +7,7 @@ import pool from '../config/db.js';
 import { v4 as uuidv4 } from 'uuid';
 import { hashLinkPassword } from '../utils/linkPassword.js';
 import emailClient from '../services/emailClient.js';
+import { getWorkspaceMemberContext } from '../middleware/workspaceAuth.js';
 
 function getAuthUserId(req) {
   const u = req.user;
@@ -23,10 +24,13 @@ function getUserEmail(req) {
 
 async function assertOwner(req, res) {
   const authUserId = getAuthUserId(req);
-  const ws = await WorkspaceModel.getById(req.params.workspaceId, authUserId);
-  if (!ws) { res.status(404).json({ success: false, message: 'Workspace not found' }); return null; }
-  if (!ws.is_owner) { res.status(403).json({ success: false, message: 'Owner access required' }); return null; }
-  return { ws, authUserId };
+  const ctx = await getWorkspaceMemberContext(req.params.workspaceId, authUserId);
+  if (!ctx) { res.status(404).json({ success: false, message: 'Workspace not found' }); return null; }
+  if (!ctx.isOwner && !ctx.capabilities?.FILES_SHARE_EXTERNAL && !ctx.capabilities?.MEMBERS_MANAGE) {
+    res.status(403).json({ success: false, message: 'Permission denied: sharing access required' });
+    return null;
+  }
+  return { ws: ctx.ws, authUserId };
 }
 
 async function assertFolderAclManager(req, res, folderId) {

@@ -38,7 +38,7 @@ export default function TransferWidget() {
         if (!active) return;
 
         const rawTasks = (res.data?.data || [])
-          .filter(t => t.action === 'UPLOAD_FILE' || t.action === 'DOWNLOAD_FILE');
+          .filter(t => (t.action === 'UPLOAD_FILE' || t.action === 'DOWNLOAD_FILE') && !t.payload?.isThumbnail);
 
         const relevantTasks = rawTasks.filter(t => {
           if (prevTaskIdsRef.current.has(t.id)) return true;

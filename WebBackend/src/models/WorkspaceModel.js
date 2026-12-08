@@ -13,12 +13,12 @@ export const WorkspaceModel = {
         (w.owner_auth_user_id <> $1 AND wm.auth_user_id IS NULL) AS is_group_only
       FROM workspaces w
       LEFT JOIN workspace_members wm
-        ON wm.workspace_id = w.id AND wm.auth_user_id = $1
+        ON wm.workspace_id = w.id AND wm.auth_user_id = $1 AND wm.status = 'ACTIVE'
       LEFT JOIN roles r ON r.id = wm.role_id
       WHERE (w.status IS DISTINCT FROM 'DELETED')
         AND (
           w.owner_auth_user_id = $1
-          OR wm.auth_user_id = $1
+          OR (wm.auth_user_id = $1 AND wm.status = 'ACTIVE')
           OR EXISTS (
             SELECT 1 FROM workspace_group_members wgm
             JOIN workspace_groups wg ON wg.id = wgm.group_id
@@ -40,7 +40,7 @@ export const WorkspaceModel = {
       SELECT w.*,
         (w.owner_auth_user_id = $1) AS is_owner,
         (w.owner_auth_user_id <> $1 AND NOT EXISTS (
-          SELECT 1 FROM workspace_members wm WHERE wm.workspace_id = w.id AND wm.auth_user_id = $1
+          SELECT 1 FROM workspace_members wm WHERE wm.workspace_id = w.id AND wm.auth_user_id = $1 AND wm.status = 'ACTIVE'
         )) AS is_group_only
       FROM workspaces w
       WHERE ${whereMatch} AND w.status IS DISTINCT FROM 'DELETED'
@@ -48,7 +48,7 @@ export const WorkspaceModel = {
           w.owner_auth_user_id = $1
           OR EXISTS (
             SELECT 1 FROM workspace_members wm
-            WHERE wm.workspace_id = w.id AND wm.auth_user_id = $1
+            WHERE wm.workspace_id = w.id AND wm.auth_user_id = $1 AND wm.status = 'ACTIVE'
           )
           OR EXISTS (
             SELECT 1 FROM workspace_group_members wgm

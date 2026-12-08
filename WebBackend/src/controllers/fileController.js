@@ -353,6 +353,7 @@ export const downloadFile = async (req, res) => {
     }
 
     const isInline = req.query.inline === 'true';
+    const isThumbnail = req.query.thumbnail === 'true';
 
     taskId = await TaskModel.create({
       deviceId: file.device_id,
@@ -361,7 +362,8 @@ export const downloadFile = async (req, res) => {
         sourcePath: file.relative_path,
         tempPath: tempPath,
         size: file.file_size || 0,
-        fileName: file.file_name
+        fileName: file.file_name,
+        ...(isThumbnail ? { isThumbnail: true } : {})
       }
     });
 

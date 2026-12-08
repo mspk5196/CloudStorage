@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import AppLayout from '../components/layout/AppLayout.jsx';
 import api from '../api/auth.js';
 import { useAuth } from '../context/AuthContext.jsx';
-import { aclApi } from '../api/members.js';
+import { workspacesApi } from '../api/workspaces.js';
+import ShareAccessModal from '../components/ShareAccessModal.jsx';
 import FileViewerModal, { isViewableFile, getMimeTypeFromExt } from '../components/FileViewerModal.jsx';
 import {
   Card,
@@ -10,27 +11,10 @@ import {
   SegmentedToggle,
   SearchInput,
   DataTable,
-  Button,
   IconButton,
-  Input,
-  Select,
-  Avatar,
   StatusPill,
   EmptyState,
 } from '../components/ui/index.js';
-
-const TrashIcon = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/>
-    <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>
-  </svg>
-);
-
-const CloseIcon = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
-  </svg>
-);
 
 const FileIcon = () => (
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -61,325 +45,6 @@ function formatBytes(b) {
   return `${parseFloat((b / Math.pow(k, i)).toFixed(1))} ${s[i]}`;
 }
 
-function ACLDrawer({ workspaceId, item, itemType, onClose, currentUserEmail }) {
-  const [entries, setEntries]     = useState([]);
-  const [loading, setLoading]     = useState(true);
-  const [addEmail, setAddEmail]   = useState('');
-  const [addLevel, setAddLevel]   = useState('READ');
-  const [saving, setSaving]       = useState(false);
-  const [error, setError]         = useState('');
-  const [success, setSuccess]     = useState('');
-  const [copied, setCopied]       = useState(false);
-
-  // Link Sharing State — loaded from backend
-  const [linkEnabled, setLinkEnabled] = useState(!!item.link_enabled);
-  const [linkLevel, setLinkLevel]     = useState(item.link_access_level || 'READ');
-  const [linkShareId, setLinkShareId] = useState(item.link_share_id);
-  const [linkSaving, setLinkSaving]   = useState(false);
-
-  const shareUrl = linkShareId
-    ? `${window.location.origin}/shared/${itemType === 'folder' ? 'folder' : 'file'}/${linkShareId}`
-    : null;
-
-  useEffect(() => {
-    setLoading(true);
-    const getFn = itemType === 'folder' ? aclApi.getForFolder : aclApi.getForFile;
-    getFn(workspaceId, item.id)
-      .then(r => {
-        setEntries(r.data?.data || []);
-        // Update link info from backend (source of truth)
-        const linkInfo = r.data?.linkInfo || {};
-        if (linkInfo.link_share_id) setLinkShareId(linkInfo.link_share_id);
-        if (linkInfo.link_access_level) setLinkLevel(linkInfo.link_access_level);
-        setLinkEnabled(!!linkInfo.link_enabled);
-      })
-      .catch(() => setEntries([]))
-      .finally(() => setLoading(false));
-  }, [item.id, workspaceId, itemType]);
-
-  async function handleShare() {
-    if (!addEmail || !addEmail.includes('@')) {
-      setError('Please enter a valid email address');
-      return;
-    }
-    setSaving(true); setError(''); setSuccess('');
-    try {
-      const shareFn = itemType === 'folder' ? aclApi.shareFolder : aclApi.shareFile;
-      const r = await shareFn(workspaceId, item.id, addEmail, addLevel);
-      // Update linkShareId if it was just created
-      if (r.data?.linkShareId && !linkShareId) {
-        setLinkShareId(r.data.linkShareId);
-        item.link_share_id = r.data.linkShareId;
-      }
-      // Refresh entries
-      const getFn = itemType === 'folder' ? aclApi.getForFolder : aclApi.getForFile;
-      const updated = await getFn(workspaceId, item.id);
-      setEntries(updated.data?.data || []);
-      setAddEmail('');
-      setSuccess(`Access granted and notification email sent to ${addEmail}`);
-    } catch (e) {
-      setError(e.response?.data?.message || 'Failed to share');
-    } finally { setSaving(false); }
-  }
-
-  async function handleRevokeById(aclId) {
-    try {
-      const revokeFn = itemType === 'folder' ? aclApi.revokeFolder : aclApi.revokeFile;
-      await revokeFn(workspaceId, item.id, aclId);
-      setEntries(p => p.filter(e => e.id !== aclId));
-    } catch (e) {
-      setError(e.response?.data?.message || 'Failed to revoke');
-    }
-  }
-
-  async function handleUpdateLevel(aclId, newLevel) {
-    try {
-      const updateFn = itemType === 'folder' ? aclApi.updateFolderEntry : aclApi.updateFileEntry;
-      await updateFn(workspaceId, item.id, aclId, newLevel);
-      setEntries(p => p.map(x => x.id === aclId ? { ...x, access_level: newLevel } : x));
-    } catch (e) {
-      setError(e.response?.data?.message || 'Failed to update');
-    }
-  }
-
-  async function handleLinkUpdate(newEnabled, newLevel) {
-    setLinkSaving(true); setError('');
-    try {
-      const r = itemType === 'folder'
-        ? await aclApi.setFolderLinkSharing(workspaceId, item.id, newEnabled, newLevel)
-        : await aclApi.setFileLinkSharing(workspaceId, item.id, newEnabled, newLevel);
-      setLinkEnabled(newEnabled);
-      setLinkLevel(newLevel);
-      if (r.data?.linkShareId) {
-        setLinkShareId(r.data.linkShareId);
-        item.link_share_id = r.data.linkShareId;
-      }
-      item.link_enabled = newEnabled;
-      item.link_access_level = newLevel;
-    } catch (e) {
-      setError(e.response?.data?.message || 'Failed to update link sharing');
-    } finally { setLinkSaving(false); }
-  }
-
-  const copyLink = async () => {
-    if (!shareUrl) return;
-    await navigator.clipboard.writeText(shareUrl);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  return (
-    <>
-      <div
-        onClick={onClose}
-        className="fixed inset-0 bg-black/50 backdrop-blur-xs z-40"
-      />
-
-      <div className="fixed top-0 right-0 bottom-0 w-full max-w-[420px] bg-surface border-l border-border-default flex flex-col z-50 shadow-card">
-        {/* Header */}
-        <div className="p-5 border-b border-border-default bg-subtle shrink-0">
-          <div className="flex items-start justify-between gap-2 mb-4">
-            <div className="min-w-0">
-              <div className="text-[11px] font-semibold text-muted uppercase tracking-wider mb-1">
-                {itemType === 'folder' ? 'Folder sharing' : 'File sharing'}
-              </div>
-              <div className="font-semibold text-sm text-primary truncate">
-                {itemType === 'folder' ? item.name : item.file_name}
-              </div>
-            </div>
-            <IconButton label="Close sharing drawer" onClick={onClose}>
-              <CloseIcon />
-            </IconButton>
-          </div>
-
-          {/* Add-people row */}
-          <div className="flex gap-2">
-            <Input
-              type="email"
-              placeholder="Add people by email…"
-              value={addEmail}
-              onChange={e => { setAddEmail(e.target.value); setError(''); setSuccess(''); }}
-              onKeyDown={e => e.key === 'Enter' && handleShare()}
-              className="flex-1"
-            />
-            <Select
-              value={addLevel}
-              onChange={e => setAddLevel(e.target.value)}
-              className="w-[100px] shrink-0"
-            >
-              <option value="READ">Viewer</option>
-              <option value="WRITE">Editor</option>
-            </Select>
-            <Button
-              onClick={handleShare}
-              loading={saving}
-              disabled={!addEmail}
-              size="md"
-              className="shrink-0"
-            >
-              {saving ? '…' : 'Share'}
-            </Button>
-          </div>
-
-          {error && (
-            <div className="mt-2 px-3 py-2 bg-pill-danger-bg border border-danger rounded-control text-pill-danger-text text-xs flex items-center gap-1.5 font-medium">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-              {error}
-            </div>
-          )}
-          {success && (
-            <div className="mt-2 px-3 py-2 bg-pill-success-bg border border-success rounded-control text-pill-success-text text-xs flex items-center gap-1.5 font-medium">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="20 6 9 17 4 12"/></svg>
-              {success}
-            </div>
-          )}
-        </div>
-
-        {/* People with access */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-2">
-          <div className="text-[11px] font-semibold text-muted uppercase tracking-wider mb-2">
-            People with access
-          </div>
-
-          {loading ? (
-            <div className="flex items-center gap-2 text-muted text-xs py-3">
-              <span className="btn-spinner" />
-              Loading…
-            </div>
-          ) : entries.length === 0 ? (
-            <div className="p-5 text-center bg-subtle rounded-card border border-dashed border-border-default">
-              <div className="text-muted text-xs leading-relaxed">
-                Only you have access.<br/>
-                <span className="text-accent-text text-[11px]">Share with someone using the input above.</span>
-              </div>
-            </div>
-          ) : entries.map(e => (
-            <div
-              key={e.id}
-              className="flex items-center gap-2.5 p-2.5 bg-surface hover:bg-surface-hover rounded-control border border-border-default ui-transition"
-            >
-              <Avatar name={e.email || e.auth_user_id || 'U'} size="md" />
-
-              <div className="flex-1 min-w-0">
-                <div className="text-xs font-semibold truncate text-primary">
-                  {e.email || e.auth_user_id}
-                </div>
-                <div className="text-[11px] text-muted mt-0.5">
-                  {e.email && e.auth_user_id !== e.email ? '✓ MSPK account' : '✉ Invited by email'}
-                </div>
-              </div>
-
-              <Select
-                value={e.access_level}
-                onChange={ev => handleUpdateLevel(e.id, ev.target.value)}
-                className="w-auto py-1 text-xs font-semibold"
-              >
-                <option value="READ">Viewer</option>
-                <option value="WRITE">Editor</option>
-                {itemType === 'folder' && <option value="FULL">Full</option>}
-              </Select>
-
-              <IconButton
-                label="Remove access"
-                size="sm"
-                onClick={() => handleRevokeById(e.id)}
-                className="text-pill-danger-text hover:bg-pill-danger-bg"
-              >
-                <TrashIcon />
-              </IconButton>
-            </div>
-          ))}
-        </div>
-
-        {/* General Access */}
-        <div className="p-4 border-t border-border-default bg-subtle shrink-0 space-y-3">
-          <div className="text-[11px] font-semibold text-muted uppercase tracking-wider">
-            General Access
-          </div>
-
-          <div className="flex items-center gap-3">
-            <div className={`w-10 h-10 rounded-control shrink-0 border flex items-center justify-center ui-transition ${
-              linkEnabled
-                ? 'bg-pill-success-bg border-success text-pill-success-text'
-                : 'bg-pill-neutral-bg border-border-default text-pill-neutral-text'
-            }`}>
-              {linkEnabled ? (
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
-                  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
-                  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
-                </svg>
-              ) : (
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
-                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
-                  <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
-                </svg>
-              )}
-            </div>
-
-            <div className="flex-1 min-w-0 space-y-1">
-              <Select
-                value={linkEnabled ? 'ANYONE' : 'RESTRICTED'}
-                onChange={e => handleLinkUpdate(e.target.value === 'ANYONE', linkLevel)}
-                disabled={linkSaving}
-                className="py-1.5 text-xs font-semibold"
-              >
-                <option value="RESTRICTED">Restricted</option>
-                <option value="ANYONE">Anyone with the link</option>
-              </Select>
-              <div className="text-[11px] text-muted leading-snug">
-                {linkEnabled
-                  ? 'Anyone on the internet with the link can access'
-                  : 'Only people with access can open with the link'}
-              </div>
-              {linkEnabled && (
-                <Select
-                  value={linkLevel}
-                  onChange={e => handleLinkUpdate(true, e.target.value)}
-                  disabled={linkSaving}
-                  className="w-auto py-1 text-xs font-semibold"
-                >
-                  <option value="READ">Viewer</option>
-                  <option value="WRITE">Editor</option>
-                </Select>
-              )}
-            </div>
-
-            {linkSaving && <span className="btn-spinner shrink-0" />}
-          </div>
-
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={copyLink}
-            disabled={!shareUrl}
-            className={`w-full ${copied ? 'border-success text-pill-success-text bg-pill-success-bg' : ''}`}
-          >
-            {copied ? (
-              <>
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="20 6 9 17 4 12"/></svg>
-                Link copied!
-              </>
-            ) : (
-              <>
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
-                  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
-                  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
-                </svg>
-                Copy link
-              </>
-            )}
-          </Button>
-          {!shareUrl && (
-            <div className="text-center text-[11px] text-muted">
-              Share with someone above to generate a link
-            </div>
-          )}
-        </div>
-      </div>
-    </>
-  );
-}
-
 export default function SharedPage() {
   const [data, setData] = useState({ inbound: [], outbound: [] });
   const [activeTab, setActiveTab] = useState('inbound');
@@ -389,12 +54,13 @@ export default function SharedPage() {
   const [error, setError] = useState('');
   const [downloading, setDownloading] = useState(null);
   const [aclItem, setAclItem] = useState(null);
+  const [workspaceMembersMap, setWorkspaceMembersMap] = useState({});
   const [viewingFile, setViewingFile] = useState(null);
   const [viewFileBlob, setViewFileBlob] = useState(null);
   const [viewFileBlobUrl, setViewFileBlobUrl] = useState(null);
   const { user } = useAuth();
 
-  useEffect(() => {
+  const fetchShared = useCallback(() => {
     setLoading(true);
     api.get('/files/shared')
       .then(res => {
@@ -415,6 +81,21 @@ export default function SharedPage() {
       })
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    fetchShared();
+  }, [fetchShared]);
+
+  useEffect(() => {
+    const wsId = aclItem?.data?.workspace_id;
+    if (!wsId || workspaceMembersMap[wsId]) return;
+    workspacesApi.getMembers(wsId)
+      .then(res => {
+        const members = Array.isArray(res.data?.data) ? res.data.data : [];
+        setWorkspaceMembersMap(prev => ({ ...prev, [wsId]: members }));
+      })
+      .catch(() => {});
+  }, [aclItem?.data?.workspace_id, workspaceMembersMap]);
 
   async function handleDownloadFile(file) {
     setDownloading(file.id);
@@ -618,12 +299,17 @@ export default function SharedPage() {
       )}
 
       {aclItem && (
-        <ACLDrawer
+        <ShareAccessModal
+          open={true}
           workspaceId={aclItem.data.workspace_id}
           item={aclItem.data}
           itemType={aclItem.type}
+          members={workspaceMembersMap[aclItem.data.workspace_id] || []}
           currentUserEmail={user?.email}
-          onClose={() => setAclItem(null)}
+          onClose={() => {
+            setAclItem(null);
+            fetchShared();
+          }}
         />
       )}
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { useSearchParams, useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { workspacesApi } from '../api/workspaces.js';
@@ -14,6 +14,7 @@ export default function VerifyInvitePage() {
   const [status, setStatus] = useState('verifying');
   const [message, setMessage] = useState('');
   const [workspaceId, setWorkspaceId] = useState(null);
+  const verifiedTokenRef = useRef(null);
 
   useEffect(() => {
     if (!token) {
@@ -30,6 +31,12 @@ export default function VerifyInvitePage() {
       return;
     }
 
+    if (verifiedTokenRef.current === token) {
+      return;
+    }
+    verifiedTokenRef.current = token;
+
+    setLoading(true);
     workspacesApi.verifyInvite(token)
       .then(res => {
         setStatus('success');
@@ -37,6 +44,7 @@ export default function VerifyInvitePage() {
         localStorage.removeItem('pending_workspace_token');
       })
       .catch(err => {
+        verifiedTokenRef.current = null;
         setStatus('error');
         setMessage(err.response?.data?.message || 'Failed to verify workspace invitation.');
       })
@@ -94,7 +102,7 @@ export default function VerifyInvitePage() {
             <div className="text-4xl text-pill-success-text">🎉</div>
             <h3 className="text-lg font-semibold text-primary m-0">Access Activated!</h3>
             <p className="text-sm text-secondary leading-relaxed m-0">
-              Your workspace membership has been successfully verified. You now have Read-Only access.
+              Your workspace membership has been successfully verified. You can now access the workspace.
             </p>
             <Button className="w-full" onClick={handleGoToWorkspace}>
               Go to Workspace

@@ -5,6 +5,7 @@ import { v4 as uuidv4 } from 'uuid';
 import authclient from '@mspkapps/auth-client';
 import pool from '../config/db.js';
 import emailClient from '../services/emailClient.js';
+import { getWorkspaceMemberContext } from '../middleware/workspaceAuth.js';
 
 function getAuthUserId(req) {
   const u = req.user;
@@ -68,9 +69,16 @@ export const createWorkspace = async (req, res) => {
 export const getWorkspaceById = async (req, res) => {
   try {
     const authUserId  = getAuthUserId(req);
-    const workspace   = await WorkspaceModel.getById(req.params.id, authUserId);
-    if (!workspace) return res.status(404).json({ success: false, message: 'Workspace not found' });
-    return res.json({ success: true, data: workspace });
+    const ctx = await getWorkspaceMemberContext(req.params.id, authUserId);
+    if (!ctx) return res.status(404).json({ success: false, message: 'Workspace not found' });
+    return res.json({
+      success: true,
+      data: {
+        ...ctx.ws,
+        capabilities: ctx.capabilities || {},
+        role_name: ctx.isOwner ? 'Owner' : (ctx.member?.role_name || (ctx.ws?.is_group_only ? 'Group Member' : 'Member')),
+      },
+    });
   } catch (err) {
     console.error('Get workspace error:', err);
     return res.status(500).json({ success: false, message: 'Failed to fetch workspace' });
