@@ -130,11 +130,11 @@ function computeFloatingPosition({
 }
 
 // ── Modal ───────────────────────────────────────────────────────────────────
-const MODAL_SIZES = {
-  sm: 'sm:max-w-[440px]',
-  md: 'sm:max-w-[560px]',
-  lg: 'sm:max-w-[760px]',
-  xl: 'sm:max-w-[960px]',
+const MODAL_WIDTHS = {
+  sm: '440px',
+  md: '560px',
+  lg: '720px',
+  xl: '920px',
 };
 
 export function Modal({
@@ -158,7 +158,7 @@ export function Modal({
 
   if (!shown) return null;
 
-  const sizeClass = maxWidth ? maxWidth : MODAL_SIZES[size] || MODAL_SIZES.md;
+  const modalWidth = MODAL_WIDTHS[size] || MODAL_WIDTHS.md;
 
   return createPortal(
     <div
@@ -171,7 +171,15 @@ export function Modal({
       <div
         ref={panelRef}
         onClick={(e) => e.stopPropagation()}
-        className={`w-full ${sizeClass} max-w-[calc(100vw-0px)] sm:max-w-[calc(100vw-32px)] max-h-[88vh] flex flex-col bg-surface border border-border-default rounded-t-[24px] sm:rounded-[24px] shadow-card-hover overflow-hidden ui-sheet-up sm:ui-modal-in ${className}`}
+        style={
+          maxWidth
+            ? undefined
+            : {
+                '--modal-w': modalWidth,
+                width: 'min(calc(100vw - 32px), var(--modal-w))',
+              }
+        }
+        className={`${maxWidth ? `w-full ${maxWidth}` : ''} max-sm:!w-full mx-auto max-h-[88vh] flex flex-col bg-surface border border-border-default rounded-t-[24px] sm:rounded-[24px] shadow-card-hover overflow-hidden ui-sheet-up sm:ui-modal-in ${className}`}
       >
         {/* Mobile drag handle */}
         <div className="sm:hidden pt-2.5 pb-1 flex justify-center shrink-0">

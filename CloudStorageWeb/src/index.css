@@ -77,6 +77,7 @@
     --bg-row-hover: #F5F8FC;
 
     --border-default: #E8ECF3;
+    --border-strong: #CBD2DC;
     --border-sidebar: #E5E9F2;
     --border-topbar: #E5E9F2;
     --border-row: #E9EDF3;
@@ -152,6 +153,7 @@
     --bg-row-hover: #181D28;
 
     --border-default: #252B38;
+    --border-strong: #374151;
     --border-sidebar: #1F2430;
     --border-topbar: #1F2430;
     --border-row: #1F2430;
@@ -195,14 +197,14 @@
   }
 
   html {
-    font-size: 90%;
+    font-size: 81.25%;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 
   body {
     font-family: var(--font-sans);
-    font-size: 1rem;
+    font-size: 1.0769rem;
     background-color: var(--bg-app);
     background-image: var(--bg-app-gradient);
     background-attachment: fixed;

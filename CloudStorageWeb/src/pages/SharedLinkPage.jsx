@@ -447,7 +447,18 @@ export default function SharedLinkPage() {
           <img src="/logo.png" alt="MyStor" className="w-8 h-8 rounded-control object-contain" />
           <div>
             <div className="text-sm font-semibold text-primary leading-tight">MyStor</div>
-            <div className="text-[11px] text-muted">Developed by MSPK Apps • Shared {type === 'folder' ? 'Folder' : 'File'}</div>
+            <div className="text-[11px] text-muted">
+              Developed by{' '}
+              <a
+                href="https://mspkapps.in"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-accent-text hover:underline no-underline font-medium"
+              >
+                MSPK Apps
+              </a>{' '}
+              • Shared {type === 'folder' ? 'Folder' : 'File'}
+            </div>
           </div>
         </div>
         <div className="flex items-center gap-2">

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { AppLayout } from '../components/layout/AppLayout.jsx';
 import { workspacesApi } from '../api/workspaces.js';
@@ -427,7 +427,18 @@ function ACLDrawer({ workspaceId, item, itemType, onClose, currentUserEmail }) {
 export default function FileBrowserPage() {
   const { id: workspaceId } = useParams();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
+
+  const folderParam = searchParams.get('folder');
+
+  useEffect(() => {
+    if (workspaceId) {
+      try {
+        localStorage.setItem('mystor_selected_workspace_id', String(workspaceId));
+      } catch {}
+    }
+  }, [workspaceId]);
 
   const [workspace,       setWorkspace]       = useState(null);
   const [folders,         setFolders]         = useState([]);
@@ -542,14 +553,71 @@ export default function FileBrowserPage() {
     setDevices(devRes.data?.data || []);
     setDevicesLoading(false);
 
-    // For group-only members/admins, automatically enter their group's root folder as their root
-    if (ws?.is_group_only) {
+    // Sync folder from URL ?folder= param
+    if (folderParam) {
+      const match = loadedFolders.find(f => String(f.id) === String(folderParam));
+      if (match) setSelectedFolder(match);
+    } else if (ws?.is_group_only) {
       const rootFolders = loadedFolders.filter(f => !f.parent_folder_id);
       if (rootFolders.length === 1) {
         setSelectedFolder(prev => prev || rootFolders[0]);
       }
     }
-  }, [workspaceId]);
+  }, [workspaceId, folderParam]);
+
+  const openFolder = useCallback((folder) => {
+    setSelectedFolder(folder || null);
+    setSelectedFiles(new Set());
+    setSelectedFolders(new Set());
+    if (folder) {
+      setSearchParams({ folder: String(folder.id) });
+    } else {
+      setSearchParams({});
+    }
+  }, [setSearchParams]);
+
+  // Keep selectedFolder synced when browser Back/Forward changes ?folder=
+  useEffect(() => {
+    if (!folders.length) return;
+    if (!folderParam) {
+      if (!(workspace?.is_group_only && folders.filter(f => !f.parent_folder_id).length === 1)) {
+        setSelectedFolder(null);
+      }
+    } else {
+      const match = folders.find(f => String(f.id) === String(folderParam));
+      if (match && match.id !== selectedFolder?.id) {
+        setSelectedFolder(match);
+      }
+    }
+  }, [folderParam, folders, workspace?.is_group_only, selectedFolder?.id]);
+
+  // Keyboard shortcuts: Alt+Left (back), Alt+Up or Backspace (up one level)
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      const tag = document.activeElement?.tagName;
+      const isEditable =
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        document.activeElement?.isContentEditable;
+      if (isEditable) return;
+
+      if (e.altKey && e.key === 'ArrowLeft') {
+        e.preventDefault();
+        navigate(-1);
+      } else if ((e.altKey && e.key === 'ArrowUp') || e.key === 'Backspace') {
+        if (selectedFolder) {
+          e.preventDefault();
+          const parent = selectedFolder.parent_folder_id
+            ? folders.find(f => f.id === selectedFolder.parent_folder_id) || null
+            : null;
+          openFolder(parent);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [navigate, selectedFolder, folders, openFolder]);
 
   const isDeviceOnline = (d) => {
     if (d.status !== 'ONLINE') return false;
@@ -910,16 +978,32 @@ export default function FileBrowserPage() {
   const totalBytesSize = sortedFiles.reduce((acc, f) => acc + (Number(f.file_size) || 0), 0);
   const totalSelectedCount = selectedFiles.size + selectedFolders.size;
 
+  const selectableFilesCount = sortedFiles.filter(f => isOwner || f.accessLevel === 'FULL').length;
+  const selectableFoldersCount = currentSubfolders.filter(f => isOwner || f.accessLevel === 'FULL').length;
+  const totalSelectableCount = selectableFilesCount + selectableFoldersCount;
+  const allSelected = totalSelectableCount > 0 && totalSelectedCount === totalSelectableCount;
+  const someSelected = totalSelectedCount > 0 && !allSelected;
+
+  const parentFolder = selectedFolder
+    ? (selectedFolder.parent_folder_id
+        ? folders.find(f => f.id === selectedFolder.parent_folder_id) || null
+        : null)
+    : null;
+  const canGoUp = Boolean(
+    selectedFolder &&
+    !(workspace?.is_group_only && folders.filter(f => !f.parent_folder_id).length === 1 && !selectedFolder.parent_folder_id)
+  );
+
   const topbarBreadcrumbs = [
     { label: 'Workspaces', path: '/dashboard' },
     { label: workspace?.name || 'Workspace', path: `/workspaces/${workspaceId}` },
     {
       label: 'Files',
-      onClick: selectedFolder ? () => setSelectedFolder(null) : undefined,
+      onClick: selectedFolder ? () => openFolder(null) : undefined,
     },
     ...folderPath.map((f, idx) => ({
       label: f.name,
-      onClick: idx < folderPath.length - 1 ? () => setSelectedFolder(f) : undefined,
+      onClick: idx < folderPath.length - 1 ? () => openFolder(f) : undefined,
     })),
   ];
 
@@ -927,7 +1011,7 @@ export default function FileBrowserPage() {
     <AppLayout
       active="/workspaces"
       title="File Browser"
-      subtitle={`${workspace?.name || 'Workspace'} · ${totalItemsCount} items · ${formatBytes(totalBytesSize)}`}
+      subtitle={`${selectedFolder ? selectedFolder.name : (workspace?.name || 'Workspace')} · ${totalItemsCount} items · ${formatBytes(totalBytesSize)}`}
       breadcrumbs={topbarBreadcrumbs}
       actions={
         (!workspace?.is_group_only || !!selectedFolder) ? (
@@ -1079,6 +1163,114 @@ export default function FileBrowserPage() {
             </div>
           )}
 
+          {/* Path Bar Row (Back, Up, Full Breadcrumb with middle ellipsis) */}
+          <div className="px-5 py-2.5 border-b border-border-row bg-subtle/60 flex items-center gap-2 min-w-0 overflow-hidden">
+            <div className="flex items-center gap-1 shrink-0">
+              <Tooltip content="Back (Alt+Left)">
+                <IconButton
+                  label="Back"
+                  size="sm"
+                  onClick={() => navigate(-1)}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="m15 18-6-6 6-6" />
+                  </svg>
+                </IconButton>
+              </Tooltip>
+              <Tooltip content={canGoUp ? `Back to ${parentFolder ? parentFolder.name : (workspace?.name || 'root')}` : 'At workspace root'}>
+                <IconButton
+                  label="Up one level"
+                  size="sm"
+                  disabled={!canGoUp}
+                  onClick={() => canGoUp && openFolder(parentFolder)}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="m18 15-6-6-6 6" />
+                  </svg>
+                </IconButton>
+              </Tooltip>
+            </div>
+
+            <div className="h-4 w-px bg-border-default shrink-0" />
+
+            <nav aria-label="Folder path" className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden text-[0.875rem]">
+              {!(workspace?.is_group_only && folders.filter(f => !f.parent_folder_id).length === 1) && (
+                <button
+                  type="button"
+                  onClick={() => openFolder(null)}
+                  className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-transparent border-none cursor-pointer ui-transition shrink-0 ${
+                    !selectedFolder
+                      ? 'font-semibold text-primary cursor-default'
+                      : 'text-secondary hover:text-primary hover:bg-surface-hover'
+                  }`}
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+                    <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                    <polyline points="9 22 9 12 15 12 15 22" />
+                  </svg>
+                  <span className="max-w-[10rem] truncate">{workspace?.name || 'Workspace'}</span>
+                </button>
+              )}
+
+              {(() => {
+                if (folderPath.length === 0) return null;
+                const collapseMiddle = folderPath.length > 3;
+                const middleItems = collapseMiddle ? folderPath.slice(0, folderPath.length - 2) : [];
+                const visibleItems = collapseMiddle ? folderPath.slice(folderPath.length - 2) : folderPath;
+
+                return (
+                  <>
+                    {collapseMiddle && (
+                      <>
+                        <span className="text-muted shrink-0">›</span>
+                        <Menu
+                          align="left"
+                          width={210}
+                          trigger={
+                            <button
+                              type="button"
+                              aria-label="Show parent folders"
+                              className="px-2 py-1 rounded-md text-secondary hover:text-primary hover:bg-surface-hover bg-transparent border-none cursor-pointer ui-transition"
+                            >
+                              …
+                            </button>
+                          }
+                          items={middleItems.map(mf => ({
+                            label: mf.name,
+                            icon: <FolderIcon />,
+                            onClick: () => openFolder(mf),
+                          }))}
+                        />
+                      </>
+                    )}
+                    {visibleItems.map((f, idx) => {
+                      const isLast = idx === visibleItems.length - 1;
+                      return (
+                        <React.Fragment key={f.id}>
+                          <span className="text-muted shrink-0">›</span>
+                          {isLast ? (
+                            <span className="px-2 py-1 font-semibold text-primary truncate" title={f.name}>
+                              {f.name}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => openFolder(f)}
+                              className="px-2 py-1 rounded-md text-secondary hover:text-primary hover:bg-surface-hover bg-transparent border-none cursor-pointer truncate max-w-[12rem] ui-transition"
+                              title={f.name}
+                            >
+                              {f.name}
+                            </button>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
+                  </>
+                );
+              })()}
+            </nav>
+          </div>
+
           {/* Quick Access Row (inside Card, 40px chips) */}
           {!loading && searchResults === null && currentSubfolders.length > 0 && (
             <div className="px-5 py-3 border-b border-border-row bg-subtle/40 flex items-center gap-3 overflow-x-auto">
@@ -1090,7 +1282,7 @@ export default function FileBrowserPage() {
                   <button
                     key={`qa-${f.id}`}
                     type="button"
-                    onClick={() => setSelectedFolder(f)}
+                    onClick={() => openFolder(f)}
                     className="h-10 px-3.5 rounded-[0.625rem] bg-surface hover:bg-surface-hover border border-border-default hover:border-accent/40 inline-flex items-center gap-2 text-[0.875rem] font-medium text-primary whitespace-nowrap ui-transition cursor-pointer shrink-0"
                   >
                     <span className="text-accent-text inline-flex shrink-0"><FolderIcon /></span>
@@ -1155,23 +1347,23 @@ export default function FileBrowserPage() {
               </div>
             </div>
           ) : (
-            <div className="px-5 py-3 border-b border-border-default bg-surface flex items-center gap-3 max-[700px]:flex-wrap">
+            <div className="px-5 py-3 border-b border-border-default bg-surface flex items-center gap-3 w-full min-w-0 max-[720px]:flex-wrap">
               <SearchInput
                 placeholder="Search files…"
                 shortcut="⌘K"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
-                className="w-full min-[700px]:flex-1 min-[700px]:max-w-[420px]"
+                className="w-full min-[720px]:flex-1 min-w-0 min-[720px]:max-w-[420px]"
               />
 
-              <div className="hidden min-[700px]:block flex-1" />
+              <div className="hidden min-[720px]:block flex-1" />
 
-              <div className="flex items-center gap-2.5 shrink-0 ml-auto min-[700px]:ml-0">
+              <div className="flex items-center gap-2.5 shrink-0 ml-auto min-[720px]:ml-0">
                 <Select
                   value={sortBy}
                   onChange={e => setSortBy(e.target.value)}
                   aria-label="Sort files"
-                  className="w-[140px] h-10 text-[0.875rem] shrink-0"
+                  className="!w-auto max-w-[150px] h-10 text-[0.875rem] shrink-0"
                 >
                   <option value="name">Sort: Name</option>
                   <option value="size">Sort: Size</option>
@@ -1432,7 +1624,7 @@ export default function FileBrowserPage() {
                       key={`g-folder-${f.id}`}
                       hover
                       padding="p-4"
-                      onClick={() => setSelectedFolder(f)}
+                      onClick={() => openFolder(f)}
                       onContextMenu={(e) => {
                         if (!folderMenuItems.length) return;
                         e.preventDefault();
@@ -1593,13 +1785,10 @@ export default function FileBrowserPage() {
                 <table className="w-full text-left border-collapse">
                   <thead className="sticky top-0 z-10 bg-table-header border-b border-border-default">
                     <tr className="h-12 text-muted font-semibold uppercase tracking-wider text-[0.75rem]">
-                      <th className="w-12 px-5 py-3">
+                      <th className="w-12 px-3 py-3 text-center">
                         <Checkbox
-                          checked={
-                            totalItemsCount > 0 &&
-                            selectedFiles.size === sortedFiles.filter(f => isOwner || f.accessLevel === 'FULL').length &&
-                            selectedFolders.size === currentSubfolders.filter(f => isOwner || f.accessLevel === 'FULL').length
-                          }
+                          checked={allSelected}
+                          indeterminate={someSelected}
                           onChange={toggleAllSelection}
                         />
                       </th>
@@ -1651,7 +1840,15 @@ export default function FileBrowserPage() {
                       return (
                         <tr
                           key={`folder-${f.id}`}
-                          onClick={() => setSelectedFolder(f)}
+                          tabIndex={0}
+                          onClick={() => openFolder(f)}
+                          onDoubleClick={() => openFolder(f)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              openFolder(f);
+                            }
+                          }}
                           onContextMenu={(e) => {
                             if (!folderMenuItems.length) return;
                             e.preventDefault();
@@ -1661,7 +1858,7 @@ export default function FileBrowserPage() {
                             selectedFolders.has(f.id) ? 'bg-accent-soft/45' : 'hover:bg-row-hover'
                           }`}
                         >
-                          <td className="px-5 py-2.5" onClick={e => e.stopPropagation()}>
+                          <td className="w-12 px-3 py-2.5 text-center" onClick={e => e.stopPropagation()}>
                             {(isOwner || f.accessLevel === 'FULL') && (
                               <Checkbox
                                 checked={selectedFolders.has(f.id)}
@@ -1771,7 +1968,7 @@ export default function FileBrowserPage() {
                             selectedFiles.has(f.id) ? 'bg-accent-soft/45' : 'hover:bg-row-hover'
                           }`}
                         >
-                          <td className="px-5 py-2.5">
+                          <td className="w-12 px-3 py-2.5 text-center">
                             {(isOwner || f.accessLevel === 'FULL') && (
                               <Checkbox
                                 checked={selectedFiles.has(f.id)}

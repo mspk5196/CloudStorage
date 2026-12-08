@@ -637,7 +637,17 @@ export default function SettingsPage() {
       {/* Branding Footer */}
       <div className="flex items-center justify-center gap-2.5 pt-4 pb-2 text-muted text-xs">
         <img src="/logo.png" alt="MyStor" className="w-6 h-6 rounded-md" />
-        <span><strong className="text-primary">MyStor</strong> • Developed by <strong>MSPK Apps</strong></span>
+        <span>
+          <strong className="text-primary">MyStor</strong> • Developed by{' '}
+          <a
+            href="https://mspkapps.in"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-accent-text hover:underline no-underline font-semibold"
+          >
+            MSPK Apps
+          </a>
+        </span>
       </div>
 
       {/* MFA Setup Modal */}

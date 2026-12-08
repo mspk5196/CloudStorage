@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { ThemeToggle } from './ThemeToggle.jsx';
 import { IconButton } from './Button.jsx';
+import { Tooltip } from './Display.jsx';
 import { AppFooter, useScrolled } from './BrandLogo.jsx';
 
 export function Container({ maxWidth = 1400, className = '', children }) {
@@ -100,11 +101,14 @@ export function SidebarItem({
   active = false,
   ancestor = false,
   collapsed = false,
+  dot = false,
   badge,
   rightSlot,
 }) {
-  const baseCls = `group relative flex items-center gap-2.5 h-[2.625rem] rounded-control text-[0.9375rem] font-medium ui-transition ui-focus-ring no-underline cursor-pointer active:scale-[0.98] ${
-    collapsed ? 'justify-center px-0' : 'px-3 hover:translate-x-[2px]'
+  const baseCls = `group relative flex items-center rounded-control text-[0.9375rem] font-medium ui-transition ui-focus-ring no-underline cursor-pointer active:scale-[0.98] ${
+    collapsed
+      ? 'w-11 h-11 mx-auto justify-center p-0'
+      : 'w-full gap-2.5 h-[2.625rem] px-3 hover:translate-x-[2px]'
   } ${
     active
       ? 'bg-accent/[0.14] text-accent-text font-semibold ring-1 ring-inset ring-accent/20'
@@ -118,12 +122,12 @@ export function SidebarItem({
       {active && (
         <span
           aria-hidden="true"
-          className="absolute left-1 top-2 bottom-2 w-[3px] rounded-full bg-accent ui-transition"
+          className="absolute left-1 top-2.5 bottom-2.5 w-[3px] rounded-full bg-accent ui-transition"
         />
       )}
       {icon && (
         <span
-          className={`shrink-0 flex items-center ui-transition [&>svg]:w-5 [&>svg]:h-5 ${
+          className={`relative shrink-0 flex items-center justify-center ui-transition [&>svg]:w-5 [&>svg]:h-5 ${
             active
               ? 'text-accent-text scale-105'
               : ancestor
@@ -132,6 +136,12 @@ export function SidebarItem({
           }`}
         >
           {icon}
+          {collapsed && dot && (
+            <span
+              aria-hidden="true"
+              className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-accent ring-2 ring-sidebar"
+            />
+          )}
         </span>
       )}
       {!collapsed && (
@@ -144,29 +154,36 @@ export function SidebarItem({
     </>
   );
 
-  if (to) {
-    return (
-      <Link
-        to={to}
-        title={collapsed ? label : undefined}
-        aria-current={active ? 'page' : undefined}
-        className={baseCls}
-      >
-        {content}
-      </Link>
-    );
-  }
-  return (
+  const el = to ? (
+    <Link
+      to={to}
+      aria-label={collapsed ? label : undefined}
+      aria-current={active ? 'page' : undefined}
+      className={baseCls}
+    >
+      {content}
+    </Link>
+  ) : (
     <button
       type="button"
       onClick={onClick}
-      title={collapsed ? label : undefined}
+      aria-label={collapsed ? label : undefined}
       aria-current={active ? 'page' : undefined}
-      className={`w-full border-none bg-transparent ${baseCls}`}
+      className={`border-none bg-transparent ${baseCls}`}
     >
       {content}
     </button>
   );
+
+  if (collapsed && label) {
+    return (
+      <div className="flex justify-center">
+        <Tooltip content={label}>{el}</Tooltip>
+      </div>
+    );
+  }
+
+  return el;
 }
 
 export function Sidebar({
@@ -189,25 +206,25 @@ export function Sidebar({
 
       <aside
         className={`fixed lg:sticky top-0 left-0 z-50 h-screen flex flex-col shrink-0 bg-sidebar border-r border-border-sidebar select-none ui-transition ${
-          collapsed ? 'w-[4.75rem]' : 'w-[17.5rem]'
+          collapsed ? 'w-[76px]' : 'w-[17.5rem]'
         } ${mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
       >
         {header && (
-          <div className="h-[4.5rem] px-4 border-b border-border-sidebar flex items-center justify-between shrink-0">
+          <div className={`h-[4.5rem] border-b border-border-sidebar flex items-center shrink-0 ${collapsed ? 'justify-center px-0' : 'justify-between px-4'}`}>
             {header}
           </div>
         )}
 
         {primaryAction && (
-          <div className="px-3.5 pt-4 pb-1 shrink-0">{primaryAction}</div>
+          <div className={`pt-4 pb-1 shrink-0 ${collapsed ? 'px-2 flex justify-center' : 'px-3.5'}`}>{primaryAction}</div>
         )}
 
-        <div className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-4">
+        <div className={`flex-1 overflow-y-auto overflow-x-hidden py-4 ${collapsed ? 'px-0' : 'px-3'}`}>
           {children}
         </div>
 
         {footer && (
-          <div className="p-3 border-t border-border-sidebar shrink-0">
+          <div className={`border-t border-border-sidebar shrink-0 ${collapsed ? 'p-2.5 flex justify-center' : 'p-3'}`}>
             {footer}
           </div>
         )}

@@ -11,6 +11,7 @@ import {
   IconButton,
   BrandLogo,
   Popover,
+  Tooltip,
 } from '../ui/index.js';
 
 // ── Icons (1.5px stroke) ───────────────────────────────────────────────────
@@ -112,8 +113,36 @@ export default function Sidebar({ active, mobileOpen = false, onMobileClose }) {
     }
   });
   const [wsFilter, setWsFilter] = useState('');
+  const [switcherFilter, setSwitcherFilter] = useState('');
+  const [selectedWsId, setSelectedWsId] = useState(() => {
+    try {
+      return localStorage.getItem('mystor_selected_workspace_id') || '';
+    } catch {
+      return '';
+    }
+  });
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const userMenuRef = useRef(null);
+
+  useEffect(() => {
+    const match = location.pathname.match(/^\/workspaces\/([^/]+)/);
+    if (match && match[1]) {
+      setSelectedWsId(match[1]);
+      try {
+        localStorage.setItem('mystor_selected_workspace_id', match[1]);
+      } catch {}
+    }
+  }, [location.pathname]);
+
+  const selectWorkspace = (ws) => {
+    const idStr = String(ws.id);
+    setSelectedWsId(idStr);
+    try {
+      localStorage.setItem('mystor_selected_workspace_id', idStr);
+    } catch {}
+    navigate(ws.is_group_only ? `/workspaces/${ws.id}` : `/workspaces/${ws.id}/files`);
+    onMobileClose?.();
+  };
 
   useEffect(() => {
     if (location.pathname.startsWith('/workspaces/')) {
@@ -284,9 +313,165 @@ export default function Sidebar({ active, mobileOpen = false, onMobileClose }) {
     </div>
   );
 
+  const selectedWs = workspaces.find(w => String(w.id) === String(selectedWsId)) || null;
+
+  const switcherContent = (close) => {
+    const list = workspaces.filter(w =>
+      (w.name || '').toLowerCase().includes(switcherFilter.trim().toLowerCase())
+    );
+    return (
+      <div className="w-64 space-y-2">
+        <div className="flex items-center justify-between px-1">
+          <span className="text-[0.75rem] font-semibold uppercase tracking-wider text-muted">
+            Switch Workspace
+          </span>
+          <span className="text-[0.75rem] text-muted tabular-nums">{workspaces.length}</span>
+        </div>
+        {workspaces.length > 5 && (
+          <input
+            type="text"
+            value={switcherFilter}
+            onChange={(e) => setSwitcherFilter(e.target.value)}
+            placeholder="Search workspaces…"
+            className="w-full h-8 px-2.5 rounded-lg bg-input border border-border-default text-xs text-primary placeholder:text-muted ui-focus-input"
+          />
+        )}
+        <div className="max-h-60 overflow-y-auto space-y-1">
+          {list.length === 0 ? (
+            <div className="px-2 py-3 text-center text-xs text-muted">No workspaces found</div>
+          ) : (
+            list.map(ws => {
+              const isSel = selectedWs && String(selectedWs.id) === String(ws.id);
+              return (
+                <button
+                  key={ws.id}
+                  type="button"
+                  onClick={() => {
+                    close();
+                    setSwitcherFilter('');
+                    selectWorkspace(ws);
+                  }}
+                  className={`w-full px-2.5 py-2 rounded-lg text-left flex items-center justify-between gap-2 border cursor-pointer ui-transition ${
+                    isSel
+                      ? 'bg-accent/[0.12] border-accent/25 text-accent-text font-semibold'
+                      : 'bg-transparent border-transparent text-primary hover:bg-row-hover'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-6 h-6 rounded-md bg-accent-soft text-accent-text text-xs font-bold flex items-center justify-center shrink-0">
+                      {(ws.name || 'W')[0].toUpperCase()}
+                    </span>
+                    <span className="truncate text-[0.875rem]">{ws.name}</span>
+                  </span>
+                  <span className="flex items-center gap-1.5 shrink-0">
+                    <span className={`w-2 h-2 rounded-full ${ws.status === 'OFFLINE' ? 'bg-muted' : 'bg-success'}`} />
+                    {isSel && (
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                        <polyline points="20 6 9 17 4 12" />
+                      </svg>
+                    )}
+                  </span>
+                </button>
+              );
+            })
+          )}
+        </div>
+        <div className="pt-1.5 border-t border-border-row">
+          <button
+            type="button"
+            onClick={() => {
+              close();
+              navigate('/dashboard?create=1');
+              onMobileClose?.();
+            }}
+            className="w-full px-2.5 py-2 rounded-lg text-left text-[0.8125rem] font-semibold text-accent-text hover:bg-accent-soft bg-transparent border-none cursor-pointer ui-transition flex items-center gap-2"
+          >
+            <span>+ Create workspace</span>
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  const workspaceSwitcher = collapsed ? (
+    <Popover
+      align="left"
+      className="w-full flex justify-center"
+      trigger={
+        <Tooltip content={selectedWs ? `Workspace: ${selectedWs.name}` : 'Select a workspace'}>
+          <button
+            type="button"
+            aria-label={selectedWs ? `Switch workspace (${selectedWs.name})` : 'Select a workspace'}
+            className={`w-11 h-11 mx-auto rounded-control flex items-center justify-center border ui-transition ui-focus-ring cursor-pointer ${
+              selectedWs
+                ? 'bg-accent-soft border-accent/25 text-accent-text font-bold'
+                : 'bg-transparent border-dashed border-border-default text-muted hover:text-primary hover:border-accent/40'
+            }`}
+          >
+            {selectedWs ? (
+              <span className="text-sm font-bold">{(selectedWs.name || 'W')[0].toUpperCase()}</span>
+            ) : (
+              <FolderIcon />
+            )}
+          </button>
+        </Tooltip>
+      }
+      content={switcherContent}
+    />
+  ) : (
+    <Popover
+      align="left"
+      className="w-full block"
+      trigger={
+        selectedWs ? (
+          <button
+            type="button"
+            className="w-full p-2.5 rounded-[0.875rem] bg-surface hover:bg-surface-hover border border-border-default flex items-center justify-between gap-2.5 text-left cursor-pointer ui-transition ui-focus-ring"
+          >
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <div className="w-8 h-8 rounded-lg bg-accent-soft text-accent-text font-bold text-sm flex items-center justify-center shrink-0">
+                {(selectedWs.name || 'W')[0].toUpperCase()}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-[0.875rem] font-semibold text-primary truncate">
+                    {selectedWs.name}
+                  </span>
+                  <span className={`w-2 h-2 rounded-full shrink-0 ${selectedWs.status === 'OFFLINE' ? 'bg-muted' : 'bg-success'}`} />
+                </div>
+                <div className="text-[0.75rem] text-muted truncate">
+                  {selectedWs.is_group_only ? 'Group Access' : (selectedWs.role || 'Active Workspace')}
+                </div>
+              </div>
+            </div>
+            <svg className="w-4 h-4 text-muted shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+              <polyline points="7 15 12 20 17 15" />
+              <polyline points="7 9 12 4 17 9" />
+            </svg>
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="w-full p-2.5 rounded-[0.875rem] bg-transparent hover:bg-surface-hover border border-dashed border-border-default flex items-center justify-between gap-2.5 text-left cursor-pointer ui-transition ui-focus-ring"
+          >
+            <div className="min-w-0">
+              <div className="text-[0.8125rem] font-semibold text-secondary truncate">No workspace selected</div>
+              <div className="text-[0.75rem] text-muted truncate">Select a workspace</div>
+            </div>
+            <svg className="w-4 h-4 text-muted shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+              <polyline points="6 9 12 15 18 9" />
+            </svg>
+          </button>
+        )
+      }
+      content={switcherContent}
+    />
+  );
+
   return (
     <UISidebar
       header={header}
+      primaryAction={workspaceSwitcher}
       footer={footer}
       collapsed={collapsed}
       mobileOpen={mobileOpen}
@@ -319,12 +504,14 @@ export default function Sidebar({ active, mobileOpen = false, onMobileClose }) {
                     <Popover
                       key={item.path}
                       align="left"
+                      className="w-full flex justify-center"
                       trigger={
                         <SidebarItem
                           icon={item.icon}
                           label={item.label}
                           active={currentPath === '/workspaces'}
                           ancestor={insideWorkspace}
+                          dot={Boolean(selectedWs)}
                           collapsed={collapsed}
                         />
                       }
@@ -461,6 +648,7 @@ export default function Sidebar({ active, mobileOpen = false, onMobileClose }) {
                               const trashPath = `/workspaces/${ws.id}/trash`;
                               const progressPath = `/workspaces/${ws.id}/progress`;
                               const isWsActive = currentPath.includes(`/workspaces/${ws.id}`);
+                              const isSelectedWs = selectedWs && String(selectedWs.id) === String(ws.id);
                               const isFilesActive = currentPath.startsWith(filesPath);
                               const isManageActive =
                                 currentPath === managePath ||
@@ -479,19 +667,32 @@ export default function Sidebar({ active, mobileOpen = false, onMobileClose }) {
                                 <div
                                   key={ws.id}
                                   className={`space-y-0.5 rounded-xl ui-transition ${
-                                    isWsActive ? 'bg-subtle/90 border border-border-default p-1.5' : 'px-1 py-0.5'
+                                    isWsActive || isSelectedWs
+                                      ? 'bg-accent/[0.08] border border-accent/25 p-1.5'
+                                      : 'px-1 py-0.5'
                                   }`}
                                 >
-                                  <div className="flex items-center justify-between gap-2 px-2 py-1 text-[0.8125rem] font-semibold text-primary">
+                                  <div className="flex items-center justify-between gap-2 px-2 py-1 text-[0.8125rem] font-semibold">
                                     <span className="inline-flex items-center gap-2 min-w-0">
                                       <span className="w-6 h-6 rounded-md bg-accent-soft text-accent-text text-[0.75rem] font-bold flex items-center justify-center shrink-0">
                                         {(ws.name || 'W')[0].toUpperCase()}
                                       </span>
-                                      <span className="truncate" title={ws.name}>
+                                      <span
+                                        className={`truncate ${isSelectedWs ? 'text-accent-text' : 'text-primary'}`}
+                                        title={ws.name}
+                                      >
                                         {ws.name}
                                       </span>
                                     </span>
                                     <span className="inline-flex items-center gap-1.5 shrink-0">
+                                      {isSelectedWs && (
+                                        <span className="inline-flex items-center gap-1 text-[0.625rem] font-semibold text-accent-text uppercase tracking-wider">
+                                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                                            <polyline points="20 6 9 17 4 12" />
+                                          </svg>
+                                          Selected
+                                        </span>
+                                      )}
                                       {ws.is_group_only && (
                                         <Badge variant="info" className="px-1.5 py-0 text-[0.625rem]">
                                           Group

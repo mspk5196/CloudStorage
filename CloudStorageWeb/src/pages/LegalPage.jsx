@@ -13,7 +13,17 @@ export default function LegalPage({ type = 'privacy' }) {
         <Card padding="p-7 sm:p-10" className="space-y-6">
           <div className="space-y-2 border-b border-border-row pb-5">
             <h1 className="text-3xl font-bold text-primary tracking-[-0.01em] m-0">{title}</h1>
-            <p className="text-sm text-muted m-0">MyStor · Developed by MSPK Apps</p>
+            <p className="text-sm text-muted m-0">
+              MyStor · Developed by{' '}
+              <a
+                href="https://mspkapps.in"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-accent-text hover:underline no-underline font-medium"
+              >
+                MSPK Apps
+              </a>
+            </p>
           </div>
 
           {isPrivacy ? (
@@ -37,7 +47,16 @@ export default function LegalPage({ type = 'privacy' }) {
                 You retain full ownership and responsibility for all files stored on your connected devices and for managing workspace permissions, shared links, and backup codes.
               </p>
               <p>
-                MyStor is provided by MSPK Apps on an as-is basis without warranties of any kind.
+                MyStor is provided by{' '}
+                <a
+                  href="https://mspkapps.in"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-accent-text hover:underline no-underline font-medium"
+                >
+                  MSPK Apps
+                </a>{' '}
+                on an as-is basis without warranties of any kind.
               </p>
             </div>
           )}

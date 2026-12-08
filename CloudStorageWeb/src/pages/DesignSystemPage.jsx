@@ -29,8 +29,10 @@ import {
   Skeleton,
   DataTable,
   Modal,
+  Drawer,
   ConfirmDialog,
   Dropdown,
+  Menu,
   Popover,
   Toast,
   BrandLogo,
@@ -50,6 +52,9 @@ export default function DesignSystemPage() {
   const [switchVal, setSwitchVal] = useState(true);
   const [selectedRows, setSelectedRows] = useState([]);
   const [modalOpen, setModalOpen] = useState(false);
+  const [modalSize, setModalSize] = useState('md');
+  const [longModalOpen, setLongModalOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const sampleRows = [
@@ -310,11 +315,116 @@ export default function DesignSystemPage() {
             </div>
           </Card>
         </div>
+
+        {/* Portal Overlays, Menu Flip & States */}
+        <Card className="space-y-4">
+          <h2 className="text-base font-semibold text-primary m-0">Portal Overlays, Modal Sizes &amp; Collision States</h2>
+          <div className="flex flex-wrap items-center gap-3">
+            {['sm', 'md', 'lg', 'xl'].map((sz) => (
+              <Button key={sz} size="sm" variant="secondary" onClick={() => { setModalSize(sz); setModalOpen(true); }}>
+                Modal {sz.toUpperCase()}
+              </Button>
+            ))}
+            <Button size="sm" variant="secondary" onClick={() => setLongModalOpen(true)}>
+              Long Content Modal
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => setDrawerOpen(true)}>
+              Open Drawer
+            </Button>
+            <Menu
+              header={{ title: 'Quarterly Report.pdf', subtitle: '2.4 MB' }}
+              trigger={<Button size="sm" variant="secondary">File Menu (Auto-Flip) ▾</Button>}
+              items={[
+                { label: 'Preview', onClick: () => {} },
+                { label: 'Download', onClick: () => {} },
+                { label: 'Permissions & Share', onClick: () => {} },
+                { label: 'Rename', onClick: () => {} },
+                { divider: true },
+                { label: 'Delete', danger: true, onClick: () => {} },
+              ]}
+            />
+          </div>
+          <div className="p-3 rounded-control bg-pill-danger-bg border border-danger text-pill-danger-text text-xs font-medium">
+            Error state banner example — styled with theme tokens.
+          </div>
+        </Card>
+
+        {/* Checkbox States, PathBar, SidebarItem (Expanded & Rail) & WorkspaceSwitcher */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <Card className="space-y-4">
+            <h2 className="text-base font-semibold text-primary m-0">Custom Checkbox States &amp; PathBar</h2>
+            <div className="flex flex-wrap items-center gap-6">
+              <Checkbox checked={false} onChange={() => {}} label="Unchecked" />
+              <Checkbox checked={true} onChange={() => {}} label="Checked" />
+              <Checkbox checked={false} indeterminate={true} onChange={() => {}} label="Indeterminate" />
+              <Checkbox checked={true} disabled label="Disabled" />
+            </div>
+            <div className="px-3 py-2 rounded-control border border-border-default bg-subtle flex items-center gap-2 text-sm">
+              <span className="text-muted">‹</span>
+              <span className="text-muted">⌃</span>
+              <span className="text-secondary">Primary Storage</span>
+              <span className="text-muted">›</span>
+              <span className="text-secondary">…</span>
+              <span className="text-muted">›</span>
+              <span className="font-semibold text-primary">Invoices</span>
+            </div>
+          </Card>
+
+          <Card className="space-y-4">
+            <h2 className="text-base font-semibold text-primary m-0">SidebarItem (Expanded / Rail) &amp; Switcher</h2>
+            <div className="flex items-start gap-4">
+              <div className="w-[76px] p-2 rounded-card bg-sidebar border border-border-sidebar space-y-2">
+                <SidebarItem label="Dashboard" active collapsed icon={<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><rect width="7" height="9" x="3" y="3" rx="1"/></svg>} />
+                <SidebarItem label="Workspaces" dot collapsed icon={<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>} />
+              </div>
+              <div className="flex-1 space-y-2 min-w-0">
+                <div className="p-2.5 rounded-[0.875rem] bg-surface border border-border-default flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-lg bg-accent-soft text-accent-text font-bold text-sm flex items-center justify-center shrink-0">P</div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-primary truncate">Primary Storage</div>
+                      <div className="text-xs text-muted">Active Workspace</div>
+                    </div>
+                  </div>
+                  <span className="text-muted text-xs">⌄</span>
+                </div>
+                <SidebarItem label="Files" active icon={<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>} />
+              </div>
+            </div>
+          </Card>
+        </div>
       </div>
 
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Sample Modal" footer={<Button onClick={() => setModalOpen(false)}>Close</Button>}>
-        <p className="text-sm text-secondary m-0">Modal styled exclusively with theme tokens.</p>
+      <Modal open={modalOpen} onClose={() => setModalOpen(false)} size={modalSize} title={`Sample Modal (${modalSize.toUpperCase()})`} footer={<Button onClick={() => setModalOpen(false)}>Close</Button>}>
+        <p className="text-sm text-secondary m-0">Modal size &quot;{modalSize}&quot; rendered via Portal with --modal-w token.</p>
       </Modal>
+
+      <Modal
+        open={longModalOpen}
+        onClose={() => setLongModalOpen(false)}
+        size="md"
+        title="Long Scrolling Modal"
+        subtitle="Sticky header and footer with independently scrolling body"
+        footer={<Button onClick={() => setLongModalOpen(false)}>Done</Button>}
+      >
+        <div className="space-y-3">
+          {Array.from({ length: 18 }).map((_, i) => (
+            <div key={i} className="p-3 rounded-control bg-subtle border border-border-default text-sm text-secondary">
+              Scrollable item #{i + 1} — tests max-height 88vh and sticky header/footer.
+            </div>
+          ))}
+        </div>
+      </Modal>
+
+      <Drawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        title="Sample Drawer"
+        subtitle="Portal Drawer"
+        footer={<Button onClick={() => setDrawerOpen(false)}>Close</Button>}
+      >
+        <p className="text-sm text-secondary m-0">Drawer rendered via Portal with full-viewport backdrop and focus trap.</p>
+      </Drawer>
 
       <ConfirmDialog
         open={confirmOpen}

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import AppLayout from '../components/layout/AppLayout.jsx';
 import api from '../api/auth.js';
 import { workspacesApi } from '../api/workspaces.js';
@@ -15,6 +15,8 @@ import {
   Checkbox,
   StatusPill,
   Badge,
+  Avatar,
+  BrandLogo,
   SegmentedToggle,
   Skeleton,
   EmptyState,
@@ -82,6 +84,7 @@ export default function FeedbackPage() {
   const [selectedTicket, setSelectedTicket] = useState(null);
   const [threadMessages, setThreadMessages] = useState([]);
   const [loadingThread, setLoadingThread] = useState(false);
+  const [threadError, setThreadError] = useState('');
   const [replyMessage, setReplyMessage] = useState('');
   const [threadAttachment, setThreadAttachment] = useState(null);
   const [sendingReply, setSendingReply] = useState(false);
@@ -89,6 +92,13 @@ export default function FeedbackPage() {
 
   const fileInputRef = useRef(null);
   const threadFileInputRef = useRef(null);
+  const threadEndRef = useRef(null);
+
+  useEffect(() => {
+    if (selectedTicket && !loadingThread) {
+      threadEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [selectedTicket, threadMessages.length, loadingThread]);
 
   useEffect(() => {
     workspacesApi.getAll()
@@ -121,6 +131,7 @@ export default function FeedbackPage() {
     setThreadAttachment(null);
     if (threadFileInputRef.current) threadFileInputRef.current.value = '';
     setReplyError('');
+    setThreadError('');
     setLoadingThread(true);
     try {
       const res = await api.get(`/support/feedback/${ticket.id}/thread`);
@@ -132,6 +143,7 @@ export default function FeedbackPage() {
       }
     } catch (err) {
       console.error('Failed to load ticket thread:', err);
+      setThreadError(err.response?.data?.message || 'Failed to load conversation history.');
     } finally {
       setLoadingThread(false);
     }
@@ -736,36 +748,170 @@ export default function FeedbackPage() {
         <Modal
           isOpen={Boolean(selectedTicket)}
           onClose={() => setSelectedTicket(null)}
+          icon={selectedTicket ? getCategoryMeta(selectedTicket.category).icon : <MessageSquareIcon />}
           title={selectedTicket ? `#${selectedTicket.id} ${selectedTicket.subject}` : ''}
+          subtitle={
+            selectedTicket ? (
+              <span className="inline-flex items-center gap-2 flex-wrap mt-1">
+                <StatusPill
+                  dot
+                  variant={
+                    selectedTicket.status === 'RESOLVED'
+                      ? 'success'
+                      : selectedTicket.status === 'IN_PROGRESS'
+                      ? 'warning'
+                      : selectedTicket.status === 'CLOSED'
+                      ? 'neutral'
+                      : 'info'
+                  }
+                >
+                  {selectedTicket.status || 'OPEN'}
+                </StatusPill>
+                <Badge
+                  variant={
+                    selectedTicket.priority === 'URGENT'
+                      ? 'danger'
+                      : selectedTicket.priority === 'HIGH'
+                      ? 'warning'
+                      : 'neutral'
+                  }
+                >
+                  {selectedTicket.priority || 'NORMAL'}
+                </Badge>
+                <Badge variant="info">{selectedTicket.category?.replace('_', ' ')}</Badge>
+                <span className="text-[0.8125rem] text-muted tabular-nums">
+                  {new Date(selectedTicket.created_at).toLocaleString()}
+                </span>
+              </span>
+            ) : undefined
+          }
           size="lg"
+          footer={
+            selectedTicket && (
+              selectedTicket.status === 'CLOSED' ? (
+                <div className="w-full text-center py-1 text-[0.875rem] text-muted">
+                  This ticket is closed and no longer accepts new replies.
+                </div>
+              ) : (
+                <form onSubmit={handleSendUserReply} className="w-full space-y-2.5 min-w-0">
+                  {replyError && (
+                    <div className="text-[0.8125rem] text-pill-danger-text font-medium">{replyError}</div>
+                  )}
+                  {threadAttachment && (
+                    <div className="flex items-center justify-between bg-accent-soft border border-accent/30 rounded-control px-3 py-1.5 text-[0.8125rem] text-accent-text min-w-0">
+                      <div className="flex items-center gap-1.5 truncate min-w-0">
+                        <PaperclipIcon />
+                        <span className="font-medium truncate">{threadAttachment.name}</span>
+                        <span className="text-[0.75rem] opacity-80 shrink-0 tabular-nums">
+                          ({formatBytes(threadAttachment.size)})
+                        </span>
+                      </div>
+                      <IconButton
+                        label="Remove attachment"
+                        size="sm"
+                        onClick={() => {
+                          setThreadAttachment(null);
+                          if (threadFileInputRef.current) threadFileInputRef.current.value = '';
+                        }}
+                      >
+                        ✕
+                      </IconButton>
+                    </div>
+                  )}
+                  <div className="flex gap-2.5 items-end min-w-0">
+                    <div className="flex-1 relative min-w-0">
+                      <Textarea
+                        rows={2}
+                        value={replyMessage}
+                        onChange={(e) => {
+                          setReplyMessage(e.target.value);
+                          e.target.style.height = 'auto';
+                          e.target.style.height = `${Math.min(140, e.target.scrollHeight)}px`;
+                        }}
+                        onKeyDown={(e) => {
+                          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                            e.preventDefault();
+                            handleSendUserReply(e);
+                          }
+                        }}
+                        placeholder="Type a follow-up reply… (Ctrl+Enter to send)"
+                        className="pr-11 resize-none min-h-[3.25rem] max-h-[8.75rem]"
+                        required
+                      />
+                      <IconButton
+                        label="Attach file to reply"
+                        size="sm"
+                        onClick={() => threadFileInputRef.current?.click()}
+                        className="absolute right-2 bottom-2"
+                      >
+                        <PaperclipIcon />
+                      </IconButton>
+                      <input
+                        type="file"
+                        ref={threadFileInputRef}
+                        onChange={(e) => {
+                          if (e.target.files?.[0]) {
+                            if (e.target.files[0].size > 25 * 1024 * 1024) {
+                              alert('File exceeds 25 MB limit.');
+                              return;
+                            }
+                            setThreadAttachment(e.target.files[0]);
+                          }
+                        }}
+                        className="hidden"
+                      />
+                    </div>
+                    <Button
+                      type="submit"
+                      size="md"
+                      loading={sendingReply}
+                      disabled={sendingReply || !replyMessage.trim()}
+                      className="shrink-0"
+                    >
+                      {sendingReply ? 'Sending…' : 'Send'}
+                    </Button>
+                  </div>
+                </form>
+              )
+            )
+          }
         >
           {selectedTicket && (
-            <div className="flex flex-col max-h-[72vh] space-y-4">
-              <div className="flex items-center justify-between gap-2 pb-2 border-b border-border-default">
-                <p className="text-xs text-secondary m-0">
-                  Submitted on {new Date(selectedTicket.created_at).toLocaleString()}
-                  {selectedTicket.ref_id && ` • Ref: ${selectedTicket.ref_id}`}
-                </p>
-                <StatusPill variant="info">{selectedTicket.category?.replace('_', ' ')}</StatusPill>
+            <div className="space-y-5 min-w-0">
+              {/* Day separator for initial ticket */}
+              <div className="flex items-center gap-3">
+                <div className="flex-1 h-px bg-border-row" />
+                <span className="text-[0.75rem] font-medium text-muted tabular-nums">
+                  {new Date(selectedTicket.created_at).toLocaleDateString(undefined, {
+                    month: 'short',
+                    day: 'numeric',
+                    year: 'numeric',
+                  })}
+                </span>
+                <div className="flex-1 h-px bg-border-row" />
               </div>
 
-              <div className="overflow-y-auto space-y-4 flex-1 pr-1">
-                <div className="bg-subtle p-4 rounded-card border border-border-default space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-primary">Your Initial Request</span>
-                    <span className="text-xs text-muted">{new Date(selectedTicket.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+              {/* Customer Initial Request (right-aligned in accent tint) */}
+              <div className="flex items-end justify-end gap-2.5 min-w-0">
+                <div className="max-w-[82%] bg-accent-soft border border-accent/25 p-4 rounded-2xl rounded-br-xs space-y-2 min-w-0">
+                  <div className="flex items-center justify-between gap-4 text-[0.75rem]">
+                    <span className="font-semibold text-accent-text">You</span>
+                    <span className="text-muted tabular-nums">
+                      {new Date(selectedTicket.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </span>
                   </div>
-                  <p className="text-sm text-primary whitespace-pre-wrap leading-relaxed m-0">
+                  <p className="text-[0.9375rem] text-primary whitespace-pre-wrap break-words leading-relaxed m-0">
                     {selectedTicket.description}
                   </p>
-
                   {selectedTicket.attachment_name && (
-                    <div className="mt-3 pt-3 border-t border-border-default flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-1.5 text-secondary">
+                    <div className="mt-2 pt-2 border-t border-accent/20 flex items-center justify-between gap-2 text-[0.8125rem] min-w-0">
+                      <div className="flex items-center gap-1.5 text-secondary truncate min-w-0">
                         <PaperclipIcon />
-                        <span className="font-medium">{selectedTicket.attachment_name}</span>
+                        <span className="font-medium truncate">{selectedTicket.attachment_name}</span>
                         {selectedTicket.attachment_size && (
-                          <span className="text-[11px] text-muted">({formatBytes(selectedTicket.attachment_size)})</span>
+                          <span className="text-[0.75rem] text-muted shrink-0 tabular-nums">
+                            ({formatBytes(selectedTicket.attachment_size)})
+                          </span>
                         )}
                       </div>
                       <Button
@@ -780,43 +926,93 @@ export default function FeedbackPage() {
                     </div>
                   )}
                 </div>
+                <Avatar name={user?.name || user?.email || 'You'} size="sm" />
+              </div>
 
-                {loadingThread ? (
-                  <div className="text-center py-6 text-xs text-muted">Loading conversation history…</div>
-                ) : threadMessages.length === 0 ? (
-                  <div className="text-center py-6 text-xs text-muted italic">
-                    Our support team is reviewing your ticket. Any updates or responses will appear here and in your email.
-                  </div>
-                ) : (
-                  threadMessages.map((msg) => {
-                    const isAdmin = msg.sender_type === 'ADMIN';
-                    const attachments = typeof msg.attachments === 'string' ? JSON.parse(msg.attachments) : (msg.attachments || []);
-                    return (
-                      <div key={msg.id} className={`flex flex-col ${isAdmin ? 'items-start' : 'items-end'}`}>
-                        <div className={`max-w-lg p-4 rounded-card border text-sm leading-relaxed ${
-                          isAdmin
-                            ? 'bg-accent-soft text-primary border-border-focus'
-                            : 'bg-surface text-primary border-border-default'
-                        }`}>
-                          <div className="flex items-center justify-between gap-4 mb-1 text-[11px] font-semibold">
-                            <span className={isAdmin ? 'text-accent-text' : 'text-secondary'}>
-                              {isAdmin ? '🛡️ MyStor Support Team' : 'You'}
-                            </span>
-                            <span className="text-muted">{new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+              {loadingThread ? (
+                <div className="space-y-3 pt-2">
+                  <Skeleton className="h-20 w-3/4" />
+                  <Skeleton className="h-20 w-3/4 ml-auto" />
+                </div>
+              ) : threadError ? (
+                <div className="p-3.5 rounded-control bg-pill-danger-bg border border-danger text-[0.875rem] text-pill-danger-text">
+                  {threadError}
+                </div>
+              ) : threadMessages.length === 0 ? (
+                <EmptyState
+                  className="min-h-[140px] py-6"
+                  title="No replies yet"
+                  description="Our support team is reviewing your ticket. Any updates or responses will appear here and in your email."
+                />
+              ) : (
+                threadMessages.map((msg, idx) => {
+                  const isAdmin = msg.sender_type === 'ADMIN';
+                  const attachments = typeof msg.attachments === 'string' ? JSON.parse(msg.attachments) : (msg.attachments || []);
+                  const msgDate = new Date(msg.created_at).toLocaleDateString(undefined, {
+                    month: 'short',
+                    day: 'numeric',
+                    year: 'numeric',
+                  });
+                  const prevDate =
+                    idx > 0
+                      ? new Date(threadMessages[idx - 1].created_at).toLocaleDateString(undefined, {
+                          month: 'short',
+                          day: 'numeric',
+                          year: 'numeric',
+                        })
+                      : new Date(selectedTicket.created_at).toLocaleDateString(undefined, {
+                          month: 'short',
+                          day: 'numeric',
+                          year: 'numeric',
+                        });
+                  const showDaySep = msgDate !== prevDate;
+
+                  return (
+                    <React.Fragment key={msg.id}>
+                      {showDaySep && (
+                        <div className="flex items-center gap-3">
+                          <div className="flex-1 h-px bg-border-row" />
+                          <span className="text-[0.75rem] font-medium text-muted tabular-nums">{msgDate}</span>
+                          <div className="flex-1 h-px bg-border-row" />
+                        </div>
+                      )}
+                      <div className={`flex items-end gap-2.5 min-w-0 ${isAdmin ? 'justify-start' : 'justify-end'}`}>
+                        {isAdmin && (
+                          <div className="w-8 h-8 rounded-full bg-surface border border-border-default flex items-center justify-center shrink-0">
+                            <BrandLogo size="sm" iconOnly />
                           </div>
-                          <p className="whitespace-pre-wrap m-0">{msg.message}</p>
+                        )}
+                        <div
+                          className={`max-w-[82%] p-4 rounded-2xl border text-[0.9375rem] leading-relaxed min-w-0 ${
+                            isAdmin
+                              ? 'bg-subtle text-primary border-border-default rounded-bl-xs'
+                              : 'bg-accent-soft text-primary border-accent/25 rounded-br-xs'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-4 mb-1 text-[0.75rem] font-semibold">
+                            <span className={isAdmin ? 'text-primary' : 'text-accent-text'}>
+                              {isAdmin ? 'MyStor Support Team' : 'You'}
+                            </span>
+                            <span className="text-muted font-normal tabular-nums">
+                              {new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            </span>
+                          </div>
+                          <p className="whitespace-pre-wrap break-words m-0">{msg.message}</p>
 
                           {attachments.length > 0 && (
-                            <div className="mt-2.5 pt-2 border-t border-border-default flex items-center justify-between gap-2 text-xs text-secondary">
-                              <div className="flex items-center gap-1.5 truncate">
+                            <div className="mt-2.5 pt-2 border-t border-border-row flex items-center justify-between gap-2 text-[0.8125rem] text-secondary min-w-0">
+                              <div className="flex items-center gap-1.5 truncate min-w-0">
                                 <PaperclipIcon />
                                 <span className="font-medium truncate">{attachments[0].name || 'Attachment'}</span>
                                 {attachments[0].size && (
-                                  <span className="text-[11px] text-muted">({formatBytes(attachments[0].size)})</span>
+                                  <span className="text-[0.75rem] text-muted shrink-0 tabular-nums">
+                                    ({formatBytes(attachments[0].size)})
+                                  </span>
                                 )}
                               </div>
                               <Button
                                 type="button"
+                                variant="ghost"
                                 size="sm"
                                 onClick={() => handleDownloadMessageAttachment(msg.id, attachments[0].name)}
                               >
@@ -826,77 +1022,13 @@ export default function FeedbackPage() {
                             </div>
                           )}
                         </div>
+                        {!isAdmin && <Avatar name={user?.name || user?.email || 'You'} size="sm" />}
                       </div>
-                    );
-                  })
-                )}
-              </div>
-
-              <form onSubmit={handleSendUserReply} className="pt-3 border-t border-border-default space-y-2">
-                {replyError && (
-                  <div className="text-xs text-pill-danger-text px-1">{replyError}</div>
-                )}
-                {threadAttachment && (
-                  <div className="flex items-center justify-between bg-accent-soft border border-border-focus rounded-control px-3 py-1.5 text-xs text-accent-text">
-                    <div className="flex items-center gap-1.5 truncate">
-                      <PaperclipIcon />
-                      <span className="font-medium truncate">{threadAttachment.name}</span>
-                      <span className="text-[10px] opacity-80">({formatBytes(threadAttachment.size)})</span>
-                    </div>
-                    <IconButton
-                      label="Remove attachment"
-                      size="sm"
-                      onClick={() => {
-                        setThreadAttachment(null);
-                        if (threadFileInputRef.current) threadFileInputRef.current.value = '';
-                      }}
-                    >
-                      ✕
-                    </IconButton>
-                  </div>
-                )}
-                <div className="flex gap-2 items-end">
-                  <div className="flex-1 relative">
-                    <Textarea
-                      rows={2}
-                      value={replyMessage}
-                      onChange={(e) => setReplyMessage(e.target.value)}
-                      placeholder="Type a follow-up reply to support..."
-                      className="pr-10 resize-none"
-                      required
-                    />
-                    <IconButton
-                      label="Attach file to reply"
-                      size="sm"
-                      onClick={() => threadFileInputRef.current?.click()}
-                      className="absolute right-2 bottom-2"
-                    >
-                      <PaperclipIcon />
-                    </IconButton>
-                    <input
-                      type="file"
-                      ref={threadFileInputRef}
-                      onChange={(e) => {
-                        if (e.target.files?.[0]) {
-                          if (e.target.files[0].size > 25 * 1024 * 1024) {
-                            alert('File exceeds 25 MB limit.');
-                            return;
-                          }
-                          setThreadAttachment(e.target.files[0]);
-                        }
-                      }}
-                      className="hidden"
-                    />
-                  </div>
-                  <Button
-                    type="submit"
-                    loading={sendingReply}
-                    disabled={sendingReply || !replyMessage.trim()}
-                  >
-                    {sendingReply ? 'Sending…' : 'Send Reply'}
-                  </Button>
-                </div>
-              </form>
+                    </React.Fragment>
+                  );
+                })
+              )}
+              <div ref={threadEndRef} />
             </div>
           )}
         </Modal>

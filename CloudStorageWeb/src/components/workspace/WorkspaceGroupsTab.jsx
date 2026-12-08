@@ -6,11 +6,16 @@ import {
   Button,
   StatusPill,
   Modal,
+  ConfirmDialog,
   Input,
+  SearchInput,
   Select,
   FormField,
   ProgressBar,
   EmptyState,
+  Avatar,
+  Badge,
+  Skeleton,
 } from '../ui/index.js';
 
 function formatBytes(b) {
@@ -62,6 +67,9 @@ export default function WorkspaceGroupsTab({ workspaceId, members, isWorkspaceAd
   // Edit group pool
   const [editPoolGB, setEditPoolGB] = useState('');
   const [editingPool, setEditingPool] = useState(false);
+  const [groupSearch, setGroupSearch] = useState('');
+  const [confirmDeleteGroup, setConfirmDeleteGroup] = useState(null);
+  const [deletingGroup, setDeletingGroup] = useState(false);
 
   const loadGroups = useCallback(async () => {
     setLoading(true);
@@ -468,302 +476,427 @@ export default function WorkspaceGroupsTab({ workspaceId, members, isWorkspaceAd
         </form>
       </Modal>
 
-      {/* Group Detail Modal */}
+      {/* Group Management Modal (Two-pane xl) */}
       <Modal
         isOpen={Boolean(activeGroup || loadingDetail)}
         onClose={() => setActiveGroup(null)}
-        title={activeGroup?.name || 'Group Details'}
-        size="lg"
+        title="Group Management"
+        subtitle={activeGroup ? `Managing "${activeGroup.name}"` : 'Select a group to manage'}
+        size="xl"
+        footer={
+          <div className="flex items-center justify-between w-full flex-wrap gap-3">
+            <span className="text-[0.8125rem] text-muted">
+              {groups.length} group(s) in workspace
+            </span>
+            <div className="flex items-center gap-2.5 ml-auto">
+              <Button type="button" variant="secondary" onClick={() => setActiveGroup(null)}>
+                Cancel
+              </Button>
+              <Button type="button" onClick={() => setActiveGroup(null)}>
+                Done
+              </Button>
+            </div>
+          </div>
+        }
       >
-        {loadingDetail && !activeGroup ? (
-          <div className="py-10 text-center text-sm text-muted">Loading group…</div>
-        ) : activeGroup && (
-          <div className="space-y-5 max-h-[70vh] overflow-y-auto pr-1">
-            <div className="flex items-start justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <span className="w-4 h-4 rounded-full shrink-0" style={{ backgroundColor: activeGroup.color || 'var(--accent)' }} />
-                <div>
-                  <h3 className="text-base font-semibold text-primary m-0">{activeGroup.name}</h3>
-                  {activeGroup.description && <p className="text-xs text-secondary m-0">{activeGroup.description}</p>}
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                {isCurrentGroupAdmin && (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => {
-                      setParentGroupId(activeGroup.id);
-                      setActiveGroup(null);
-                      setShowCreate(true);
-                    }}
-                  >
-                    + Sub-Group
-                  </Button>
-                )}
-                {isWorkspaceAdmin && (
-                  <Button
-                    type="button"
-                    variant="danger"
-                    size="sm"
-                    onClick={() => handleDeleteGroup(activeGroup.id)}
-                  >
-                    Delete Group
-                  </Button>
-                )}
-              </div>
-            </div>
-
-            <div className="p-3 rounded-control bg-subtle border border-border-default text-xs text-secondary">
-              🔒 <strong className="text-primary">Isolated Group Root:</strong> Files and permissions inside this group's root folder are private to this group's members and cannot be viewed by workspace admins or direct members.
-            </div>
-
-            {detailError && (
-              <div className="p-2.5 rounded-control bg-pill-danger-bg border border-danger text-pill-danger-text text-xs font-medium">
-                {detailError}
-              </div>
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-5 min-w-0">
+          {/* Left Pane: Searchable Groups List + Create */}
+          <div className="md:col-span-4 border border-border-default rounded-[1rem] p-3 bg-subtle flex flex-col gap-3 max-h-[60vh]">
+            <SearchInput
+              placeholder="Filter groups…"
+              value={groupSearch}
+              onChange={(e) => setGroupSearch(e.target.value)}
+            />
+            {isWorkspaceAdmin && (
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  setParentGroupId(null);
+                  setActiveGroup(null);
+                  setShowCreate(true);
+                }}
+                className="w-full"
+              >
+                + Create group
+              </Button>
             )}
+            <div className="flex-1 overflow-y-auto space-y-1 pr-0.5">
+              {groups
+                .filter((g) => (g.name || '').toLowerCase().includes(groupSearch.trim().toLowerCase()))
+                .map((g) => {
+                  const isSelected = activeGroup?.id === g.id;
+                  return (
+                    <button
+                      key={g.id}
+                      type="button"
+                      onClick={() => openGroupDetail(g.id)}
+                      className={`w-full text-left px-3 py-2.5 rounded-control ui-transition flex items-center justify-between gap-2 border cursor-pointer ${
+                        isSelected
+                          ? 'bg-accent/[0.14] text-accent-text font-semibold border-accent/30'
+                          : 'bg-transparent text-secondary hover:text-primary hover:bg-surface-hover border-transparent font-medium'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className="w-3 h-3 rounded-full shrink-0"
+                          style={{ backgroundColor: g.color || 'var(--accent)' }}
+                        />
+                        <span className="truncate text-[0.875rem]">{g.name}</span>
+                      </span>
+                      <Badge variant="neutral" className="tabular-nums shrink-0">
+                        {g.member_count ?? g.members?.length ?? 0}
+                      </Badge>
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
 
-            {/* Pool Quota Bar */}
-            <div className="p-4 rounded-card bg-subtle border border-border-default">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-primary">Group Storage Pool</span>
-                {!editingPool ? (
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-secondary">
-                      {activeGroup.storage_limit_bytes ? formatBytes(activeGroup.storage_limit_bytes) : 'Unlimited'}
-                    </span>
-                    {isWorkspaceAdmin && (
-                      <Button type="button" variant="ghost" size="sm" onClick={() => setEditingPool(true)}>
-                        Edit
+          {/* Right Pane: Selected Group Details */}
+          <div className="md:col-span-8 max-h-[60vh] overflow-y-auto pr-0.5 space-y-5 min-w-0">
+            {loadingDetail && !activeGroup ? (
+              <div className="space-y-3">
+                <Skeleton className="h-16 w-full" />
+                <Skeleton className="h-24 w-full" />
+                <Skeleton className="h-32 w-full" />
+              </div>
+            ) : activeGroup && (
+              <>
+                <div className="flex items-start justify-between gap-4 flex-wrap">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className="w-4 h-4 rounded-full shrink-0"
+                      style={{ backgroundColor: activeGroup.color || 'var(--accent)' }}
+                    />
+                    <div className="min-w-0">
+                      <h3 className="text-lg font-semibold text-primary m-0 truncate">{activeGroup.name}</h3>
+                      {activeGroup.description && (
+                        <p className="text-[0.8125rem] text-secondary m-0 mt-0.5">{activeGroup.description}</p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {isCurrentGroupAdmin && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => {
+                          setParentGroupId(activeGroup.id);
+                          setActiveGroup(null);
+                          setShowCreate(true);
+                        }}
+                      >
+                        + Sub-Group
                       </Button>
                     )}
                   </div>
-                ) : (
-                  <div className="flex items-center gap-1.5">
-                    <Input
-                      type="number"
-                      step="0.1"
-                      value={editPoolGB}
-                      onChange={e => setEditPoolGB(e.target.value)}
-                      placeholder="GB"
-                      className="w-24 py-1 text-xs"
-                    />
-                    <Button type="button" size="sm" onClick={handleSavePool}>Save</Button>
-                    <Button type="button" variant="ghost" size="sm" onClick={() => setEditingPool(false)}>Cancel</Button>
+                </div>
+
+                <div className="p-3.5 rounded-control bg-subtle border border-border-default text-[0.8125rem] text-secondary">
+                  🔒 <strong className="text-primary">Isolated Group Root:</strong> Files and permissions inside this group&apos;s root folder are private to this group&apos;s members and cannot be viewed by workspace admins or direct members.
+                </div>
+
+                {detailError && (
+                  <div className="p-3 rounded-control bg-pill-danger-bg border border-danger text-pill-danger-text text-[0.8125rem] font-medium">
+                    {detailError}
                   </div>
                 )}
-              </div>
-            </div>
 
-            {/* Members in Group */}
-            <div className="space-y-2.5">
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-muted m-0">
-                Members ({activeGroup.members?.length || 0})
-              </h4>
-              <div className="divide-y divide-border-row border border-border-default rounded-card overflow-hidden bg-surface">
-                {(!activeGroup.members || activeGroup.members.length === 0) ? (
-                  <div className="p-4 text-xs text-muted text-center">No members in this group yet.</div>
-                ) : activeGroup.members.map(m => (
-                  <div key={m.auth_user_id} className="p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="min-w-0">
-                      <div className="font-semibold text-primary truncate">{m.name || m.email || m.auth_user_id}</div>
-                      <div className="text-[11px] text-secondary">
-                        Used: {formatBytes(m.storage_used_bytes)} • Quota: {m.storage_limit_bytes ? formatBytes(m.storage_limit_bytes) : 'Pool / Unlimited'}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <StatusPill variant={m.role === 'GROUP_ADMIN' ? 'info' : 'neutral'}>
-                        {m.role === 'GROUP_ADMIN' ? 'Group Admin' : 'Member'}
-                      </StatusPill>
-                      {(isWorkspaceAdmin || isGroupCreator) && (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => handleUpdateGroupMember(m.auth_user_id, { role: m.role === 'GROUP_ADMIN' ? 'MEMBER' : 'GROUP_ADMIN' })}
-                        >
-                          {m.role === 'GROUP_ADMIN' ? 'Demote' : 'Make Admin'}
-                        </Button>
-                      )}
-                      {canManageActiveGroup && (
-                        <>
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => {
-                              const val = window.prompt('Set member quota in GB (empty = unlimited):', m.storage_limit_bytes ? (m.storage_limit_bytes / 1073741824).toFixed(2) : '');
-                              if (val === null) return;
-                              const bytes = val.trim() === '' ? null : Math.round(parseFloat(val) * 1073741824);
-                              handleUpdateGroupMember(m.auth_user_id, { storageLimitBytes: bytes });
-                            }}
-                          >
-                            Quota
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="text-pill-danger-text hover:bg-pill-danger-bg"
-                            onClick={() => handleRemoveGroupMember(m.auth_user_id)}
-                          >
-                            Remove
-                          </Button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {canManageActiveGroup && (
-                <form onSubmit={handleAddGroupMember} className="flex flex-wrap items-center gap-2 pt-1">
-                  <Input
-                    type="email"
-                    placeholder="Add by email (no workspace invite needed)"
-                    value={addMemberEmail}
-                    onChange={e => setAddMemberEmail(e.target.value)}
-                    className="flex-1 min-w-[180px]"
-                  />
-                  <Select
-                    value={addMemberId}
-                    onChange={e => setAddMemberId(e.target.value)}
-                    className="min-w-[150px] w-auto"
-                  >
-                    <option value="">Or workspace member…</option>
-                    {members
-                      .filter(wm => !activeGroup.members?.some(gm => gm.auth_user_id === wm.auth_user_id))
-                      .map(wm => (
-                        <option key={wm.auth_user_id} value={wm.auth_user_id}>
-                          {wm.name || wm.email || wm.auth_user_id}
-                        </option>
-                      ))}
-                  </Select>
-                  {isWorkspaceAdmin && (
-                    <Select
-                      value={addMemberRole}
-                      onChange={e => setAddMemberRole(e.target.value)}
-                      className="w-auto"
-                    >
-                      <option value="MEMBER">Member</option>
-                      <option value="GROUP_ADMIN">Group Admin</option>
-                    </Select>
-                  )}
-                  <Input
-                    type="number"
-                    step="0.1"
-                    placeholder="Quota GB"
-                    value={addMemberGB}
-                    onChange={e => setAddMemberGB(e.target.value)}
-                    className="w-24"
-                  />
-                  <Button type="submit" size="sm" disabled={!addMemberId && !addMemberEmail.trim()}>
-                    + Add
-                  </Button>
-                </form>
-              )}
-
-              {/* Request Group Admin Change */}
-              {isCurrentGroupAdmin && !isGroupCreator && (
-                <form onSubmit={handleSubmitAdminRequest} className="mt-3 p-3 rounded-card bg-subtle border border-border-default space-y-2">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-                    Request New Group Admin (sent to Group Creator)
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Input
-                      type="email"
-                      required
-                      placeholder="New Group Admin email"
-                      value={reqTargetEmail}
-                      onChange={e => setReqTargetEmail(e.target.value)}
-                      className="flex-1 min-w-[180px]"
-                    />
-                    <Input
-                      type="text"
-                      placeholder="Reason / note (optional)"
-                      value={reqNote}
-                      onChange={e => setReqNote(e.target.value)}
-                      className="flex-1 min-w-[140px]"
-                    />
-                    <Button
-                      type="submit"
-                      size="sm"
-                      loading={submittingReq}
-                      disabled={!reqTargetEmail.trim()}
-                    >
-                      {submittingReq ? 'Sending…' : 'Request Change'}
-                    </Button>
-                  </div>
-                </form>
-              )}
-            </div>
-
-            {/* Group Folder ACLs */}
-            {isCurrentGroupAdmin && (
-              <div className="space-y-2.5">
-                <h4 className="text-xs font-semibold uppercase tracking-wider text-muted m-0">
-                  Group Folder Access ({activeGroup.acls?.length || 0})
-                </h4>
-                <div className="divide-y divide-border-row border border-border-default rounded-card overflow-hidden bg-surface">
-                  {(!activeGroup.acls || activeGroup.acls.length === 0) ? (
-                    <div className="p-4 text-xs text-muted text-center">No folder permissions assigned to this group.</div>
-                  ) : activeGroup.acls.map(a => (
-                    <div key={`${a.item_type}-${a.id}`} className="p-3 flex items-center justify-between text-xs">
-                      <span className="font-medium text-primary">
-                        {a.item_type === 'folder' ? '📁' : '📄'} {a.item_name}
-                      </span>
+                {/* Pool Quota Card */}
+                <Card padding="p-4" className="bg-subtle">
+                  <div className="flex items-center justify-between gap-3 flex-wrap text-[0.875rem]">
+                    <span className="font-semibold text-primary">Group Storage Pool</span>
+                    {!editingPool ? (
                       <div className="flex items-center gap-2">
-                        <StatusPill variant={a.access_level === 'DENY' ? 'danger' : 'info'}>
-                          {a.access_level}
-                        </StatusPill>
-                        {canManageActiveGroup && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="text-pill-danger-text"
-                            onClick={() => handleRevokeGroupAcl(a.item_type, a.item_id)}
-                          >
-                            Revoke
+                        <span className="tabular-nums text-secondary">
+                          {activeGroup.storage_limit_bytes ? formatBytes(activeGroup.storage_limit_bytes) : 'Unlimited'}
+                        </span>
+                        {isWorkspaceAdmin && (
+                          <Button type="button" variant="ghost" size="sm" onClick={() => setEditingPool(true)}>
+                            Edit
                           </Button>
                         )}
                       </div>
-                    </div>
-                  ))}
+                    ) : (
+                      <div className="flex items-center gap-1.5">
+                        <Input
+                          type="number"
+                          step="0.1"
+                          value={editPoolGB}
+                          onChange={e => setEditPoolGB(e.target.value)}
+                          placeholder="GB"
+                          className="w-24 h-9 text-xs"
+                        />
+                        <Button type="button" size="sm" onClick={handleSavePool}>Save</Button>
+                        <Button type="button" variant="ghost" size="sm" onClick={() => setEditingPool(false)}>Cancel</Button>
+                      </div>
+                    )}
+                  </div>
+                </Card>
+
+                {/* Members in Group */}
+                <div className="space-y-3">
+                  <h4 className="text-[0.75rem] font-semibold uppercase tracking-wider text-muted m-0">
+                    Members ({activeGroup.members?.length || 0})
+                  </h4>
+                  <div className="divide-y divide-border-row border border-border-default rounded-card overflow-hidden bg-surface">
+                    {(!activeGroup.members || activeGroup.members.length === 0) ? (
+                      <EmptyState
+                        className="min-h-[140px] py-6"
+                        title="No members yet"
+                        description="Add workspace members or invite by email below."
+                      />
+                    ) : activeGroup.members.map(m => {
+                      const displayName = m.name || m.email || m.auth_user_id;
+                      return (
+                        <div key={m.auth_user_id} className="p-3.5 flex flex-wrap items-center justify-between gap-3 text-[0.875rem]">
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <Avatar name={displayName} size="sm" />
+                            <div className="min-w-0 flex-1">
+                              <div className="font-semibold text-primary truncate">{displayName}</div>
+                              <div className="text-[0.75rem] text-secondary tabular-nums truncate">
+                                {m.email && <span>{m.email} · </span>}
+                                Used: {formatBytes(m.storage_used_bytes)} · Quota: {m.storage_limit_bytes ? formatBytes(m.storage_limit_bytes) : 'Pool / Unlimited'}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <StatusPill variant={m.role === 'GROUP_ADMIN' ? 'info' : 'neutral'}>
+                              {m.role === 'GROUP_ADMIN' ? 'Group Admin' : 'Member'}
+                            </StatusPill>
+                            {(isWorkspaceAdmin || isGroupCreator) && (
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => handleUpdateGroupMember(m.auth_user_id, { role: m.role === 'GROUP_ADMIN' ? 'MEMBER' : 'GROUP_ADMIN' })}
+                              >
+                                {m.role === 'GROUP_ADMIN' ? 'Demote' : 'Make Admin'}
+                              </Button>
+                            )}
+                            {canManageActiveGroup && (
+                              <>
+                                <Button
+                                  type="button"
+                                  variant="secondary"
+                                  size="sm"
+                                  onClick={() => {
+                                    const val = window.prompt('Set member quota in GB (empty = unlimited):', m.storage_limit_bytes ? (m.storage_limit_bytes / 1073741824).toFixed(2) : '');
+                                    if (val === null) return;
+                                    const bytes = val.trim() === '' ? null : Math.round(parseFloat(val) * 1073741824);
+                                    handleUpdateGroupMember(m.auth_user_id, { storageLimitBytes: bytes });
+                                  }}
+                                >
+                                  Quota
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  className="text-pill-danger-text hover:bg-pill-danger-bg"
+                                  onClick={() => handleRemoveGroupMember(m.auth_user_id)}
+                                >
+                                  Remove
+                                </Button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {canManageActiveGroup && (
+                    <form onSubmit={handleAddGroupMember} className="flex flex-wrap items-center gap-2 pt-1">
+                      <Input
+                        type="email"
+                        placeholder="Add by email (no workspace invite needed)"
+                        value={addMemberEmail}
+                        onChange={e => setAddMemberEmail(e.target.value)}
+                        className="flex-1 min-w-[180px]"
+                      />
+                      <Select
+                        value={addMemberId}
+                        onChange={e => setAddMemberId(e.target.value)}
+                        className="min-w-[150px] w-auto"
+                      >
+                        <option value="">Or workspace member…</option>
+                        {members
+                          .filter(wm => !activeGroup.members?.some(gm => gm.auth_user_id === wm.auth_user_id))
+                          .map(wm => (
+                            <option key={wm.auth_user_id} value={wm.auth_user_id}>
+                              {wm.name || wm.email || wm.auth_user_id}
+                            </option>
+                          ))}
+                      </Select>
+                      {isWorkspaceAdmin && (
+                        <Select
+                          value={addMemberRole}
+                          onChange={e => setAddMemberRole(e.target.value)}
+                          className="w-auto"
+                        >
+                          <option value="MEMBER">Member</option>
+                          <option value="GROUP_ADMIN">Group Admin</option>
+                        </Select>
+                      )}
+                      <Input
+                        type="number"
+                        step="0.1"
+                        placeholder="Quota GB"
+                        value={addMemberGB}
+                        onChange={e => setAddMemberGB(e.target.value)}
+                        className="w-24"
+                      />
+                      <Button type="submit" size="sm" disabled={!addMemberId && !addMemberEmail.trim()}>
+                        + Add
+                      </Button>
+                    </form>
+                  )}
+
+                  {/* Request Group Admin Change */}
+                  {isCurrentGroupAdmin && !isGroupCreator && (
+                    <form onSubmit={handleSubmitAdminRequest} className="mt-3 p-3.5 rounded-card bg-subtle border border-border-default space-y-2">
+                      <div className="text-[0.75rem] font-semibold uppercase tracking-wider text-muted">
+                        Request New Group Admin (sent to Group Creator)
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <Input
+                          type="email"
+                          required
+                          placeholder="New Group Admin email"
+                          value={reqTargetEmail}
+                          onChange={e => setReqTargetEmail(e.target.value)}
+                          className="flex-1 min-w-[180px]"
+                        />
+                        <Input
+                          type="text"
+                          placeholder="Reason / note (optional)"
+                          value={reqNote}
+                          onChange={e => setReqNote(e.target.value)}
+                          className="flex-1 min-w-[140px]"
+                        />
+                        <Button
+                          type="submit"
+                          size="sm"
+                          loading={submittingReq}
+                          disabled={!reqTargetEmail.trim()}
+                        >
+                          {submittingReq ? 'Sending…' : 'Request Change'}
+                        </Button>
+                      </div>
+                    </form>
+                  )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <Select
-                    value={aclFolderId}
-                    onChange={e => setAclFolderId(e.target.value)}
-                    className="flex-1 min-w-[160px]"
-                  >
-                    <option value="">Select folder to grant/deny…</option>
-                    {folders.map(f => (
-                      <option key={f.id} value={f.id}>{f.name}</option>
-                    ))}
-                  </Select>
-                  <Select
-                    value={aclLevel}
-                    onChange={e => setAclLevel(e.target.value)}
-                    className="w-auto"
-                  >
-                    <option value="READ">READ (Viewer)</option>
-                    <option value="WRITE">WRITE (Editor)</option>
-                    <option value="FULL">FULL (Full Access)</option>
-                    <option value="DENY">DENY (Block)</option>
-                  </Select>
-                  <Button type="button" size="sm" onClick={handleAddGroupAcl} disabled={!aclFolderId}>
-                    Apply
-                  </Button>
-                </div>
-              </div>
+                {/* Group Folder ACLs */}
+                {isCurrentGroupAdmin && (
+                  <div className="space-y-3 pt-3 border-t border-border-default">
+                    <h4 className="text-[0.75rem] font-semibold uppercase tracking-wider text-muted m-0">
+                      Group Folder Access ({activeGroup.acls?.length || 0})
+                    </h4>
+                    <div className="divide-y divide-border-row border border-border-default rounded-card overflow-hidden bg-surface">
+                      {(!activeGroup.acls || activeGroup.acls.length === 0) ? (
+                        <div className="p-4 text-[0.8125rem] text-muted text-center">No folder permissions assigned to this group.</div>
+                      ) : activeGroup.acls.map(a => (
+                        <div key={`${a.item_type}-${a.id}`} className="p-3 flex items-center justify-between text-[0.875rem]">
+                          <span className="font-medium text-primary truncate">
+                            {a.item_type === 'folder' ? '📁' : '📄'} {a.item_name}
+                          </span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <StatusPill variant={a.access_level === 'DENY' ? 'danger' : 'info'}>
+                              {a.access_level}
+                            </StatusPill>
+                            {canManageActiveGroup && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="text-pill-danger-text"
+                                onClick={() => handleRevokeGroupAcl(a.item_type, a.item_id)}
+                              >
+                                Revoke
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <Select
+                        value={aclFolderId}
+                        onChange={e => setAclFolderId(e.target.value)}
+                        className="flex-1 min-w-[160px]"
+                      >
+                        <option value="">Select folder to grant/deny…</option>
+                        {folders.map(f => (
+                          <option key={f.id} value={f.id}>{f.name}</option>
+                        ))}
+                      </Select>
+                      <Select
+                        value={aclLevel}
+                        onChange={e => setAclLevel(e.target.value)}
+                        className="w-auto"
+                      >
+                        <option value="READ">READ (Viewer)</option>
+                        <option value="WRITE">WRITE (Editor)</option>
+                        <option value="FULL">FULL (Full Access)</option>
+                        <option value="DENY">DENY (Block)</option>
+                      </Select>
+                      <Button type="button" size="sm" onClick={handleAddGroupAcl} disabled={!aclFolderId}>
+                        Apply
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Danger Zone */}
+                {isWorkspaceAdmin && (
+                  <Card padding="p-4" className="border-danger/40 bg-pill-danger-bg/30 flex items-center justify-between gap-3 flex-wrap">
+                    <div>
+                      <div className="text-[0.875rem] font-semibold text-danger">Delete Group</div>
+                      <div className="text-[0.75rem] text-muted">
+                        Permanently remove this group and revoke group-level access.
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="danger"
+                      size="sm"
+                      onClick={() => setConfirmDeleteGroup(activeGroup)}
+                    >
+                      Delete Group
+                    </Button>
+                  </Card>
+                )}
+              </>
             )}
           </div>
-        )}
+        </div>
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteGroup)}
+        onClose={() => !deletingGroup && setConfirmDeleteGroup(null)}
+        onConfirm={async () => {
+          if (!confirmDeleteGroup) return;
+          setDeletingGroup(true);
+          try {
+            await handleDeleteGroup(confirmDeleteGroup.id);
+            setConfirmDeleteGroup(null);
+          } finally {
+            setDeletingGroup(false);
+          }
+        }}
+        loading={deletingGroup}
+        title="Delete Group"
+        description={`Are you sure you want to delete group "${confirmDeleteGroup?.name}"?`}
+        confirmLabel="Delete Group"
+        variant="danger"
+      />
     </div>
   );
 }

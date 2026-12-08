@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Skeleton, EmptyState } from './Display.jsx';
 import { Button } from './Button.jsx';
+import { Checkbox } from './FormControls.jsx';
 
 export function DataTable({
   columns = [],
@@ -46,14 +47,22 @@ export function DataTable({
   const totalPages = pageSize > 0 ? Math.max(1, Math.ceil(sortedData.length / pageSize)) : 1;
   const pagedData = pageSize > 0 ? sortedData.slice((page - 1) * pageSize, page * pageSize) : sortedData;
 
-  const allSelected = pagedData.length > 0 && pagedData.every((r, i) => selectedSet.has(rowKey(r, i)));
+  const resolveRowKey = useMemo(() => {
+    if (typeof rowKey === 'function') return rowKey;
+    if (typeof rowKey === 'string' && rowKey.length > 0) {
+      return (row, idx) => row?.[rowKey] ?? row?.id ?? idx;
+    }
+    return (row, idx) => row?.id ?? idx;
+  }, [rowKey]);
+
+  const allSelected = pagedData.length > 0 && pagedData.every((r, i) => selectedSet.has(resolveRowKey(r, i)));
 
   const toggleAll = () => {
     if (!onSelectionChange) return;
     if (allSelected) {
       onSelectionChange([]);
     } else {
-      onSelectionChange(pagedData.map((r, i) => rowKey(r, i)));
+      onSelectionChange(pagedData.map((r, i) => resolveRowKey(r, i)));
     }
   };
 
@@ -112,13 +121,12 @@ export function DataTable({
           <thead className="sticky top-0 z-10 bg-table-header border-b border-border-row">
             <tr className="h-12">
               {selectable && (
-                <th className="w-12 px-5 py-3">
-                  <input
-                    type="checkbox"
+                <th className="w-12 px-3 py-3 text-center">
+                  <Checkbox
                     checked={allSelected}
+                    indeterminate={selectedSet.size > 0 && !allSelected}
                     onChange={toggleAll}
                     aria-label="Select all"
-                    className="w-[18px] h-[18px] rounded-[6px] border border-border-default accent-accent cursor-pointer"
                   />
                 </th>
               )}
@@ -150,7 +158,7 @@ export function DataTable({
           </thead>
           <tbody className="divide-y divide-border-row">
             {pagedData.map((row, idx) => {
-              const key = rowKey(row, idx);
+              const key = resolveRowKey(row, idx);
               const isSelected = selectedSet.has(key);
               return (
                 <tr
@@ -161,13 +169,11 @@ export function DataTable({
                   } ${onRowClick ? 'cursor-pointer' : ''}`}
                 >
                   {selectable && (
-                    <td className="w-12 px-5 py-3.5" onClick={(e) => e.stopPropagation()}>
-                      <input
-                        type="checkbox"
+                    <td className="w-12 px-3 py-3.5 text-center" onClick={(e) => e.stopPropagation()}>
+                      <Checkbox
                         checked={isSelected}
                         onChange={() => toggleRow(key)}
                         aria-label="Select row"
-                        className="w-[18px] h-[18px] rounded-[6px] border border-border-default accent-accent cursor-pointer"
                       />
                     </td>
                   )}

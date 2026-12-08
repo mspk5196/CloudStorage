@@ -9,6 +9,7 @@ import {
   Card,
   StatCard,
   StatusPill,
+  Badge,
   Button,
   EmptyState,
 } from '../components/ui/index.js';
@@ -178,19 +179,26 @@ export default function DashboardPage() {
           </Card>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
-            {workspaces.map(ws => (
+            {workspaces.map(ws => {
+              let selectedId = '';
+              try { selectedId = localStorage.getItem('mystor_selected_workspace_id') || ''; } catch {}
+              const isSelected = String(ws.id) === String(selectedId);
+              return (
               <Link
                 key={ws.id || ws.uuid}
                 to={`/workspaces/${ws.id}`}
                 className="group no-underline"
               >
-                <Card hover className="h-full flex flex-col justify-between">
+                <Card hover className={`h-full flex flex-col justify-between ${isSelected ? 'ring-1 ring-accent/35 border-accent/40' : ''}`}>
                   <div>
-                    <div className="flex items-start justify-between mb-4">
+                    <div className="flex items-start justify-between gap-2 mb-4">
                       <div className="w-12 h-12 rounded-[14px] bg-accent-soft text-accent-text flex items-center justify-center">
                         <FolderIcon />
                       </div>
-                      <StatusPill variant="success" dot>{ws.status || 'ACTIVE'}</StatusPill>
+                      <div className="flex items-center gap-1.5">
+                        {isSelected && <Badge variant="info">Selected</Badge>}
+                        <StatusPill variant="success" dot>{ws.status || 'ACTIVE'}</StatusPill>
+                      </div>
                     </div>
 
                     <div className="font-semibold text-[17px] text-primary mb-1.5 tracking-[-0.01em] group-hover:text-accent-text ui-transition">
@@ -212,7 +220,8 @@ export default function DashboardPage() {
                   </div>
                 </Card>
               </Link>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

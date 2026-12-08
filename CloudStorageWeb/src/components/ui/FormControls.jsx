@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 
 const CONTROL_BASE =
   'w-full bg-input text-primary placeholder:text-muted border ui-transition ui-focus-input disabled:opacity-50 disabled:cursor-not-allowed';
@@ -139,17 +139,76 @@ export function DatePicker({ error, success, className = '', ...props }) {
   );
 }
 
-export function Checkbox({ checked, onChange, label, disabled = false, className = '', ...props }) {
+export function Checkbox({
+  checked,
+  indeterminate = false,
+  onChange,
+  label,
+  disabled = false,
+  className = '',
+  ...props
+}) {
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    if (inputRef.current) {
+      inputRef.current.indeterminate = Boolean(indeterminate && !checked);
+    }
+  }, [indeterminate, checked]);
+
+  const isFilled = Boolean(checked || indeterminate);
+
   return (
-    <label className={`inline-flex items-center gap-2.5 select-none ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'} ${className}`}>
-      <input
-        type="checkbox"
-        checked={!!checked}
-        onChange={onChange}
-        disabled={disabled}
-        className="w-[18px] h-[18px] rounded-[6px] border border-border-default accent-accent cursor-pointer ui-transition"
-        {...props}
-      />
+    <label
+      className={`inline-flex items-center gap-2.5 select-none ${
+        disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
+      } ${className}`}
+    >
+      <span className="relative inline-flex items-center justify-center w-9 h-9 -m-[9px] shrink-0">
+        <input
+          ref={inputRef}
+          type="checkbox"
+          checked={!!checked}
+          onChange={onChange}
+          disabled={disabled}
+          className={`peer appearance-none w-[18px] h-[18px] rounded-[6px] border-[1.5px] ui-transition cursor-pointer focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-accent/25 disabled:cursor-not-allowed ${
+            isFilled
+              ? 'bg-accent border-accent'
+              : 'bg-surface border-[var(--border-strong)] hover:border-accent'
+          }`}
+          {...props}
+        />
+        <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-white">
+          {checked ? (
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 14 14"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="transition-transform duration-120 scale-100"
+            >
+              <polyline points="2.5 7.5 5.5 10.5 11.5 3.5" />
+            </svg>
+          ) : indeterminate ? (
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 14 14"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              className="transition-transform duration-120 scale-100"
+            >
+              <line x1="3" y1="7" x2="11" y2="7" />
+            </svg>
+          ) : null}
+        </span>
+      </span>
       {label && <span className="text-[14.5px] text-primary">{label}</span>}
     </label>
   );

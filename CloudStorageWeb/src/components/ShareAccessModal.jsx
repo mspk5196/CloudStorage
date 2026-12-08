@@ -220,8 +220,29 @@ export default function ShareAccessModal({
   }
 
   const copyLink = async () => {
-    if (!shareUrl) return;
-    await navigator.clipboard.writeText(shareUrl);
+    let urlToCopy = shareUrl;
+    if (!urlToCopy) {
+      setLinkSaving(true);
+      setError('');
+      try {
+        const res = await aclApi.updateLinkAccess(workspaceId, itemType, item.id, true, linkLevel);
+        setLinkEnabled(true);
+        if (res.data?.linkShareId) {
+          setLinkShareId(res.data.linkShareId);
+          item.link_share_id = res.data.linkShareId;
+          item.link_enabled = true;
+          urlToCopy = `${window.location.origin}/shared/${itemType === 'folder' ? 'folder' : 'file'}/${res.data.linkShareId}`;
+        }
+      } catch (e) {
+        setError(e.response?.data?.message || e.message || 'Failed to generate share link');
+        setLinkSaving(false);
+        return;
+      } finally {
+        setLinkSaving(false);
+      }
+    }
+    if (!urlToCopy) return;
+    await navigator.clipboard.writeText(urlToCopy);
     setCopied(true);
     setToastMsg('Share link copied to clipboard');
     setTimeout(() => setCopied(false), 2000);
@@ -244,8 +265,8 @@ export default function ShareAccessModal({
       variant="secondary"
       size="md"
       onClick={copyLink}
-      disabled={!shareUrl}
-      className={`w-full ${copied ? 'bg-pill-success-bg text-pill-success-text border-success' : ''}`}
+      loading={linkSaving}
+      className={`w-full justify-center ${copied ? 'bg-pill-success-bg text-pill-success-text border-success' : ''}`}
     >
       {copied ? <CheckIcon /> : <LinkIcon />}
       <span>{copied ? 'Copied' : 'Copy link'}</span>
@@ -382,11 +403,14 @@ export default function ShareAccessModal({
                   <Skeleton className="h-12 w-full" />
                 </div>
               ) : entries.length === 0 ? (
-                <EmptyState
-                  className="min-h-[140px] py-6"
-                  title="Only workspace members have access"
-                  description="Invite specific people or groups above to grant item-level access."
-                />
+                <div className="max-h-[120px] py-4 px-4 rounded-control border border-dashed border-border-default bg-subtle/50 flex flex-col items-center justify-center text-center gap-1">
+                  <div className="text-[0.875rem] font-semibold text-primary">
+                    Only workspace members have access
+                  </div>
+                  <p className="text-[0.8125rem] text-muted m-0 max-w-sm leading-snug">
+                    Invite people above to grant item-level access.
+                  </p>
+                </div>
               ) : (
                 entries.map((e) => {
                   const isGroup = !!(e.group_id || e.is_group);
@@ -472,13 +496,7 @@ export default function ShareAccessModal({
               </div>
             </div>
 
-            {shareUrl ? (
-              copyBtn
-            ) : (
-              <Tooltip content="Switch General access to 'Anyone with the link' to generate a shareable URL">
-                <div className="w-full">{copyBtn}</div>
-              </Tooltip>
-            )}
+            {copyBtn}
           </Card>
         </div>
       </Modal>

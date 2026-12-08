@@ -784,7 +784,15 @@ export default function AuthModal({
           </div>
 
           <div className="pt-6 mt-6 border-t border-border-row text-center text-[0.75rem] text-muted">
-            MyStor · Developed by MSPK Apps
+            MyStor · Developed by{' '}
+            <a
+              href="https://mspkapps.in"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-accent-text hover:underline no-underline font-medium"
+            >
+              MSPK Apps
+            </a>
           </div>
         </div>
       </div>

@@ -117,7 +117,15 @@ export default function VerifyInvitePage() {
       </Card>
 
       <div className="text-center text-[11px] text-muted pb-2">
-        MyStor · Developed by MSPK Apps
+        MyStor · Developed by{' '}
+        <a
+          href="https://mspkapps.in"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-accent-text hover:underline no-underline font-medium"
+        >
+          MSPK Apps
+        </a>
       </div>
     </div>
   );

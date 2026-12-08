@@ -134,7 +134,16 @@ export function PublicFooter() {
             <BrandLogo size="sm" tagline="Private encrypted storage on your own hardware." />
           </Link>
           <p className="text-[0.8125rem] text-muted m-0">
-            MyStor · Developed by MSPK Apps · © {year}
+            MyStor · Developed by{' '}
+            <a
+              href="https://mspkapps.in"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-accent-text hover:underline no-underline font-medium"
+            >
+              MSPK Apps
+            </a>{' '}
+            · © {year}
           </p>
         </div>
 
@@ -166,7 +175,17 @@ export function AppFooter() {
     <footer className="h-10 min-h-10 px-6 sm:px-10 border-t border-border-row bg-surface/40 flex items-center justify-between gap-4 text-[0.8125rem] text-muted shrink-0">
       <div className="flex items-center gap-2 min-w-0">
         <img src="/logo.png" alt="MyStor" className="w-4 h-4 rounded-xs object-contain shrink-0" />
-        <span className="truncate">MyStor · Developed by MSPK Apps</span>
+        <span className="truncate">
+          MyStor · Developed by{' '}
+          <a
+            href="https://mspkapps.in"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-accent-text hover:underline no-underline font-medium"
+          >
+            MSPK Apps
+          </a>
+        </span>
       </div>
       <span className="tabular-nums shrink-0">© {year}</span>
     </footer>
