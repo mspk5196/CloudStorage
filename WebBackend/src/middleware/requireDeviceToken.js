@@ -26,9 +26,11 @@ export async function requireDeviceToken(req, res, next) {
     const token = match[1].trim();
 
     const { rows: [device] } = await pool.query(
-      `SELECT id, uuid, workspace_id, auth_user_id, device_name, status
-       FROM devices
-       WHERE device_token = $1 AND status != 'DELETED'
+      `SELECT d.id, d.uuid, d.workspace_id, d.auth_user_id, d.device_name, d.status,
+              w.owner_auth_user_id, w.status AS workspace_status
+       FROM devices d
+       JOIN workspaces w ON w.id = d.workspace_id
+       WHERE d.device_token = $1 AND d.status != 'DELETED'
        LIMIT 1`,
       [token]
     );
@@ -38,6 +40,14 @@ export async function requireDeviceToken(req, res, next) {
         success: false,
         message: 'Invalid or revoked device token',
         code: 'INVALID_DEVICE_TOKEN',
+      });
+    }
+
+    if (device.workspace_status === 'DELETED' || String(device.owner_auth_user_id) !== String(device.auth_user_id)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Workspace ownership has changed. Only the current workspace owner can run a local connector.',
+        code: 'OWNERSHIP_CHANGED',
       });
     }
 

@@ -216,6 +216,62 @@ class EmailClient {
   }
 
   /**
+   * Workspace Ownership Transfer OTP (sent to current owner)
+   */
+  async sendWorkspaceTransferOtp({ to, workspaceName, targetEmail, code }) {
+    const subject = `Security Code: Ownership Transfer for "${workspaceName}"`;
+    const html = `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b;">
+        <h2 style="color: #0284c7;">Workspace Ownership Transfer Verification</h2>
+        <p style="font-size: 14px;">You requested to transfer ownership of <strong>${workspaceName}</strong> to <strong>${targetEmail}</strong>.</p>
+        <p style="font-size: 14px;">Your 6-digit email verification OTP is:</p>
+        <div style="background-color: #f0f9ff; border: 1px solid #bae6fd; padding: 16px; border-radius: 8px; margin: 16px 0; text-align: center;">
+          <h1 style="letter-spacing: 6px; color: #0284c7; margin: 0;">${code}</h1>
+        </div>
+        <p style="font-size: 13px; color: #64748b;">This code is valid for 15 minutes. If you did not initiate this transfer, please secure your account immediately.</p>
+      </div>
+    `;
+
+    return this.send({
+      to,
+      subject,
+      html,
+      fromName: 'MSPK Cloud Storage',
+      smtpProfileName: 'default',
+      metadata: { workspaceName, targetEmail, event: 'workspace_transfer_otp' }
+    });
+  }
+
+  /**
+   * Workspace Ownership Transfer Invitation (sent to new owner)
+   */
+  async sendWorkspaceTransferInvitation({ to, inviterName, workspaceName, transferLink }) {
+    const subject = `Ownership Transfer Invitation: "${workspaceName}"`;
+    const html = `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b;">
+        <h2 style="color: #0284c7;">Workspace Ownership Transfer</h2>
+        <p style="font-size: 15px;"><strong>${inviterName || 'The workspace owner'}</strong> has invited you to become the new owner of <strong>"${workspaceName}"</strong> on MyStor.</p>
+        <p style="font-size: 14px; color: #64748b;">Click the button below to accept ownership of this workspace:</p>
+        <div style="margin: 28px 0;">
+          <a href="${transferLink}" style="background-color: #0284c7; color: white; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 14px; display: inline-block;">
+            Accept Workspace Ownership &rarr;
+          </a>
+        </div>
+        <p style="font-size: 13px; color: #94a3b8;">Or copy and paste this link: ${transferLink}</p>
+      </div>
+    `;
+
+    return this.send({
+      to,
+      subject,
+      html,
+      fromName: 'MSPK Cloud Storage',
+      smtpProfileName: 'default',
+      metadata: { workspaceName, event: 'workspace_transfer_invite' }
+    });
+  }
+
+  /**
    * File / Folder Share Access Notification (backwards-compatible wrapper)
    */
   async sendAccessNotification({ toEmail, itemName, itemType, accessLevel, shareUrl, grantedBy, workspaceName = null, fileSize = null, fileExtension = null, expiresAt = null, hasPassword = false }) {

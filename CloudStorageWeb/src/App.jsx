@@ -15,6 +15,7 @@ import TransferWidget         from './components/TransferWidget.jsx';
 import SharedPage             from './pages/SharedPage.jsx';
 import SharedLinkPage         from './pages/SharedLinkPage.jsx';
 import VerifyInvitePage       from './pages/VerifyInvitePage.jsx';
+import VerifyTransferPage     from './pages/VerifyTransferPage.jsx';
 import ReleasePage            from './pages/ReleasePage.jsx';
 import LandingPage            from './pages/LandingPage.jsx';
 import FeedbackPage           from './pages/FeedbackPage.jsx';
@@ -47,6 +48,7 @@ export default function App() {
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/shared/:type/:shareId" element={<SharedLinkPage />} />
           <Route path="/workspaces/verify-invite" element={<VerifyInvitePage />} />
+          <Route path="/workspaces/verify-transfer" element={<VerifyTransferPage />} />
           <Route path="/design-system"   element={<DesignSystemPage />} />
 
           {/* Protected routes — require valid MSPK JWT */}

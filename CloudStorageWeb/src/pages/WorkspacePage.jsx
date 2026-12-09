@@ -202,6 +202,13 @@ export default function WorkspacePage() {
       if (wsData?.is_group_only) {
         setActiveTab('groups');
       }
+      if (wsData?.is_owner) {
+        workspacesApi.getPendingTransfer(id)
+          .then(trRes => setPendingTransfer(trRes.data?.data || null))
+          .catch(() => setPendingTransfer(null));
+      } else {
+        setPendingTransfer(null);
+      }
       setDevices(devRes.data?.data || []);
       setMembers(memRes.data?.data || []);
       setRoles(roleRes.data?.data || []);
@@ -275,6 +282,89 @@ export default function WorkspacePage() {
 
   // Device Offline Modal State
   const [showDeviceOfflineModal, setShowDeviceOfflineModal] = useState(false);
+
+  // Transfer Workspace Ownership Modal State
+  const [pendingTransfer,     setPendingTransfer]     = useState(null);
+  const [showTransferModal,   setShowTransferModal]   = useState(false);
+  const [transferStep,        setTransferStep]        = useState('email'); // 'email' | 'verify'
+  const [transferEmail,       setTransferEmail]       = useState('');
+  const [transferId,          setTransferId]          = useState(null);
+  const [transferRequires2FA, setTransferRequires2FA] = useState(false);
+  const [transferOtp,         setTransferOtp]         = useState('');
+  const [transferTfaCode,     setTransferTfaCode]     = useState('');
+  const [transferLoading,     setTransferLoading]     = useState(false);
+  const [transferError,       setTransferError]       = useState('');
+  const [cancellingTransfer,  setCancellingTransfer]  = useState(false);
+
+  const handleOpenTransferModal = () => {
+    setTransferStep('email');
+    setTransferEmail('');
+    setTransferId(null);
+    setTransferRequires2FA(false);
+    setTransferOtp('');
+    setTransferTfaCode('');
+    setTransferError('');
+    setShowTransferModal(true);
+  };
+
+  const handleRequestTransferOtp = async () => {
+    if (!transferEmail.trim() || !transferEmail.includes('@')) {
+      setTransferError('Please enter a valid recipient email address');
+      return;
+    }
+    setTransferLoading(true);
+    setTransferError('');
+    try {
+      const res = await workspacesApi.requestTransfer(id, transferEmail.trim());
+      const d = res.data?.data || {};
+      setTransferId(d.transferId);
+      setTransferRequires2FA(Boolean(d.requires2FA));
+      setTransferStep('verify');
+    } catch (e) {
+      setTransferError(e.response?.data?.message || 'Failed to send verification OTP');
+    } finally {
+      setTransferLoading(false);
+    }
+  };
+
+  const handleVerifyTransferAndSendInvite = async () => {
+    if (!transferOtp.trim()) {
+      setTransferError('Please enter the email OTP code');
+      return;
+    }
+    if (transferRequires2FA && !transferTfaCode.trim()) {
+      setTransferError('Please enter your 2FA verification code');
+      return;
+    }
+    setTransferLoading(true);
+    setTransferError('');
+    try {
+      const res = await workspacesApi.verifyTransfer(id, {
+        transferId,
+        otpCode: transferOtp.trim(),
+        tfaCode: transferRequires2FA ? transferTfaCode.trim() : undefined,
+      });
+      setPendingTransfer(res.data?.data || { to_email: transferEmail.trim(), status: 'INVITE_PENDING' });
+      setShowTransferModal(false);
+    } catch (e) {
+      setTransferError(e.response?.data?.message || 'Failed to verify and send transfer invitation');
+    } finally {
+      setTransferLoading(false);
+    }
+  };
+
+  const handleCancelPendingTransfer = async () => {
+    if (!pendingTransfer?.id) return;
+    setCancellingTransfer(true);
+    try {
+      await workspacesApi.cancelTransfer(id, pendingTransfer.id);
+      setPendingTransfer(null);
+    } catch (e) {
+      alert(e.response?.data?.message || 'Failed to cancel transfer');
+    } finally {
+      setCancellingTransfer(false);
+    }
+  };
 
   const handleRequestDeleteCode = async () => {
     setDeleteLoading(true);
@@ -449,8 +539,11 @@ export default function WorkspacePage() {
   const caps = workspace?.capabilities || {};
   const canManageMembers = isOwner || !!caps.MEMBERS_MANAGE;
   const canInviteMembers = isOwner || !!caps.MEMBERS_INVITE || canManageMembers;
-  const canManageRoles = isOwner || !!caps.WORKSPACE_SETTINGS || canManageMembers;
+  const canViewMembers = isOwner || !!caps.MEMBERS_VIEW || canManageMembers || canInviteMembers;
+  const canManageRoles = isOwner || !!caps.WORKSPACE_SETTINGS;
   const canManageGroups = isOwner || !!caps.GROUPS_MANAGE;
+  const canViewDevices = isOwner || !!caps.DEVICES_VIEW;
+  const canViewAudit = isOwner || !!caps.AUDIT_VIEW;
   const canEditSettings = isOwner || !!caps.WORKSPACE_SETTINGS;
   const assignableRoles = roles.filter(
     r => r.name?.toLowerCase() !== 'owner' && r.role_type !== 'OWNER'
@@ -522,7 +615,25 @@ export default function WorkspacePage() {
                 <Button id="refresh-workspace" type="button" variant="secondary" size="sm" onClick={load}>
                   <RefreshIcon /> Refresh
                 </Button>
-                {canEditSettings && (
+                {isOwner && (
+                  <Button
+                    id="transfer-workspace-btn"
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={handleOpenTransferModal}
+                  >
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M16 3h5v5" />
+                      <path d="M4 20 21 3" />
+                      <path d="M21 16v5h-5" />
+                      <path d="M15 15 21 21" />
+                      <path d="M4 4 9 9" />
+                    </svg>
+                    Transfer Ownership
+                  </Button>
+                )}
+                {(isOwner || !!caps.WORKSPACE_DELETE) && (
                   <Button
                     id="delete-workspace-btn"
                     type="button"
@@ -541,6 +652,26 @@ export default function WorkspacePage() {
               </div>
             </Card>
 
+            {isOwner && pendingTransfer && (
+              <div className="px-4 py-3 rounded-control bg-pill-warning-bg border border-warning/50 flex items-center justify-between gap-3 flex-wrap text-[0.875rem]">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <StatusPill variant="warning">Pending Transfer</StatusPill>
+                  <span className="text-primary font-medium truncate">
+                    Ownership transfer invitation sent to <strong>{pendingTransfer.to_email}</strong>. You retain full Owner access until they accept.
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  loading={cancellingTransfer}
+                  onClick={handleCancelPendingTransfer}
+                >
+                  Cancel Transfer
+                </Button>
+              </div>
+            )}
+
             {/* Stats row */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <StatCard label="Devices Online" value={`${onlineCount} / ${devices.length}`} icon={<ServerIcon />} />
@@ -553,11 +684,11 @@ export default function WorkspacePage() {
               value={activeTab}
               onChange={setActiveTab}
               items={[
-                { value: 'devices', label: 'Devices', count: devices.length, icon: <ServerIcon /> },
-                { value: 'members', label: 'Members', count: members.length, icon: <UsersIcon /> },
+                canViewDevices && { value: 'devices', label: 'Devices', count: devices.length, icon: <ServerIcon /> },
+                canViewMembers && { value: 'members', label: 'Members', count: members.length, icon: <UsersIcon /> },
                 { value: 'groups', label: 'Groups', icon: <UsersIcon /> },
-                { value: 'audit', label: 'Audit Logs', icon: <ActivityIcon /> },
-              ]}
+                canViewAudit && { value: 'audit', label: 'Audit Logs', icon: <ActivityIcon /> },
+              ].filter(Boolean)}
             />
 
             {/* Devices Tab */}
@@ -738,7 +869,7 @@ export default function WorkspacePage() {
                             {m.status === 'ACTIVE' ? 'Active' : 'Pending'}
                           </StatusPill>
 
-                          {canManageMembers && !m.is_owner && assignableRoles.length > 0 ? (
+                          {canManageMembers && !m.is_owner && m.auth_user_id !== user?.userId && m.auth_user_id !== user?.id && m.auth_user_id !== user?.sub && assignableRoles.length > 0 ? (
                             <Select
                               value={m.role_id || ''}
                               onChange={e => handleChangeMemberRole(m.auth_user_id, parseInt(e.target.value, 10))}
@@ -890,15 +1021,25 @@ export default function WorkspacePage() {
       </Modal>
 
       {/* Roles Modal */}
-      {showRolesModal && (
-        <WorkspaceRolesModal
-          workspaceId={id}
-          roles={roles}
-          allCapabilities={allCapabilities}
-          onClose={() => setShowRolesModal(false)}
-          onRolesUpdated={refreshRoles}
-        />
-      )}
+      {showRolesModal && (() => {
+        const uid = user?.userId || user?.id || user?.sub;
+        const me = members.find(
+          (m) => (uid && String(m.auth_user_id).toLowerCase() === String(uid).toLowerCase()) ||
+                 (user?.email && m.email?.toLowerCase() === user.email.toLowerCase())
+        );
+        return (
+          <WorkspaceRolesModal
+            workspaceId={id}
+            roles={roles}
+            allCapabilities={allCapabilities}
+            isOwner={isOwner}
+            currentUserRoleId={me?.role_id || null}
+            currentUserRoleName={workspace?.role_name || me?.role_name || null}
+            onClose={() => setShowRolesModal(false)}
+            onRolesUpdated={refreshRoles}
+          />
+        );
+      })()}
 
       {/* Storage Limit Modal */}
       <Modal
@@ -1073,6 +1214,99 @@ export default function WorkspacePage() {
               </Button>
             </div>
           </div>
+        </div>
+      </Modal>
+      {/* Transfer Workspace Ownership Modal */}
+      <Modal
+        isOpen={showTransferModal}
+        onClose={() => !transferLoading && setShowTransferModal(false)}
+        title="Transfer Workspace Ownership"
+        subtitle="Transfer full Owner permissions to another MyStor account."
+        size="sm"
+        footer={
+          <div className="flex justify-end gap-2 w-full">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setShowTransferModal(false)}
+              disabled={transferLoading}
+            >
+              Cancel
+            </Button>
+            {transferStep === 'email' ? (
+              <Button
+                type="button"
+                onClick={handleRequestTransferOtp}
+                loading={transferLoading}
+                disabled={!transferEmail.trim()}
+              >
+                {transferLoading ? 'Sending OTP…' : 'Send Verification OTP'}
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                onClick={handleVerifyTransferAndSendInvite}
+                loading={transferLoading}
+                disabled={!transferOtp.trim() || (transferRequires2FA && !transferTfaCode.trim())}
+              >
+                {transferLoading ? 'Verifying…' : 'Verify & Send Invite'}
+              </Button>
+            )}
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          {transferStep === 'email' ? (
+            <>
+              <p className="text-xs text-secondary leading-relaxed m-0">
+                Enter the email address of the MyStor user you want to transfer <strong className="text-primary">{workspace?.name}</strong> to. Ownership will only transfer after they accept the invitation.
+              </p>
+              <FormField label="Recipient Email Address" required>
+                <Input
+                  type="email"
+                  placeholder="newowner@example.com"
+                  value={transferEmail}
+                  onChange={(e) => setTransferEmail(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && handleRequestTransferOtp()}
+                  autoFocus
+                />
+              </FormField>
+            </>
+          ) : (
+            <>
+              <p className="text-xs text-secondary leading-relaxed m-0">
+                A 6-digit verification OTP has been sent to your email. Enter it below{transferRequires2FA ? ' along with your 2FA authenticator code' : ''} to send the transfer invitation to <strong className="text-primary">{transferEmail}</strong>.
+              </p>
+              <FormField label="Email Verification OTP" required>
+                <Input
+                  type="text"
+                  placeholder="Enter 6-digit OTP"
+                  maxLength={6}
+                  value={transferOtp}
+                  onChange={(e) => setTransferOtp(e.target.value)}
+                  autoFocus
+                />
+              </FormField>
+              {transferRequires2FA && (
+                <FormField label="2FA Authenticator Code" required>
+                  <Input
+                    type="text"
+                    placeholder="Enter 6-digit 2FA or backup code"
+                    maxLength={12}
+                    value={transferTfaCode}
+                    onChange={(e) => setTransferTfaCode(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && handleVerifyTransferAndSendInvite()}
+                  />
+                </FormField>
+              )}
+            </>
+          )}
+
+          {transferError && (
+            <div className="p-2.5 rounded-control bg-pill-danger-bg border border-danger text-xs text-pill-danger-text font-medium">
+              {transferError}
+            </div>
+          )}
         </div>
       </Modal>
     </AppLayout>

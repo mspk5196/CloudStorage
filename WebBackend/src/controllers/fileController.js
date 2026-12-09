@@ -2,6 +2,7 @@ import pool from '../config/db.js';
 import { FileModel } from '../models/FileModel.js';
 import { FolderModel } from '../models/FolderModel.js';
 import { WorkspaceModel } from '../models/WorkspaceModel.js';
+import { getWorkspaceMemberContext } from '../middleware/workspaceAuth.js';
 import { TaskModel } from '../models/TaskModel.js';
 import { DeviceModel } from '../models/DeviceModel.js';
 import { ACLModel } from '../models/ACLModel.js';
@@ -221,6 +222,12 @@ export const uploadFiles = async (req, res) => {
           ? 'Permission denied: WRITE access required to upload to this folder'
           : 'Permission denied: You cannot upload files to the workspace root',
       });
+    }
+    if (!targetFolderId) {
+      const ctx = await getWorkspaceMemberContext(req.params.workspaceId, authUserId);
+      if (ctx?.member && !ctx.isOwner && !ctx.capabilities?.FILES_UPLOAD) {
+        return res.status(403).json({ success: false, message: 'Permission denied: FILES_UPLOAD capability required' });
+      }
     }
 
     let totalUploadSize = 0;

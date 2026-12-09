@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { membersApi } from '../../api/members.js';
 import {
   Modal,
@@ -95,6 +95,9 @@ export default function WorkspaceRolesModal({
   workspaceId,
   roles = [],
   allCapabilities = [],
+  isOwner = false,
+  currentUserRoleId = null,
+  currentUserRoleName = null,
   onClose,
   onRolesUpdated,
 }) {
@@ -104,9 +107,18 @@ export default function WorkspaceRolesModal({
   const [newDesc, setNewDesc] = useState('');
   const [caps, setCaps] = useState(roles[0]?.capabilities || {});
   const [saving, setSaving] = useState(false);
+  const [savedNotice, setSavedNotice] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!selectedRole?.id || creating) return;
+    const latest = roles.find((r) => String(r.id) === String(selectedRole.id));
+    if (latest && latest !== selectedRole) {
+      setSelectedRole(latest);
+    }
+  }, [roles, selectedRole, creating]);
 
   const capList = useMemo(() => {
     const base = allCapabilities?.length ? allCapabilities : Object.keys(CAPABILITY_META);
@@ -130,21 +142,27 @@ export default function WorkspaceRolesModal({
     return Object.entries(map).filter(([, list]) => list.length > 0);
   }, [capList]);
 
-  const isBuiltIn = !creating && Boolean(selectedRole?.is_default);
+  const isBuiltIn = !creating && Boolean(selectedRole?.is_default || selectedRole?.name?.toLowerCase() === 'owner');
+  const isOwnRole = !isOwner && !creating && Boolean(selectedRole) && (
+    (currentUserRoleId != null && String(selectedRole.id) === String(currentUserRoleId)) ||
+    (currentUserRoleName && selectedRole.name?.toLowerCase() === currentUserRoleName.toLowerCase())
+  );
+  const isReadOnly = isBuiltIn || isOwnRole;
 
   const hasUnsaved = useMemo(() => {
     if (creating) {
       return Boolean(newName.trim() || newDesc.trim() || Object.values(caps).some(Boolean));
     }
-    if (!selectedRole || isBuiltIn) return false;
+    if (!selectedRole || isReadOnly) return false;
     const orig = selectedRole.capabilities || {};
     return capList.some((c) => Boolean(caps[c]) !== Boolean(orig[c]));
-  }, [creating, newName, newDesc, caps, selectedRole, isBuiltIn, capList]);
+  }, [creating, newName, newDesc, caps, selectedRole, isReadOnly, capList]);
 
   const handleSelectRole = (r) => {
     setCreating(false);
     setSelectedRole(r);
     setCaps(r?.capabilities || {});
+    setSavedNotice(false);
     setError('');
   };
 
@@ -154,16 +172,19 @@ export default function WorkspaceRolesModal({
     setNewName('');
     setNewDesc('');
     setCaps({});
+    setSavedNotice(false);
     setError('');
   };
 
   const toggleCap = (cap) => {
-    if (isBuiltIn) return;
+    if (isReadOnly) return;
+    setSavedNotice(false);
     setCaps((prev) => ({ ...prev, [cap]: !prev[cap] }));
   };
 
   const toggleGroupAll = (items, nextVal) => {
-    if (isBuiltIn) return;
+    if (isReadOnly) return;
+    setSavedNotice(false);
     setCaps((prev) => {
       const updated = { ...prev };
       items.forEach((item) => {
@@ -175,6 +196,7 @@ export default function WorkspaceRolesModal({
 
   const handleSaveRole = async () => {
     setSaving(true);
+    setSavedNotice(false);
     setError('');
     try {
       if (creating) {
@@ -183,19 +205,29 @@ export default function WorkspaceRolesModal({
           setSaving(false);
           return;
         }
-        await membersApi.createRole(workspaceId, {
+        const res = await membersApi.createRole(workspaceId, {
           name: newName.trim(),
           description: newDesc.trim(),
           capabilities: caps,
         });
+        const createdRole = res.data?.data;
         setCreating(false);
         setNewName('');
         setNewDesc('');
-      } else if (selectedRole && !isBuiltIn) {
-        await membersApi.updateRole(workspaceId, selectedRole.id, {
+        if (createdRole) {
+          setSelectedRole(createdRole);
+          setCaps(createdRole.capabilities || caps);
+        }
+      } else if (selectedRole && !isReadOnly) {
+        const res = await membersApi.updateRole(workspaceId, selectedRole.id, {
           capabilities: caps,
         });
+        const updatedRole = res.data?.data || { ...selectedRole, capabilities: { ...caps } };
+        setSelectedRole(updatedRole);
+        setCaps(updatedRole.capabilities || { ...caps });
       }
+      setSavedNotice(true);
+      setTimeout(() => setSavedNotice(false), 2500);
       await onRolesUpdated();
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to save role');
@@ -232,18 +264,23 @@ export default function WorkspaceRolesModal({
         footer={
           <div className="flex items-center justify-between gap-3 w-full flex-wrap">
             <div className="flex items-center gap-2 text-[0.8125rem]">
-              {hasUnsaved && (
+              {hasUnsaved ? (
                 <span className="inline-flex items-center gap-1.5 text-warning font-medium">
                   <span className="w-2 h-2 rounded-full bg-warning" />
                   Unsaved changes
                 </span>
-              )}
+              ) : savedNotice ? (
+                <span className="inline-flex items-center gap-1.5 text-pill-success-text font-medium">
+                  <span className="w-2 h-2 rounded-full bg-success" />
+                  Changes saved
+                </span>
+              ) : null}
             </div>
             <div className="flex items-center gap-2.5 ml-auto">
               <Button type="button" variant="secondary" onClick={onClose}>
-                Cancel
+                {isReadOnly ? 'Close' : 'Cancel'}
               </Button>
-              {!isBuiltIn && (
+              {!isReadOnly && (
                 <Button
                   type="button"
                   onClick={handleSaveRole}
@@ -315,7 +352,7 @@ export default function WorkspaceRolesModal({
                     >
                       <span className="truncate min-w-0">{r.name}</span>
                       <span className="inline-flex items-center gap-1.5 shrink-0">
-                        {r.is_default && (
+                        {(r.is_default || r.name?.toLowerCase() === 'owner') && (
                           <Badge variant="neutral" className="px-1.5 py-0.5 text-[0.6875rem] inline-flex items-center gap-1">
                             <LockIcon />
                             <span>Built-in</span>
@@ -363,12 +400,22 @@ export default function WorkspaceRolesModal({
                           </Badge>
                         </Tooltip>
                       )}
+                      {isOwnRole && !isBuiltIn && (
+                        <Tooltip content="You cannot modify permissions for your own assigned role">
+                          <Badge variant="neutral" className="inline-flex items-center gap-1 cursor-help">
+                            <LockIcon />
+                            <span>Your Role (Read-only)</span>
+                          </Badge>
+                        </Tooltip>
+                      )}
                     </div>
                     <p className="text-[0.8125rem] text-muted m-0">
-                      {selectedRole.description || `${selectedRole.member_count || 0} member(s) assigned`}
+                      {isOwnRole
+                        ? 'You cannot change permissions for your own assigned role.'
+                        : (selectedRole.description || `${selectedRole.member_count || 0} member(s) assigned`)}
                     </p>
                   </div>
-                  {!isBuiltIn && (
+                  {!isReadOnly && (
                     <Button
                       type="button"
                       variant="danger-outline"
@@ -391,7 +438,7 @@ export default function WorkspaceRolesModal({
                         <span className="text-[0.8125rem] font-semibold uppercase tracking-wider text-muted">
                           {groupName}
                         </span>
-                        {!isBuiltIn && (
+                        {!isReadOnly && (
                           <button
                             type="button"
                             onClick={() => toggleGroupAll(items, !allChecked)}
@@ -413,7 +460,7 @@ export default function WorkspaceRolesModal({
                             </div>
                             <Switch
                               checked={Boolean(caps[item.cap])}
-                              disabled={isBuiltIn}
+                              disabled={isReadOnly}
                               onChange={() => toggleCap(item.cap)}
                             />
                           </div>

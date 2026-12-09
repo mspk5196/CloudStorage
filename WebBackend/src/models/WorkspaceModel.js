@@ -90,17 +90,11 @@ export const WorkspaceModel = {
       // 2. Create a default "Owner" role for this workspace
       const roleResult = await conn.query(`
         INSERT INTO roles (workspace_id, name, description, is_default, created_by_auth_user_id)
-        VALUES ($1, 'Owner', 'Full workspace control', false, $2) RETURNING id
+        VALUES ($1, 'Owner', 'Workspace creator with full permissions across all resources', true, $2) RETURNING id
       `, [workspaceId, authUserId]);
       const ownerRoleId = roleResult.rows[0].id;
 
-      // 3. Assign all permissions to Owner role
-      await conn.query(`
-        INSERT INTO role_permissions (role_id, permission_id)
-        SELECT $1, id FROM permissions
-      `, [ownerRoleId]);
-
-      // 4. Add owner as workspace member
+      // 3. Add owner as workspace member
       try {
         await conn.query(`
           INSERT INTO workspace_members (workspace_id, auth_user_id, role_id, status)
@@ -117,12 +111,6 @@ export const WorkspaceModel = {
           throw insertErr;
         }
       }
-
-      // 5. Log activity
-      await conn.query(`
-        INSERT INTO activity_logs (workspace_id, auth_user_id, action, entity_type, entity_id)
-        VALUES ($1, $2, 'CREATE', 'WORKSPACE', $3) RETURNING id
-      `, [workspaceId, authUserId, workspaceId]);
 
       await conn.query('COMMIT');
 

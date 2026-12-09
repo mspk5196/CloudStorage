@@ -26,8 +26,8 @@ async function assertOwner(req, res) {
   const authUserId = getAuthUserId(req);
   const ctx = await getWorkspaceMemberContext(req.params.workspaceId, authUserId);
   if (!ctx) { res.status(404).json({ success: false, message: 'Workspace not found' }); return null; }
-  if (!ctx.isOwner && !ctx.capabilities?.FILES_SHARE_EXTERNAL && !ctx.capabilities?.MEMBERS_MANAGE) {
-    res.status(403).json({ success: false, message: 'Permission denied: sharing access required' });
+  if (!ctx.isOwner && !ctx.capabilities?.FILES_SHARE_EXTERNAL) {
+    res.status(403).json({ success: false, message: 'Permission denied: FILES_SHARE_EXTERNAL access required' });
     return null;
   }
   return { ws: ctx.ws, authUserId };

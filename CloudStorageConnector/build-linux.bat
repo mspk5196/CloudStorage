@@ -21,7 +21,7 @@ if %errorlevel% neq 0 (
 )
 
 echo 3. Compiling native Linux binary...
-docker run --rm -v "%cd%:/app" mystor-connector-linux-builder
+docker run --rm -v "%cd%:/app" -v /app/frontend/node_modules mystor-connector-linux-builder
 if %errorlevel% neq 0 (
     echo [ERROR] Linux build inside Docker failed!
     exit /b %errorlevel%

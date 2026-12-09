@@ -159,6 +159,10 @@ export const changeMemberRole = async (req, res) => {
     const { roleId } = req.body;
     if (!roleId) return res.status(400).json({ success: false, message: 'roleId is required' });
 
+    if (!ctx.isOwner && String(req.params.authUserId).toLowerCase() === String(ctx.authUserId).toLowerCase()) {
+      return res.status(403).json({ success: false, message: 'You cannot change your own role' });
+    }
+
     const { rows: [targetRole] } = await pool.query(
       'SELECT id, name FROM roles WHERE id = $1 AND workspace_id = $2',
       [roleId, req.params.workspaceId]
@@ -227,6 +231,17 @@ export const updateRole = async (req, res) => {
   try {
     const ctx = await assertCapability(req, res, 'WORKSPACE_SETTINGS');
     if (!ctx) return;
+    if (!ctx.isOwner && ctx.member && String(ctx.member.role_id) === String(req.params.roleId)) {
+      return res.status(403).json({ success: false, message: 'You cannot modify permissions for your own assigned role' });
+    }
+    const { rows: [existingRole] } = await pool.query(
+      'SELECT id, name, is_default FROM roles WHERE id = $1 AND workspace_id = $2',
+      [req.params.roleId, req.params.workspaceId]
+    );
+    if (!existingRole) return res.status(404).json({ success: false, message: 'Role not found' });
+    if (existingRole.is_default || existingRole.name?.toLowerCase() === 'owner') {
+      return res.status(403).json({ success: false, message: 'Built-in roles cannot be modified' });
+    }
     const { name, description, capabilities } = req.body;
     const updated = await WorkspaceMemberModel.updateRole(req.params.workspaceId, req.params.roleId, {
       name,
@@ -245,6 +260,9 @@ export const deleteRole = async (req, res) => {
   try {
     const ctx = await assertCapability(req, res, 'WORKSPACE_SETTINGS');
     if (!ctx) return;
+    if (!ctx.isOwner && ctx.member && String(ctx.member.role_id) === String(req.params.roleId)) {
+      return res.status(403).json({ success: false, message: 'You cannot delete your own assigned role' });
+    }
     const deleted = await WorkspaceMemberModel.deleteRole(req.params.workspaceId, req.params.roleId);
     if (!deleted) return res.status(404).json({ success: false, message: 'Role not found or is default' });
     return res.json({ success: true, message: 'Role deleted' });

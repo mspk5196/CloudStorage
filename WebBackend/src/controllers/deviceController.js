@@ -30,7 +30,13 @@ export const registerDevice = async (req, res) => {
       return res.status(400).json({ success: false, message: 'workspaceId and name are required' });
     }
 
-    await verifyWorkspaceAccess(workspaceId, authUserId);
+    const ws = await verifyWorkspaceAccess(workspaceId, authUserId);
+    if (!ws.is_owner) {
+      return res.status(403).json({
+        success: false,
+        message: 'Only the workspace owner can configure a local storage connector.',
+      });
+    }
 
     const device = await DeviceModel.register({
       workspaceId,
@@ -96,7 +102,13 @@ export const deleteDevice = async (req, res) => {
     if (!workspaceId) return res.status(400).json({ success: false, message: 'workspaceId is required' });
 
     const authUserId = getAuthUserId(req);
-    await verifyWorkspaceAccess(workspaceId, authUserId);
+    const ws = await verifyWorkspaceAccess(workspaceId, authUserId);
+    if (!ws.is_owner) {
+      return res.status(403).json({
+        success: false,
+        message: 'Only the workspace owner can configure a local storage connector.',
+      });
+    }
 
     const deviceId = parseInt(req.params.id);
 

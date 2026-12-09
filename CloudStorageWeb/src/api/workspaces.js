@@ -10,10 +10,16 @@ export const workspacesApi = {
   create:  (data)   => api.post('/workspaces', data),
   getOne:  (id)     => api.get(`/workspaces/${id}`),
   update:  (id, d)  => api.patch(`/workspaces/${id}`, d),
-  updatePolicies: (id, policies) => api.patch(`/workspaces/${id}/policies`, policies),
   delete:  (id)     => api.delete(`/workspaces/${id}`),
   requestDelete: (id) => api.post(`/workspaces/${id}/delete-request`),
   confirmDelete: (id, code) => api.post(`/workspaces/${id}/delete-confirm`, { code }),
+
+  // Ownership Transfer
+  getPendingTransfer: (id) => api.get(`/workspaces/${id}/transfer/pending`),
+  requestTransfer: (id, targetEmail) => api.post(`/workspaces/${id}/transfer/request`, { targetEmail }),
+  verifyTransfer: (id, payload) => api.post(`/workspaces/${id}/transfer/verify`, payload),
+  cancelTransfer: (id, transferId) => api.delete(`/workspaces/${id}/transfer/${transferId}`),
+  acceptTransfer: (token) => api.post('/workspaces/verify-transfer', { token }),
 
   // Members
   getMembers:   (id)          => api.get(`/workspaces/${id}/members`),

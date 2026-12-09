@@ -7,6 +7,7 @@ export const WorkspaceMemberModel = {
    */
   async ensureDefaultRoles(workspaceId, createdBy) {
     const presets = [
+      { name: 'Owner', description: 'Workspace creator with full permissions across all resources', capabilities: ROLE_PRESETS.Owner, isDefault: true },
       { name: 'Admin', description: 'Can manage members, groups, devices, and files', capabilities: ROLE_PRESETS.Admin, isDefault: false },
       { name: 'Editor', description: 'Can upload, edit, and share files', capabilities: ROLE_PRESETS.Editor, isDefault: false },
       { name: 'Viewer', description: 'Can view and download files', capabilities: ROLE_PRESETS.Viewer, isDefault: true },
@@ -15,7 +16,7 @@ export const WorkspaceMemberModel = {
 
     for (const p of presets) {
       const { rows: [existing] } = await pool.query(
-        'SELECT id, capabilities FROM roles WHERE workspace_id = $1 AND lower(name) = lower($2) LIMIT 1',
+        'SELECT id, capabilities, is_default FROM roles WHERE workspace_id = $1 AND lower(name) = lower($2) LIMIT 1',
         [workspaceId, p.name]
       );
       if (!existing) {
@@ -23,6 +24,11 @@ export const WorkspaceMemberModel = {
           INSERT INTO roles (workspace_id, name, description, is_default, created_by_auth_user_id, capabilities)
           VALUES ($1, $2, $3, $4, $5, $6)
         `, [workspaceId, p.name, p.description, p.isDefault, createdBy, JSON.stringify(p.capabilities)]);
+      } else if (p.name === 'Owner') {
+        await pool.query(
+          'UPDATE roles SET is_default = true, capabilities = $1, description = $2 WHERE id = $3',
+          [JSON.stringify(ROLE_PRESETS.Owner), p.description, existing.id]
+        );
       } else if (!existing.capabilities) {
         await pool.query(
           'UPDATE roles SET capabilities = $1 WHERE id = $2',
@@ -64,13 +70,6 @@ export const WorkspaceMemberModel = {
             VALUES ($1, 'Viewer', 'Can view and download files', true, $2, $3) RETURNING id
           `, [workspaceId, addedBy, JSON.stringify(ROLE_PRESETS.Viewer)]);
           targetRoleId = roleResult.rows[0].id;
-
-          // Grant VIEW_FILES and DOWNLOAD_FILES by default
-          await conn.query(`
-            INSERT INTO role_permissions (role_id, permission_id)
-            SELECT $1, id FROM permissions WHERE code IN ('VIEW_FILES', 'DOWNLOAD_FILES')
-            ON CONFLICT (role_id, permission_id) DO NOTHING
-          `, [targetRoleId]);
         }
       }
 
@@ -169,10 +168,8 @@ export const WorkspaceMemberModel = {
   /** Get all roles defined for a workspace */
   async getRoles(workspaceId) {
     const { rows: rows } = await pool.query(`
-      SELECT r.*, COUNT(rp.permission_id) AS permission_count,
-             COUNT(DISTINCT wm.id)::int AS member_count
+      SELECT r.*, COUNT(DISTINCT wm.id)::int AS member_count
       FROM roles r
-      LEFT JOIN role_permissions rp ON rp.role_id = r.id
       LEFT JOIN workspace_members wm ON wm.role_id = r.id
       WHERE r.workspace_id = $1
       GROUP BY r.id

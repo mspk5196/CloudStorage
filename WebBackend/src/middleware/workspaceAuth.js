@@ -141,9 +141,9 @@ export async function getWorkspaceMemberContext(workspaceId, authUserId) {
     SELECT wm.*, r.name AS role_name, r.capabilities AS role_capabilities
     FROM workspace_members wm
     JOIN roles r ON r.id = wm.role_id
-    WHERE wm.workspace_id = $1 AND wm.auth_user_id = $2
+    WHERE wm.workspace_id = $1 AND (wm.auth_user_id = $2 OR lower(wm.auth_user_id) = lower($2))
     LIMIT 1
-  `, [workspaceId, authUserId]);
+  `, [workspaceId, String(authUserId || '')]);
 
   if (!member || member.status !== 'ACTIVE') {
     return { ws, authUserId, isOwner: false, member: member || null, capabilities: {} };
@@ -153,7 +153,11 @@ export async function getWorkspaceMemberContext(workspaceId, authUserId) {
     return { ws, authUserId, isOwner: false, member, expired: true, capabilities: {} };
   }
 
-  const capabilities = resolveRoleCapabilities(member.role_name, member.role_capabilities);
+  let parsedCaps = member.role_capabilities;
+  if (typeof parsedCaps === 'string') {
+    try { parsedCaps = JSON.parse(parsedCaps); } catch (_) { parsedCaps = null; }
+  }
+  const capabilities = resolveRoleCapabilities(member.role_name, parsedCaps);
   return { ws, authUserId, isOwner: false, member, capabilities };
 }
 

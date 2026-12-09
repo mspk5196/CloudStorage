@@ -2,6 +2,7 @@ import { WorkspaceModel } from '../models/WorkspaceModel.js';
 import { TaskModel } from '../models/TaskModel.js';
 import { WorkspaceMemberModel } from '../models/WorkspaceMemberModel.js';
 import { v4 as uuidv4 } from 'uuid';
+import crypto from 'crypto';
 import authclient from '@mspkapps/auth-client';
 import pool from '../config/db.js';
 import emailClient from '../services/emailClient.js';
@@ -233,109 +234,6 @@ export const getWorkspaceMembers = async (req, res) => {
   }
 };
 
-export const inviteMember = async (req, res) => {
-  try {
-    const authUserId = getAuthUserId(req);
-    const ws = await WorkspaceModel.getById(req.params.id, authUserId);
-    if (!ws) return res.status(403).json({ success: false, message: 'Not authorized or workspace not found' });
-    
-    // Only owner can invite (for now)
-    if (!ws.is_owner) return res.status(403).json({ success: false, message: 'Only workspace owner can invite' });
-
-    const { email, roleId } = req.body;
-    if (!email || !roleId) return res.status(400).json({ success: false, message: 'email and roleId required' });
-
-    const currentUserEmail = getUserEmail(req);
-    if (currentUserEmail && email.trim().toLowerCase() === currentUserEmail.toLowerCase()) {
-      return res.status(400).json({ success: false, message: 'You cannot invite yourself' });
-    }
-
-    const { rows: [existingInvite] } = await pool.query(`
-      SELECT id FROM workspace_invitations 
-      WHERE workspace_id = $1 AND lower(email) = lower($2) AND status = 'PENDING'
-    `, [req.params.id, email.trim()]);
-    if (existingInvite) {
-      return res.status(400).json({ success: false, message: 'An invitation is already pending for this email' });
-    }
-
-    // Try to see if they are already a member via auth_user_id (if we can resolve it)
-    try {
-      const data = await authclient.authed(`users/lookup?email=${encodeURIComponent(email.trim())}`);
-      const targetUserId = data?.data?.id || data?.data?.userId;
-      if (targetUserId) {
-        const { rows: [existingMember] } = await pool.query(`
-          SELECT id FROM workspace_members WHERE workspace_id = $1 AND auth_user_id = $2
-        `, [req.params.id, targetUserId]);
-        if (existingMember) {
-          return res.status(400).json({ success: false, message: 'This user is already a member of the workspace' });
-        }
-      }
-    } catch (e) {}
-
-    const token = uuidv4();
-    const expiresAt = new Date();
-    expiresAt.setDate(expiresAt.getDate() + 7); // 7 days
-
-    await pool.query(`
-      INSERT INTO workspace_invitations (uuid, workspace_id, email, role_id, token, expires_at, created_by_auth_user_id)
-      VALUES ($1, $2, $3, $4, $5, $6, $7)
-    `, [uuidv4(), req.params.id, email, roleId, token, expiresAt, authUserId]);
-
-    // Generate link
-    const acceptLink = `http://localhost:5173/workspaces/invite?token=${token}`;
-    
-    try {
-      await emailClient.sendWorkspaceInvitation({
-        to: email,
-        inviterName: ws.name ? `Workspace "${ws.name}"` : 'MSPK Cloud Storage',
-        workspaceName: ws.name,
-        inviteLink: acceptLink
-      });
-    } catch (mailErr) {
-      console.error('Failed to send invite email:', mailErr);
-    }
-
-    return res.json({ success: true, message: 'Invitation sent' });
-  } catch (err) {
-    console.error('Invite error:', err);
-    return res.status(500).json({ success: false, message: 'Failed to send invite' });
-  }
-};
-
-export const acceptInvite = async (req, res) => {
-  try {
-    const authUserId = getAuthUserId(req);
-    const { token } = req.body;
-    if (!token) return res.status(400).json({ success: false, message: 'Token required' });
-
-    const { rows: [invite] } = await pool.query(`
-      SELECT * FROM workspace_invitations
-      WHERE token = $1 AND status = 'PENDING' AND expires_at > CURRENT_TIMESTAMP
-    `, [token]);
-
-    if (!invite) return res.status(400).json({ success: false, message: 'Invalid or expired invitation' });
-
-    // Add to workspace members
-    await pool.query(`
-      INSERT INTO workspace_members (workspace_id, auth_user_id, role_id)
-      VALUES ($1, $2, $3)
-      ON CONFLICT (workspace_id, auth_user_id) DO NOTHING
-    `, [invite.workspace_id, authUserId, invite.role_id]);
-
-    // Mark invite as accepted
-    await pool.query(`
-      UPDATE workspace_invitations 
-      SET status = 'ACCEPTED', accepted_at = CURRENT_TIMESTAMP, accepted_by_auth_user_id = $1
-      WHERE id = $2
-    `, [authUserId, invite.id]);
-
-    return res.json({ success: true, message: 'Invitation accepted', workspaceId: invite.workspace_id });
-  } catch (err) {
-    console.error('Accept invite error:', err);
-    return res.status(500).json({ success: false, message: 'Failed to accept invite' });
-  }
-};
-
 export const verifyInvite = async (req, res) => {
   try {
     const authUserId = getAuthUserId(req);
@@ -394,29 +292,354 @@ export const cancelWorkspaceTask = async (req, res) => {
   }
 };
 
-export const updatePolicies = async (req, res) => {
+let transferTableReady = false;
+async function ensureTransferTable() {
+  if (transferTableReady) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS workspace_transfers (
+      id SERIAL PRIMARY KEY,
+      workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+      from_auth_user_id VARCHAR(255) NOT NULL,
+      from_email VARCHAR(255),
+      to_email VARCHAR(255) NOT NULL,
+      to_auth_user_id VARCHAR(255),
+      otp_code VARCHAR(16),
+      otp_expires_at TIMESTAMP,
+      otp_verified BOOLEAN DEFAULT FALSE,
+      invite_token VARCHAR(255),
+      invite_expires_at TIMESTAMP,
+      status VARCHAR(50) NOT NULL DEFAULT 'OTP_PENDING',
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      completed_at TIMESTAMP
+    )
+  `);
+  transferTableReady = true;
+}
+
+async function getUserMfaEnabled(req) {
   try {
+    const resp = await authclient.authed('user/mfa/status', {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${req.token}` },
+    });
+    const d = resp?.data || resp;
+    return d?.mfa_enabled === true;
+  } catch (_) {
+    return false;
+  }
+}
+
+export const getPendingWorkspaceTransfer = async (req, res) => {
+  try {
+    await ensureTransferTable();
     const authUserId = getAuthUserId(req);
     const ws = await WorkspaceModel.getById(req.params.id, authUserId);
     if (!ws) return res.status(404).json({ success: false, message: 'Workspace not found' });
-    if (!ws.is_owner) return res.status(403).json({ success: false, message: 'Only the workspace owner can update policies' });
+    if (!ws.is_owner) return res.status(403).json({ success: false, message: 'Only the workspace owner can view transfer status' });
 
-    const { allow_external_sharing, disable_public_links_for_viewers, require_2fa_for_admins } = req.body;
-    const nextPolicies = {
-      ...(ws.policy_settings || {}),
-      ...(allow_external_sharing !== undefined ? { allow_external_sharing: !!allow_external_sharing } : {}),
-      ...(disable_public_links_for_viewers !== undefined ? { disable_public_links_for_viewers: !!disable_public_links_for_viewers } : {}),
-      ...(require_2fa_for_admins !== undefined ? { require_2fa_for_admins: !!require_2fa_for_admins } : {}),
-    };
+    const { rows: [pending] } = await pool.query(`
+      SELECT id, workspace_id, to_email, status, created_at, invite_expires_at
+      FROM workspace_transfers
+      WHERE workspace_id = $1 AND status = 'INVITE_PENDING' AND invite_expires_at > CURRENT_TIMESTAMP
+      ORDER BY created_at DESC
+      LIMIT 1
+    `, [ws.id]);
 
-    const { rows: [updated] } = await pool.query(
-      'UPDATE workspaces SET policy_settings = $1 WHERE id = $2 RETURNING *',
-      [JSON.stringify(nextPolicies), ws.id]
+    return res.json({ success: true, data: pending || null });
+  } catch (err) {
+    console.error('Get pending transfer error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to check pending transfer' });
+  }
+};
+
+export const requestWorkspaceTransfer = async (req, res) => {
+  try {
+    await ensureTransferTable();
+    const authUserId = getAuthUserId(req);
+    const ownerEmail = getUserEmail(req);
+    const ws = await WorkspaceModel.getById(req.params.id, authUserId);
+    if (!ws) return res.status(404).json({ success: false, message: 'Workspace not found' });
+    if (!ws.is_owner) {
+      return res.status(403).json({ success: false, message: 'Only the workspace creator/owner can transfer this workspace' });
+    }
+
+    const { targetEmail } = req.body;
+    const cleanEmail = (targetEmail || '').trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      return res.status(400).json({ success: false, message: 'Please enter a valid recipient email address' });
+    }
+    if (ownerEmail && cleanEmail === ownerEmail.trim().toLowerCase()) {
+      return res.status(400).json({ success: false, message: 'You are already the owner of this workspace' });
+    }
+
+    let toAuthUserId = null;
+    try {
+      const profile = await authclient.authed(`app/users/by-email?email=${encodeURIComponent(cleanEmail)}`, {
+        method: 'GET',
+      });
+      toAuthUserId = profile?.data?.id || profile?.data?.user_id || profile?.data?.userId || null;
+    } catch (_) {}
+
+    if (toAuthUserId && String(toAuthUserId) === String(authUserId)) {
+      return res.status(400).json({ success: false, message: 'You are already the owner of this workspace' });
+    }
+
+    const requires2FA = await getUserMfaEnabled(req);
+    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    const otpExpiresAt = new Date(Date.now() + 15 * 60 * 1000);
+
+    await pool.query(
+      `UPDATE workspace_transfers SET status = 'CANCELLED' WHERE workspace_id = $1 AND status = 'OTP_PENDING'`,
+      [ws.id]
     );
 
-    return res.json({ success: true, data: updated, message: 'Workspace policies updated' });
+    const { rows: [transfer] } = await pool.query(`
+      INSERT INTO workspace_transfers (workspace_id, from_auth_user_id, from_email, to_email, to_auth_user_id, otp_code, otp_expires_at, status)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, 'OTP_PENDING')
+      RETURNING id, workspace_id, to_email, status, created_at
+    `, [ws.id, authUserId, ownerEmail || null, cleanEmail, toAuthUserId, otpCode, otpExpiresAt]);
+
+    if (ownerEmail) {
+      await emailClient.sendWorkspaceTransferOtp({
+        to: ownerEmail,
+        workspaceName: ws.name,
+        targetEmail: cleanEmail,
+        code: otpCode,
+      });
+    }
+
+    return res.json({
+      success: true,
+      data: { transferId: transfer.id, requires2FA, toEmail: cleanEmail },
+      message: 'Verification OTP sent to your email',
+    });
   } catch (err) {
-    console.error('Update policies error:', err);
-    return res.status(500).json({ success: false, message: 'Failed to update policies' });
+    console.error('Request workspace transfer error:', err);
+    return res.status(500).json({ success: false, message: err.message || 'Failed to initiate workspace transfer' });
+  }
+};
+
+export const verifyWorkspaceTransfer = async (req, res) => {
+  try {
+    await ensureTransferTable();
+    const authUserId = getAuthUserId(req);
+    const ownerEmail = getUserEmail(req);
+    const ws = await WorkspaceModel.getById(req.params.id, authUserId);
+    if (!ws) return res.status(404).json({ success: false, message: 'Workspace not found' });
+    if (!ws.is_owner) {
+      return res.status(403).json({ success: false, message: 'Only the workspace creator/owner can transfer this workspace' });
+    }
+
+    const { transferId, otpCode, tfaCode } = req.body;
+    if (!transferId || !otpCode?.trim()) {
+      return res.status(400).json({ success: false, message: 'Transfer ID and email OTP code are required' });
+    }
+
+    const { rows: [transfer] } = await pool.query(`
+      SELECT * FROM workspace_transfers
+      WHERE id = $1 AND workspace_id = $2 AND status = 'OTP_PENDING'
+      LIMIT 1
+    `, [transferId, ws.id]);
+
+    if (!transfer) {
+      return res.status(404).json({ success: false, message: 'Transfer request not found or expired' });
+    }
+    if (!transfer.otp_expires_at || new Date(transfer.otp_expires_at).getTime() <= Date.now()) {
+      return res.status(400).json({ success: false, message: 'Email OTP has expired. Please request a new transfer.' });
+    }
+    if (String(transfer.otp_code).trim() !== String(otpCode).trim()) {
+      return res.status(400).json({ success: false, message: 'Invalid email OTP code' });
+    }
+
+    const requires2FA = await getUserMfaEnabled(req);
+    if (requires2FA) {
+      if (!tfaCode?.trim()) {
+        return res.status(400).json({ success: false, message: '2FA verification code is required' });
+      }
+      try {
+        await authclient.authed('user/mfa/verify', {
+          method: 'POST',
+          body: { code: tfaCode.trim() },
+          headers: { Authorization: `Bearer ${req.token}` },
+        });
+      } catch (mfaErr) {
+        return res.status(400).json({ success: false, message: mfaErr.message || 'Invalid 2FA verification code' });
+      }
+    }
+
+    const inviteToken = crypto.randomBytes(32).toString('hex');
+    const inviteExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+    await pool.query(
+      `UPDATE workspace_transfers SET status = 'CANCELLED' WHERE workspace_id = $1 AND status = 'INVITE_PENDING'`,
+      [ws.id]
+    );
+
+    const { rows: [updated] } = await pool.query(`
+      UPDATE workspace_transfers
+      SET otp_verified = true, otp_code = NULL, status = 'INVITE_PENDING', invite_token = $1, invite_expires_at = $2
+      WHERE id = $3
+      RETURNING id, workspace_id, to_email, status, created_at, invite_expires_at
+    `, [inviteToken, inviteExpiresAt, transfer.id]);
+
+    const origin = process.env.WEB_ORIGIN || 'http://localhost:5173';
+    const transferLink = `${origin}/workspaces/verify-transfer?token=${inviteToken}`;
+    await emailClient.sendWorkspaceTransferInvitation({
+      to: transfer.to_email,
+      inviterName: ownerEmail || 'Workspace Owner',
+      workspaceName: ws.name,
+      transferLink,
+    });
+
+    return res.json({
+      success: true,
+      data: updated,
+      message: `Ownership transfer invitation sent to ${transfer.to_email}`,
+    });
+  } catch (err) {
+    console.error('Verify workspace transfer error:', err);
+    return res.status(500).json({ success: false, message: err.message || 'Failed to send transfer invitation' });
+  }
+};
+
+export const cancelWorkspaceTransfer = async (req, res) => {
+  try {
+    await ensureTransferTable();
+    const authUserId = getAuthUserId(req);
+    const ws = await WorkspaceModel.getById(req.params.id, authUserId);
+    if (!ws) return res.status(404).json({ success: false, message: 'Workspace not found' });
+    if (!ws.is_owner) return res.status(403).json({ success: false, message: 'Only the workspace owner can cancel a transfer' });
+
+    await pool.query(
+      `UPDATE workspace_transfers SET status = 'CANCELLED', invite_token = NULL WHERE id = $1 AND workspace_id = $2`,
+      [req.params.transferId, ws.id]
+    );
+    return res.json({ success: true, message: 'Pending ownership transfer cancelled' });
+  } catch (err) {
+    console.error('Cancel transfer error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to cancel transfer' });
+  }
+};
+
+export const acceptWorkspaceTransfer = async (req, res) => {
+  const conn = await pool.connect();
+  try {
+    await ensureTransferTable();
+    const authUserId = getAuthUserId(req);
+    const userEmail = getUserEmail(req);
+    const { token } = req.body;
+    if (!token) return res.status(400).json({ success: false, message: 'Transfer token is required' });
+
+    const { rows: [transfer] } = await pool.query(`
+      SELECT * FROM workspace_transfers
+      WHERE invite_token = $1 AND status = 'INVITE_PENDING' AND invite_expires_at > CURRENT_TIMESTAMP
+      LIMIT 1
+    `, [token]);
+
+    if (!transfer) {
+      return res.status(400).json({ success: false, message: 'Invalid, expired, or already accepted transfer invitation' });
+    }
+
+    const emailMatches = userEmail && transfer.to_email && userEmail.trim().toLowerCase() === transfer.to_email.trim().toLowerCase();
+    const idMatches = transfer.to_auth_user_id && String(transfer.to_auth_user_id) === String(authUserId);
+    if (!emailMatches && !idMatches) {
+      return res.status(403).json({
+        success: false,
+        message: `This ownership transfer invitation was sent to ${transfer.to_email}. Please sign in with that account to accept.`,
+      });
+    }
+
+    await WorkspaceMemberModel.ensureDefaultRoles(transfer.workspace_id, authUserId);
+
+    await conn.query('BEGIN');
+
+    const { rows: [ownerRole] } = await conn.query(
+      `SELECT id FROM roles WHERE workspace_id = $1 AND lower(name) = 'owner' LIMIT 1`,
+      [transfer.workspace_id]
+    );
+    const { rows: [adminRole] } = await conn.query(
+      `SELECT id FROM roles WHERE workspace_id = $1 AND lower(name) = 'admin' LIMIT 1`,
+      [transfer.workspace_id]
+    );
+
+    if (!ownerRole) {
+      throw new Error('Owner role not found for workspace');
+    }
+
+    // 1. Update workspace owner_auth_user_id
+    await conn.query(
+      `UPDATE workspaces SET owner_auth_user_id = $1 WHERE id = $2`,
+      [authUserId, transfer.workspace_id]
+    );
+
+    // 2. Promote recipient in workspace_members (update existing membership if already a member, else insert)
+    const { rows: [existingNewOwner] } = await conn.query(`
+      SELECT id FROM workspace_members
+      WHERE workspace_id = $1
+        AND (auth_user_id = $2 OR lower(auth_user_id) = lower($2) OR ($3 <> '' AND lower(email) = lower($3)))
+      LIMIT 1
+    `, [transfer.workspace_id, String(authUserId), userEmail || transfer.to_email || '']);
+
+    if (existingNewOwner) {
+      await conn.query(`
+        UPDATE workspace_members
+        SET auth_user_id = $1, email = COALESCE($2, email), role_id = $3, status = 'ACTIVE', invite_token = NULL, invite_token_expires_at = NULL
+        WHERE id = $4
+      `, [authUserId, userEmail || transfer.to_email, ownerRole.id, existingNewOwner.id]);
+    } else {
+      await conn.query(`
+        INSERT INTO workspace_members (workspace_id, auth_user_id, role_id, email, status, joined_at)
+        VALUES ($1, $2, $3, $4, 'ACTIVE', CURRENT_TIMESTAMP)
+      `, [transfer.workspace_id, authUserId, ownerRole.id, userEmail || transfer.to_email]);
+    }
+
+    // 3. Demote previous owner from Owner role to Admin role
+    if (adminRole && transfer.from_auth_user_id && String(transfer.from_auth_user_id) !== String(authUserId)) {
+      const { rows: [prevOwnerMember] } = await conn.query(`
+        SELECT id FROM workspace_members
+        WHERE workspace_id = $1 AND (auth_user_id = $2 OR lower(auth_user_id) = lower($2))
+        LIMIT 1
+      `, [transfer.workspace_id, String(transfer.from_auth_user_id)]);
+
+      if (prevOwnerMember) {
+        await conn.query(
+          `UPDATE workspace_members SET role_id = $1, status = 'ACTIVE' WHERE id = $2`,
+          [adminRole.id, prevOwnerMember.id]
+        );
+      } else {
+        await conn.query(`
+          INSERT INTO workspace_members (workspace_id, auth_user_id, role_id, email, status, joined_at)
+          VALUES ($1, $2, $3, $4, 'ACTIVE', CURRENT_TIMESTAMP)
+        `, [transfer.workspace_id, transfer.from_auth_user_id, adminRole.id, transfer.from_email]);
+      }
+    }
+
+    // 4. Revoke previous owner's local connector device tokens for this workspace
+    if (transfer.from_auth_user_id && String(transfer.from_auth_user_id) !== String(authUserId)) {
+      await conn.query(
+        `UPDATE devices SET status = 'OFFLINE', device_token = NULL
+         WHERE workspace_id = $1 AND (auth_user_id = $2 OR lower(auth_user_id) = lower($2)) AND status != 'DELETED'`,
+        [transfer.workspace_id, String(transfer.from_auth_user_id)]
+      );
+    }
+
+    // 5. Mark transfer completed
+    await conn.query(
+      `UPDATE workspace_transfers SET status = 'COMPLETED', invite_token = NULL, completed_at = CURRENT_TIMESTAMP WHERE id = $1`,
+      [transfer.id]
+    );
+
+    await conn.query('COMMIT');
+    return res.json({
+      success: true,
+      workspaceId: transfer.workspace_id,
+      message: 'Workspace ownership transferred successfully',
+    });
+  } catch (err) {
+    await conn.query('ROLLBACK').catch(() => {});
+    console.error('Accept workspace transfer error:', err);
+    return res.status(500).json({ success: false, message: err.message || 'Failed to accept workspace transfer' });
+  } finally {
+    conn.release();
   }
 };

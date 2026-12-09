@@ -233,11 +233,16 @@ export const ACLModel = {
     }
 
     // Check if they are a workspace member and if their status is INACTIVE or expired
-    if (uid) {
-      const { rows: [memberStatus] } = await pool.query(
-        "SELECT status, expires_at FROM workspace_members WHERE workspace_id = $1 AND auth_user_id = $2",
-        [workspaceId, uid]
-      );
+    if (uid || email) {
+      const { rows: [memberStatus] } = await pool.query(`
+        SELECT status, expires_at FROM workspace_members
+        WHERE workspace_id = $1
+          AND (
+            ($2 <> '' AND (auth_user_id = $2 OR lower(auth_user_id) = lower($2)))
+            OR ($3 <> '' AND lower(email) = lower($3))
+          )
+        LIMIT 1
+      `, [workspaceId, uid, email]);
       if (memberStatus) {
         if (memberStatus.status === 'INACTIVE') return false;
         if (memberStatus.expires_at && new Date(memberStatus.expires_at).getTime() <= Date.now()) return false;
@@ -285,17 +290,27 @@ export const ACLModel = {
       SELECT r.name as role_name, r.capabilities
       FROM workspace_members wm
       JOIN roles r ON r.id = wm.role_id
-      WHERE wm.workspace_id = $1 AND wm.auth_user_id = $2
+      WHERE wm.workspace_id = $1
+        AND (
+          ($2 <> '' AND (wm.auth_user_id = $2 OR lower(wm.auth_user_id) = lower($2)))
+          OR ($3 <> '' AND lower(wm.email) = lower($3))
+        )
         AND wm.status = 'ACTIVE'
         AND (wm.expires_at IS NULL OR wm.expires_at > NOW())
-    `, [workspaceId, uid]);
+      LIMIT 1
+    `, [workspaceId, uid, email]);
 
     if (!member || !member.role_name) return false;
 
+    let caps = member.capabilities;
+    if (typeof caps === 'string') {
+      try { caps = JSON.parse(caps); } catch (_) { caps = null; }
+    }
+
     let baseLevel = 0;
-    if (member.capabilities && typeof member.capabilities === 'object') {
-      if (member.capabilities.FILES_DELETE || member.capabilities.MEMBERS_MANAGE) baseLevel = 3;
-      else if (member.capabilities.FILES_UPLOAD || member.capabilities.FOLDERS_CREATE) baseLevel = 2;
+    if (caps && typeof caps === 'object') {
+      if (caps.FILES_DELETE || caps.MEMBERS_MANAGE) baseLevel = 3;
+      else if (caps.FILES_UPLOAD || caps.FOLDERS_CREATE) baseLevel = 2;
       else if (member.role_name.toLowerCase().includes('restricted')) baseLevel = 0;
       else baseLevel = 1;
     } else {

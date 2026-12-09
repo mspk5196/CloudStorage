@@ -893,14 +893,20 @@ export default function FileBrowserPage() {
     });
   };
 
+  const caps = workspace?.capabilities || {};
+  const canShareItem = (item) => isOwner || (workspace?.is_group_only ? item?.accessLevel === 'FULL' : !!caps.FILES_SHARE_EXTERNAL);
+  const canDeleteItem = (item) => isOwner || (workspace?.is_group_only ? (item?.accessLevel === 'FULL' || item?.accessLevel === 'WRITE') : !!caps.FILES_DELETE);
+  const canEditItem = (item) => isOwner || item?.accessLevel === 'FULL' || item?.accessLevel === 'WRITE';
+  const canSelectItem = (item) => canShareItem(item) || canDeleteItem(item);
+
   const toggleAllSelection = () => {
-    const selectable = files.filter(f => isOwner || f.accessLevel === 'FULL');
+    const selectable = files.filter(f => canSelectItem(f));
     if (selectedFiles.size === selectable.length) {
       setSelectedFiles(new Set());
       setSelectedFolders(new Set());
     } else {
       setSelectedFiles(new Set(selectable.map(f => f.id)));
-      setSelectedFolders(new Set(currentSubfolders.filter(f => isOwner || f.accessLevel === 'FULL').map(f => f.id)));
+      setSelectedFolders(new Set(currentSubfolders.filter(f => canSelectItem(f)).map(f => f.id)));
     }
   };
 
@@ -993,8 +999,8 @@ export default function FileBrowserPage() {
   const totalBytesSize = sortedFiles.reduce((acc, f) => acc + (Number(f.file_size) || 0), 0);
   const totalSelectedCount = selectedFiles.size + selectedFolders.size;
 
-  const selectableFilesCount = sortedFiles.filter(f => isOwner || f.accessLevel === 'FULL').length;
-  const selectableFoldersCount = currentSubfolders.filter(f => isOwner || f.accessLevel === 'FULL').length;
+  const selectableFilesCount = sortedFiles.filter(f => canSelectItem(f)).length;
+  const selectableFoldersCount = currentSubfolders.filter(f => canSelectItem(f)).length;
   const totalSelectableCount = selectableFilesCount + selectableFoldersCount;
   const allSelected = totalSelectableCount > 0 && totalSelectedCount === totalSelectableCount;
   const someSelected = totalSelectedCount > 0 && !allSelected;
@@ -1332,29 +1338,31 @@ export default function FileBrowserPage() {
                 </span>
               </div>
               <div className="flex items-center gap-2 flex-wrap">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => {
-                    const chosen = [
-                      ...Array.from(selectedFolders)
-                        .map(id => folders.find(item => item.id === id))
-                        .filter(Boolean)
-                        .map(data => ({ data, type: 'folder' })),
-                      ...Array.from(selectedFiles)
-                        .map(id => files.find(item => item.id === id))
-                        .filter(Boolean)
-                        .map(data => ({ data, type: 'file' })),
-                    ];
-                    if (chosen.length === 1) {
-                      setAclItem(chosen[0]);
-                    } else if (chosen.length > 1) {
-                      setAclItems(chosen);
-                    }
-                  }}
-                >
-                  <ShieldIcon /> Share
-                </Button>
+                {(isOwner || !!caps.FILES_SHARE_EXTERNAL) && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      const chosen = [
+                        ...Array.from(selectedFolders)
+                          .map(id => folders.find(item => item.id === id))
+                          .filter(Boolean)
+                          .map(data => ({ data, type: 'folder' })),
+                        ...Array.from(selectedFiles)
+                          .map(id => files.find(item => item.id === id))
+                          .filter(Boolean)
+                          .map(data => ({ data, type: 'file' })),
+                      ];
+                      if (chosen.length === 1) {
+                        setAclItem(chosen[0]);
+                      } else if (chosen.length > 1) {
+                        setAclItems(chosen);
+                      }
+                    }}
+                  >
+                    <ShieldIcon /> Share
+                  </Button>
+                )}
                 {selectedFiles.size > 0 && (
                   <Button size="sm" variant="secondary" onClick={handleBulkDownload}>
                     <DownloadIcon /> Download
@@ -1384,9 +1392,11 @@ export default function FileBrowserPage() {
                     </Button>
                   </>
                 )}
-                <Button size="sm" variant="danger" onClick={handleBulkDelete}>
-                  <TrashIcon /> Delete
-                </Button>
+                {(isOwner || (workspace?.is_group_only ? true : !!caps.FILES_DELETE)) && (
+                  <Button size="sm" variant="danger" onClick={handleBulkDelete}>
+                    <TrashIcon /> Delete
+                  </Button>
+                )}
                 <Button
                   size="sm"
                   variant="ghost"
@@ -1547,14 +1557,16 @@ export default function FileBrowserPage() {
                   <div className="text-[0.8125rem] text-muted tabular-nums">{sortedFiles.length} files</div>
                 </div>
               </div>
-              <Button
-                id={`acl-btn-${selectedFolder.id}`}
-                variant="secondary"
-                size="sm"
-                onClick={() => setAclItem({ data: selectedFolder, type: 'folder' })}
-              >
-                <ShieldIcon /> Manage Access
-              </Button>
+              {canShareItem(selectedFolder) && (
+                <Button
+                  id={`acl-btn-${selectedFolder.id}`}
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setAclItem({ data: selectedFolder, type: 'folder' })}
+                >
+                  <ShieldIcon /> Manage Access
+                </Button>
+              )}
             </div>
           )}
 
@@ -1617,7 +1629,7 @@ export default function FileBrowserPage() {
                 title="This folder is empty"
                 description="Drag and drop files here, or use Upload to add files to this folder."
                 action={
-                  (!workspace?.is_group_only || !!selectedFolder) ? (
+                  ((!workspace?.is_group_only || !!selectedFolder) && (isOwner || !!caps.FILES_UPLOAD || selectedFolder?.accessLevel === 'WRITE' || selectedFolder?.accessLevel === 'FULL')) ? (
                     <Button
                       size="md"
                       onClick={() => {
@@ -1643,12 +1655,12 @@ export default function FileBrowserPage() {
                     subtitle: 'Folder',
                   };
                   const folderMenuItems = [
-                    (isOwner || f.accessLevel === 'FULL') && {
+                    canShareItem(f) && {
                       label: 'Permissions & Share',
                       icon: <ShieldIcon />,
                       onClick: () => setAclItem({ data: f, type: 'folder' }),
                     },
-                    (isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && {
+                    canEditItem(f) && {
                       label: 'Move Folder',
                       icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8L22 12L18 16"/><path d="M2 12H22"/></svg>,
                       onClick: () => openMoveItem(f, 'folder'),
@@ -1658,13 +1670,13 @@ export default function FileBrowserPage() {
                       icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>,
                       onClick: () => openCopyItem(f, 'folder'),
                     },
-                    (isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && {
+                    canEditItem(f) && {
                       label: 'Rename',
                       icon: <EditIcon />,
                       onClick: () => { setRenameTarget(f); setRenameName(f.name); },
                     },
-                    (isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && { divider: true },
-                    (isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && {
+                    canDeleteItem(f) && { divider: true },
+                    canDeleteItem(f) && {
                       label: 'Delete Folder',
                       icon: <TrashIcon />,
                       danger: true,
@@ -1700,7 +1712,7 @@ export default function FileBrowserPage() {
                         </div>
                       </div>
                       <div className="flex items-center gap-1 shrink-0" onClick={e => e.stopPropagation()}>
-                        {(isOwner || f.accessLevel === 'FULL') && (
+                        {canSelectItem(f) && (
                           <div className={`ui-transition ${isFolderSelected || totalSelectedCount > 0 ? 'opacity-100' : 'opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100'}`}>
                             <Checkbox
                               checked={isFolderSelected}
@@ -1743,12 +1755,12 @@ export default function FileBrowserPage() {
                       icon: <DownloadIcon />,
                       onClick: () => handleDownloadFile(f),
                     },
-                    (isOwner || f.accessLevel === 'FULL') && {
+                    canShareItem(f) && {
                       label: 'Permissions & Share',
                       icon: <ShieldIcon />,
                       onClick: () => setAclItem({ data: f, type: 'file' }),
                     },
-                    (isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && {
+                    canEditItem(f) && {
                       label: 'Move',
                       icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8L22 12L18 16"/><path d="M2 12H22"/></svg>,
                       onClick: () => openMoveItem(f, 'file'),
@@ -1758,13 +1770,13 @@ export default function FileBrowserPage() {
                       icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>,
                       onClick: () => openCopyItem(f, 'file'),
                     },
-                    (isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && {
+                    canEditItem(f) && {
                       label: 'Rename',
                       icon: <EditIcon />,
                       onClick: () => { setRenameFileTarget(f); setRenameFileName(f.file_name); },
                     },
-                    (isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && { divider: true },
-                    (isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && {
+                    canDeleteItem(f) && { divider: true },
+                    canDeleteItem(f) && {
                       label: 'Delete',
                       icon: <TrashIcon />,
                       danger: true,
@@ -1801,7 +1813,7 @@ export default function FileBrowserPage() {
                           fallbackClass={fileChipClass}
                           fallbackIcon={<FileIcon />}
                         />
-                        {(isOwner || f.accessLevel === 'FULL') && (
+                        {canSelectItem(f) && (
                           <div
                             onClick={e => e.stopPropagation()}
                             className={`absolute top-2.5 left-2.5 z-10 ui-transition ${
@@ -1885,12 +1897,12 @@ export default function FileBrowserPage() {
                         subtitle: 'Folder',
                       };
                       const folderMenuItems = [
-                        (isOwner || f.accessLevel === 'FULL') && {
+                        canShareItem(f) && {
                           label: 'Permissions & Share',
                           icon: <ShieldIcon />,
                           onClick: () => setAclItem({ data: f, type: 'folder' }),
                         },
-                        (isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && {
+                        canEditItem(f) && {
                           label: 'Move Folder',
                           icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8L22 12L18 16"/><path d="M2 12H22"/></svg>,
                           onClick: () => openMoveItem(f, 'folder'),
@@ -1900,13 +1912,13 @@ export default function FileBrowserPage() {
                           icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>,
                           onClick: () => openCopyItem(f, 'folder'),
                         },
-                        (isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && {
+                        canEditItem(f) && {
                           label: 'Rename',
                           icon: <EditIcon />,
                           onClick: () => { setRenameTarget(f); setRenameName(f.name); },
                         },
-                        (isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && { divider: true },
-                        (isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && {
+                        canDeleteItem(f) && { divider: true },
+                        canDeleteItem(f) && {
                           label: 'Delete Folder',
                           icon: <TrashIcon />,
                           danger: true,
@@ -1936,7 +1948,7 @@ export default function FileBrowserPage() {
                           }`}
                         >
                           <td className="w-12 px-3 py-2.5 text-center" onClick={e => e.stopPropagation()}>
-                            {(isOwner || f.accessLevel === 'FULL') && (
+                            {canSelectItem(f) && (
                               <Checkbox
                                 checked={selectedFolders.has(f.id)}
                                 onChange={() => toggleFolderSelection(f.id)}
@@ -1961,7 +1973,7 @@ export default function FileBrowserPage() {
                           </td>
                           <td className="px-5 py-2.5 text-right">
                             <div className="flex items-center justify-end gap-1" onClick={e => e.stopPropagation()}>
-                              {(isOwner || f.accessLevel === 'FULL') && (
+                              {canShareItem(f) && (
                                 <IconButton label="Folder Permissions & Share" size="sm" onClick={() => setAclItem({ data: f, type: 'folder' })}>
                                   <ShieldIcon />
                                 </IconButton>
@@ -2004,12 +2016,12 @@ export default function FileBrowserPage() {
                           icon: <DownloadIcon />,
                           onClick: () => handleDownloadFile(f),
                         },
-                        (isOwner || f.accessLevel === 'FULL') && {
+                        canShareItem(f) && {
                           label: 'Permissions & Share',
                           icon: <ShieldIcon />,
                           onClick: () => setAclItem({ data: f, type: 'file' }),
                         },
-                        (isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && {
+                        canEditItem(f) && {
                           label: 'Move',
                           icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8L22 12L18 16"/><path d="M2 12H22"/></svg>,
                           onClick: () => openMoveItem(f, 'file'),
@@ -2019,13 +2031,13 @@ export default function FileBrowserPage() {
                           icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>,
                           onClick: () => openCopyItem(f, 'file'),
                         },
-                        (isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && {
+                        canEditItem(f) && {
                           label: 'Rename',
                           icon: <EditIcon />,
                           onClick: () => { setRenameFileTarget(f); setRenameFileName(f.file_name); },
                         },
-                        (isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && { divider: true },
-                        (isOwner || f.accessLevel === 'WRITE' || f.accessLevel === 'FULL') && {
+                        canDeleteItem(f) && { divider: true },
+                        canDeleteItem(f) && {
                           label: 'Delete',
                           icon: <TrashIcon />,
                           danger: true,
@@ -2046,7 +2058,7 @@ export default function FileBrowserPage() {
                           }`}
                         >
                           <td className="w-12 px-3 py-2.5 text-center">
-                            {(isOwner || f.accessLevel === 'FULL') && (
+                            {canSelectItem(f) && (
                               <Checkbox
                                 checked={selectedFiles.has(f.id)}
                                 onChange={() => toggleFileSelection(f.id)}
@@ -2098,6 +2110,11 @@ export default function FileBrowserPage() {
                                 ) : (
                                   <IconButton label="Download" size="sm" onClick={() => handleDownloadFile(f)}>
                                     <DownloadIcon />
+                                  </IconButton>
+                                )}
+                                {canShareItem(f) && (
+                                  <IconButton label="Permissions & Share" size="sm" onClick={() => setAclItem({ data: f, type: 'file' })}>
+                                    <ShieldIcon />
                                   </IconButton>
                                 )}
                               </div>

@@ -223,11 +223,11 @@ export default function App() {
       if (!res.success) return err(res.error || 'Login failed.');
       setLoading(false);
 
-      // Fetch workspaces
+      // Fetch workspaces (only workspaces owned by the signed-in user)
       setLoading(true);
       const wsRes = await GetWorkspaces();
       if (!wsRes.success) return err(wsRes.error || 'Failed to load workspaces.');
-      setWorkspaces(wsRes.data || []);
+      setWorkspaces((wsRes.data || []).filter(ws => ws.is_owner));
       setLoading(false);
       setStep(STEPS.WORKSPACE);
     } catch (e) { err(e.message || 'Unexpected error'); }
@@ -242,11 +242,11 @@ export default function App() {
       if (!res.success) return err(res.error || 'Google Login failed.');
       setLoading(false);
 
-      // Fetch workspaces
+      // Fetch workspaces (only workspaces owned by the signed-in user)
       setLoading(true);
       const wsRes = await GetWorkspaces();
       if (!wsRes.success) return err(wsRes.error || 'Failed to load workspaces.');
-      setWorkspaces(wsRes.data || []);
+      setWorkspaces((wsRes.data || []).filter(ws => ws.is_owner));
       setLoading(false);
       setStep(STEPS.WORKSPACE);
     } catch (e) { err(e.message || 'Google login failed'); }
@@ -259,7 +259,11 @@ export default function App() {
     try {
       const wsRes = await GetWorkspaces();
       if (!wsRes.success) return err(wsRes.error || 'Failed to refresh workspaces.');
-      setWorkspaces(wsRes.data || []);
+      const owned = (wsRes.data || []).filter(ws => ws.is_owner);
+      setWorkspaces(owned);
+      if (selectedWorkspace && !owned.some(ws => ws.id === selectedWorkspace.id)) {
+        setSelectedWorkspace(null);
+      }
     } catch (e) {
       err(e.message || 'Failed to refresh workspaces');
     } finally {
@@ -273,6 +277,7 @@ export default function App() {
   }
   async function handleWorkspaceNext() {
     if (!selectedWorkspace) return err('Please select a workspace.');
+    if (!selectedWorkspace.is_owner) return err('Only the workspace owner can configure a local connector.');
     setError('');
     const defaultPath = await GetDefaultStoragePath();
     setStoragePath(defaultPath);
@@ -557,7 +562,7 @@ export default function App() {
             <p className="screen-sub">Choose the workspace this device will serve storage for.</p>
             <div className="workspace-list">
               {workspaces.length === 0 && (
-                <div className="empty-notice">No workspaces found. Create one in the portal first.</div>
+                <div className="empty-notice">No owned workspaces found. Only workspace owners can configure a local connector.</div>
               )}
               {workspaces.map(ws => (
                 <button
