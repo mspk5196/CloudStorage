@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=MyStor Connector
+Comment=Connect to MyStor private cloud storage
+Exec=MyStorConnector
+Icon=mystor-connector
+Terminal=false
+Categories=Network;FileTransfer;
+StartupNotify=true

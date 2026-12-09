@@ -46,25 +46,29 @@ Make sure Docker Desktop is running, then run:
 build-linux.bat
 ```
 Or directly with Docker:
-```bash
-docker build -f Dockerfile.build-linux -t mystor-connector-linux-builder .
-docker run --rm -v "%cd%:/app" mystor-connector-linux-builder
-```
-The compiled Linux binary will be located at:
+The build produces the Linux binary and three installable artifacts:
 ```
 build/bin/MyStorConnector-linux-amd64
+build/packages/mystor-connector_1.0.0_amd64.deb
+build/packages/mystor-connector-1.0.0-1.x86_64.rpm
+build/packages/MyStorConnector-1.0.0-linux-amd64.tar.gz
 ```
+
+Install the Debian package with `sudo apt install ./build/packages/mystor-connector_1.0.0_amd64.deb`, or the RPM with `sudo dnf install ./build/packages/mystor-connector-1.0.0-1.x86_64.rpm`. These packages register a desktop launcher and declare the GTK, WebKitGTK 4.0, and Ayatana AppIndicator runtime dependencies. Extract the tarball and run `./MyStorConnector`; install those runtime libraries separately if needed. The package version defaults to `1.0.0` and can be overridden with the `APP_VERSION` environment variable.
 
 ### Method 2: On Native Linux or WSL2 (Ubuntu / Debian)
 1. Install Linux WebKit and GTK headers:
    ```bash
    sudo apt update
-   sudo apt install -y build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
+   sudo apt install -y build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.0-dev libayatana-appindicator3-dev
    ```
-2. Build with Wails:
+2. Install the RPM packaging tools, then build and package:
    ```bash
-   wails build -clean -platform linux/amd64 -o MyStorConnector-linux-amd64
+   sudo apt install -y rpm
+   wails build -platform linux/amd64 -o MyStorConnector-linux-amd64
+   bash build/linux/package.sh
    ```
+   The `.deb`, `.rpm`, and `.tar.gz` files will be written to `build/packages/`.
 
 ---
 

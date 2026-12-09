@@ -21,7 +21,7 @@ if %errorlevel% neq 0 (
 )
 
 echo 3. Compiling native Linux binary...
-docker run --rm -v "%cd%:/app" -v /app/frontend/node_modules mystor-connector-linux-builder
+docker run --rm -e APP_VERSION=%APP_VERSION% -v "%cd%:/app" -v /app/frontend/node_modules mystor-connector-linux-builder
 if %errorlevel% neq 0 (
     echo [ERROR] Linux build inside Docker failed!
     exit /b %errorlevel%
@@ -31,6 +31,7 @@ echo.
 echo ===============================================================================
 echo [SUCCESS] Linux Build Complete!
 echo Binary created at: build\bin\MyStorConnector-linux-amd64
+echo Installers created in: build\packages
 echo ===============================================================================
 if exist "build\bin\MyStorConnector-linux-amd64" (
     powershell -Command "Get-FileHash -Algorithm SHA256 'build\bin\MyStorConnector-linux-amd64'"
