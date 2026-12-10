@@ -1,15 +1,10 @@
 import { useState, useEffect } from 'react';
-import { useAuth } from '../context/AuthContext.jsx';
 import { PublicLayout } from '../components/layout/PublicLayout.jsx';
 import api from '../api/auth.js';
 import {
   Card,
   Button,
   IconButton,
-  Input,
-  Select,
-  Textarea,
-  FormField,
   SegmentedToggle,
   StatusPill,
   Badge,
@@ -75,8 +70,6 @@ const TerminalIcon = () => (
 );
 
 export default function ReleasePage() {
-  const { token, user } = useAuth();
-
   // Platform selection state
   const [detectedOs, setDetectedOs] = useState('windows');
   const [selectedPlatform, setSelectedPlatform] = useState('windows'); // 'windows' | 'linux' | 'android'
@@ -88,22 +81,6 @@ export default function ReleasePage() {
   const [loading, setLoading] = useState(true);
   const [copiedHash, setCopiedHash] = useState(false);
   const [copiedCmd, setCopiedCmd] = useState('');
-
-  // Admin upload state
-  const [showAdminUpload, setShowAdminUpload] = useState(false);
-  const [version, setVersion] = useState('');
-  const [versionCode, setVersionCode] = useState(1);
-  const [updateType, setUpdateType] = useState('FLEXIBLE'); // 'FLEXIBLE' | 'MANDATORY'
-  const [minVersion, setMinVersion] = useState('1.0.0');
-  const [downloadUrl, setDownloadUrl] = useState('');
-  const [osType, setOsType] = useState('windows'); // 'windows' | 'linux' | 'android'
-  const [packageType, setPackageType] = useState('exe');
-  const [architecture, setArchitecture] = useState('amd64');
-  const [releaseNotes, setReleaseNotes] = useState('');
-  const [installInstructions, setInstallInstructions] = useState('');
-  const [selectedFile, setSelectedFile] = useState(null);
-  const [uploading, setUploading] = useState(false);
-  const [uploadMsg, setUploadMsg] = useState('');
 
   // Auto-detect client operating system
   useEffect(() => {
@@ -122,107 +99,37 @@ export default function ReleasePage() {
   }, []);
 
   useEffect(() => {
-    fetchReleases(selectedPlatform);
-  }, [selectedPlatform]);
+    fetchReleases(selectedPlatform, linuxPackageTab);
+  }, [selectedPlatform, linuxPackageTab]);
 
-  async function fetchReleases(platform = 'windows') {
+  async function fetchReleases(platform = 'windows', pkg = 'appimage') {
     setLoading(true);
     try {
       if (platform === 'android') {
         const res = await api.get('/app-version/latest?platform=android');
-        if (res.data?.success) {
-          setLatestRelease(res.data.data);
-        } else {
-          setLatestRelease(null);
-        }
+        setLatestRelease(res.data?.success ? res.data.data : null);
         const allRes = await api.get('/app-version/all?platform=android');
-        if (allRes.data?.success) {
-          setReleases(allRes.data.data || []);
-        } else {
-          setReleases([]);
-        }
+        setReleases(allRes.data?.success ? (allRes.data.data || []) : []);
       } else {
-        const res = await api.get(`/connector/latest?os=${platform}`);
-        if (res.data?.success) {
-          setLatestRelease(res.data.data);
-        }
-        const allRes = await api.get(`/connector/all?os=${platform}`);
-        if (allRes.data?.success) {
-          setReleases(allRes.data.data || []);
+        const pkgQuery = platform === 'linux' && pkg !== 'script' ? `&pkg=${pkg}` : '';
+        const [latestRes, allRes] = await Promise.all([
+          api.get(`/connector/latest?os=${platform}${pkgQuery}`).catch(() => ({ data: null })),
+          api.get(`/connector/all?os=${platform}`).catch(() => ({ data: null })),
+        ]);
+        const list = allRes.data?.success ? (allRes.data.data || []) : [];
+        setReleases(list);
+        if (latestRes.data?.success) {
+          setLatestRelease(latestRes.data.data);
+        } else {
+          setLatestRelease(list[0] || null);
         }
       }
     } catch (err) {
       console.error('Fetch release error:', err);
+      setLatestRelease(null);
+      setReleases([]);
     } finally {
       setLoading(false);
-    }
-  }
-
-  async function handleUploadRelease(e) {
-    e.preventDefault();
-    if (!version.trim()) {
-      alert('Version number is required.');
-      return;
-    }
-
-    setUploading(true);
-    setUploadMsg('');
-    try {
-      if (osType === 'android') {
-        const formData = new FormData();
-        formData.append('platform', 'android');
-        formData.append('version', version.trim());
-        formData.append('versionCode', versionCode);
-        formData.append('updateType', updateType);
-        formData.append('minVersion', minVersion.trim());
-        formData.append('releaseNotes', releaseNotes.trim());
-        formData.append('downloadUrl', downloadUrl.trim());
-        if (selectedFile) {
-          formData.append('file', selectedFile);
-        }
-
-        const res = await api.post('/app-version/publish', formData, {
-          headers: { 'Content-Type': 'multipart/form-data' }
-        });
-        if (res.data?.success) {
-          setUploadMsg(`Successfully published Android v${version} (${updateType} update policy)!`);
-          setVersion('');
-          setReleaseNotes('');
-          setDownloadUrl('');
-          setSelectedFile(null);
-          fetchReleases(selectedPlatform);
-        }
-      } else {
-        if (!selectedFile) {
-          alert('Build file is required for connector releases.');
-          setUploading(false);
-          return;
-        }
-        const formData = new FormData();
-        formData.append('version', version.trim());
-        formData.append('osType', osType);
-        formData.append('packageType', packageType);
-        formData.append('architecture', architecture);
-        formData.append('releaseNotes', releaseNotes.trim());
-        formData.append('installInstructions', installInstructions.trim());
-        formData.append('file', selectedFile);
-
-        const res = await api.post('/connector/upload', formData, {
-          headers: { 'Content-Type': 'multipart/form-data' }
-        });
-        if (res.data?.success) {
-          setUploadMsg(`Successfully published version ${version} for ${osType} (${packageType})!`);
-          setVersion('');
-          setReleaseNotes('');
-          setInstallInstructions('');
-          setSelectedFile(null);
-          fetchReleases(selectedPlatform);
-        }
-      }
-    } catch (err) {
-      alert(err.response?.data?.message || 'Upload failed');
-    } finally {
-      setUploading(false);
     }
   }
 
@@ -596,156 +503,10 @@ sudo dpkg -i MyStorConnector.deb&#10;sudo apt-get install -f
             <div>
               <h2 className="text-xl font-semibold text-primary m-0">Release Notes & History</h2>
               <p className="text-xs text-secondary m-0 mt-0.5">
-                Track incremental improvements and multi-OS builds for {selectedPlatform === 'windows' ? 'Windows' : 'Linux'}
+                Track incremental improvements and multi-OS builds for {selectedPlatform === 'windows' ? 'Windows' : selectedPlatform === 'linux' ? 'Linux' : 'Android'}
               </p>
             </div>
-            {token && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setShowAdminUpload(!showAdminUpload)}
-              >
-                {showAdminUpload ? 'Hide Publisher' : '+ Upload Release Build'}
-              </Button>
-            )}
           </div>
-
-          {showAdminUpload && (
-            <Card className="border-border-focus space-y-4">
-              <h3 className="font-semibold text-sm text-primary m-0">Upload New Connector Release</h3>
-              {uploadMsg && (
-                <div className="p-3 rounded-control bg-pill-success-bg border border-success text-pill-success-text text-xs font-medium">
-                  {uploadMsg}
-                </div>
-              )}
-              <form onSubmit={handleUploadRelease} className="space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                  <FormField label="Version Name">
-                    <Input
-                      type="text"
-                      placeholder="e.g. 1.1.0"
-                      value={version}
-                      onChange={(e) => setVersion(e.target.value)}
-                      required
-                    />
-                  </FormField>
-                  <FormField label="Platform">
-                    <Select
-                      value={osType}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setOsType(val);
-                        if (val === 'android') {
-                          setPackageType('apk');
-                        } else {
-                          setPackageType(val === 'windows' ? 'exe' : 'appimage');
-                        }
-                      }}
-                    >
-                      <option value="windows">Windows Desktop Connector</option>
-                      <option value="linux">Linux Desktop Connector</option>
-                      <option value="android">Android Mobile App (Version Control)</option>
-                    </Select>
-                  </FormField>
-
-                  {osType === 'android' ? (
-                    <>
-                      <FormField label="Version Code">
-                        <Input
-                          type="number"
-                          min="1"
-                          placeholder="e.g. 2"
-                          value={versionCode}
-                          onChange={(e) => setVersionCode(e.target.value)}
-                          required
-                        />
-                      </FormField>
-                      <FormField label="Update Policy">
-                        <Select
-                          value={updateType}
-                          onChange={(e) => setUpdateType(e.target.value)}
-                        >
-                          <option value="FLEXIBLE">Flexible Update (Optional - User can skip)</option>
-                          <option value="MANDATORY">Mandatory Update (Enforced - Block app)</option>
-                        </Select>
-                      </FormField>
-                    </>
-                  ) : (
-                    <>
-                      <FormField label="Package Format">
-                        <Select value={packageType} onChange={(e) => setPackageType(e.target.value)}>
-                          {osType === 'windows' ? (
-                            <option value="exe">Executable Installer (.exe)</option>
-                          ) : (
-                            <>
-                              <option value="appimage">Universal AppImage (.AppImage)</option>
-                              <option value="deb">Debian / Ubuntu (.deb)</option>
-                              <option value="rpm">Fedora / RHEL (.rpm)</option>
-                              <option value="tar.gz">Standalone Tarball (.tar.gz)</option>
-                            </>
-                          )}
-                        </Select>
-                      </FormField>
-                      <FormField label="Architecture">
-                        <Select value={architecture} onChange={(e) => setArchitecture(e.target.value)}>
-                          <option value="amd64">amd64 / x86_64</option>
-                          <option value="arm64">arm64 / aarch64</option>
-                        </Select>
-                      </FormField>
-                    </>
-                  )}
-                </div>
-
-                {osType === 'android' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <FormField label="Minimum Supported Version">
-                      <Input
-                        type="text"
-                        placeholder="e.g. 1.0.0"
-                        value={minVersion}
-                        onChange={(e) => setMinVersion(e.target.value)}
-                      />
-                    </FormField>
-                    <FormField label="Download / Store URL">
-                      <Input
-                        type="text"
-                        placeholder="e.g. https://play.google.com/... or APK URL"
-                        value={downloadUrl}
-                        onChange={(e) => setDownloadUrl(e.target.value)}
-                      />
-                    </FormField>
-                  </div>
-                )}
-
-                <FormField label={osType === 'android' ? 'APK Build File (Optional if URL provided)' : 'Release Binary File'}>
-                  <input
-                    type="file"
-                    onChange={(e) => setSelectedFile(e.target.files[0])}
-                    required={osType !== 'android' && !downloadUrl}
-                    className="w-full px-3 py-1.5 rounded-control text-xs bg-input border border-border-default text-primary file:mr-3 file:py-1 file:px-2.5 file:rounded-control file:border-0 file:text-xs file:bg-accent file:text-white file:cursor-pointer"
-                  />
-                </FormField>
-
-                <FormField label="Release Notes / Changelog">
-                  <Textarea
-                    rows={2}
-                    placeholder="Changelog bullets, new features, bug fixes..."
-                    value={releaseNotes}
-                    onChange={(e) => setReleaseNotes(e.target.value)}
-                  />
-                </FormField>
-
-                <Button type="submit" loading={uploading}>
-                  {uploading
-                    ? 'Publishing Release…'
-                    : osType === 'android'
-                    ? `Publish Android v${version || ''} (${updateType} Update)`
-                    : 'Publish Multi-Platform Release'}
-                </Button>
-              </form>
-            </Card>
-          )}
 
           {/* Releases Vertical Timeline */}
           <div className="relative pl-6 border-l-2 border-border-default space-y-5">
