@@ -81,6 +81,8 @@ export default function ReleasePage() {
   const [loading, setLoading] = useState(true);
   const [copiedHash, setCopiedHash] = useState(false);
   const [copiedCmd, setCopiedCmd] = useState('');
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState('');
 
   // Auto-detect client operating system
   useEffect(() => {
@@ -144,14 +146,48 @@ export default function ReleasePage() {
     }
   };
 
-  const getDownloadUrl = (os, pkg) => {
-    return `/api/connector/download/latest?os=${os}${pkg ? `&pkg=${pkg}` : ''}`;
+  const handleDownload = async (os, pkg) => {
+    setDownloading(true);
+    setDownloadError('');
+    try {
+      const res = await api.get(`/connector/download/latest?os=${os}${pkg ? `&pkg=${pkg}` : ''}`, {
+        responseType: 'blob',
+      });
+      const contentType = (res.headers?.['content-type'] || res.data?.type || '').toLowerCase();
+      if (contentType.includes('application/json')) {
+        const text = await res.data.text();
+        const errJson = JSON.parse(text);
+        setDownloadError(errJson.message || 'Release binary is not available for download.');
+        return;
+      }
+      const disp = res.headers?.['content-disposition'] || '';
+      const match = disp.match(/filename="?([^"]+)"?/i);
+      const fallbackExt = os === 'windows' ? '.exe' : pkg === 'deb' ? '.deb' : pkg === 'rpm' ? '.rpm' : pkg === 'tar.gz' ? '.tar.gz' : '.AppImage';
+      const fileName = match ? decodeURIComponent(match[1]) : `MSPK-MyStorConnector-${os}${fallbackExt}`;
+      const blobUrl = window.URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1000);
+    } catch (err) {
+      let msg = 'Connector binary is not available for download yet.';
+      if (err.response?.data instanceof Blob) {
+        try {
+          const text = await err.response.data.text();
+          const parsed = JSON.parse(text);
+          if (parsed?.message) msg = parsed.message;
+        } catch (_) {}
+      } else if (err.response?.data?.message) {
+        msg = err.response.data.message;
+      }
+      setDownloadError(msg);
+    } finally {
+      setDownloading(false);
+    }
   };
-
-  const currentDownloadUrl = getDownloadUrl(
-    selectedPlatform,
-    selectedPlatform === 'linux' ? linuxPackageTab : 'exe'
-  );
 
   return (
     <PublicLayout title="Releases">
@@ -269,19 +305,29 @@ export default function ReleasePage() {
                   </Button>
                 </a>
               ) : (
-                <a href={currentDownloadUrl} download className="no-underline">
-                  <Button size="xl">
-                    <DownloadIcon />
-                    <span>
-                      {selectedPlatform === 'windows'
+                <Button
+                  size="xl"
+                  loading={downloading}
+                  onClick={() => handleDownload(selectedPlatform, selectedPlatform === 'linux' ? linuxPackageTab : 'exe')}
+                >
+                  <DownloadIcon />
+                  <span>
+                    {downloading
+                      ? 'Preparing download…'
+                      : selectedPlatform === 'windows'
                         ? 'Download for Windows (.exe)'
                         : `Download (.${linuxPackageTab === 'appimage' ? 'AppImage' : linuxPackageTab})`}
-                    </span>
-                  </Button>
-                </a>
+                  </span>
+                </Button>
               )}
             </div>
           </div>
+
+          {downloadError && (
+            <div className="p-3 rounded-control bg-pill-danger-bg border border-danger text-pill-danger-text text-xs font-medium">
+              {downloadError}
+            </div>
+          )}
 
           {selectedPlatform === 'linux' && (
             <div className="space-y-3">
@@ -444,13 +490,13 @@ sudo dpkg -i MyStorConnector.deb&#10;sudo apt-get install -f
                   </p>
                 </div>
               </div>
-              <a
-                href={getDownloadUrl('windows', 'exe')}
-                download
-                className="inline-flex items-center gap-1.5 text-[0.875rem] font-semibold text-accent-text hover:underline no-underline"
+              <button
+                type="button"
+                onClick={() => handleDownload('windows', 'exe')}
+                className="inline-flex items-center gap-1.5 text-[0.875rem] font-semibold text-accent-text hover:underline bg-transparent border-none p-0 cursor-pointer text-left"
               >
                 Download Windows Installer (.exe) →
-              </a>
+              </button>
             </Card>
 
             <Card hover className="h-full flex flex-col justify-between gap-5">

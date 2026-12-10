@@ -77,13 +77,19 @@ export const downloadLatestRelease = async (req, res) => {
     }
 
     const resolvedPath = resolveReleaseFilePath(release.file_path);
-    if (!resolvedPath || !fs.existsSync(resolvedPath)) {
-      console.warn(`[ReleaseController] Binary not found on disk for release v${release.version}: ${release.file_path}`);
+    const hasDiskFile = resolvedPath && fs.existsSync(resolvedPath);
+    let binaryBuffer = null;
+    if (!hasDiskFile) {
+      binaryBuffer = await ReleaseModel.getBinaryById(release.id);
+    }
+
+    if (!hasDiskFile && !binaryBuffer) {
+      console.warn(`[ReleaseController] Binary not found on disk or DB for release v${release.version}: ${release.file_path}`);
       return res.status(404).json({ success: false, message: 'Connector binary not available for download' });
     }
 
     // Determine download filename and appropriate extension
-    let extension = path.extname(resolvedPath);
+    let extension = resolvedPath ? path.extname(resolvedPath) : path.extname(release.file_path || '');
     if (!extension) {
       if (release.os_type === 'linux') {
         extension = release.package_type === 'deb' ? '.deb'
@@ -103,7 +109,10 @@ export const downloadLatestRelease = async (req, res) => {
       res.setHeader('X-Checksum-SHA256', release.checksum_sha256);
     }
 
-    return res.download(resolvedPath, downloadFileName);
+    if (hasDiskFile) {
+      return res.download(resolvedPath, downloadFileName);
+    }
+    return res.send(binaryBuffer);
   } catch (err) {
     console.error('[ReleaseController] download error:', err);
     return res.status(500).json({ success: false, message: 'Failed to serve connector download' });

@@ -47,7 +47,8 @@ class ReleaseModel {
           ADD COLUMN IF NOT EXISTS min_supported_version VARCHAR(50),
           ADD COLUMN IF NOT EXISTS channel VARCHAR(50) DEFAULT 'stable',
           ADD COLUMN IF NOT EXISTS download_url TEXT,
-          ADD COLUMN IF NOT EXISTS install_instructions TEXT;
+          ADD COLUMN IF NOT EXISTS install_instructions TEXT,
+          ADD COLUMN IF NOT EXISTS file_data BYTEA;
 
         CREATE UNIQUE INDEX IF NOT EXISTS idx_connector_releases_ver_os_pkg 
           ON connector_releases(version, os_type, package_type, architecture);
@@ -108,9 +109,19 @@ class ReleaseModel {
     }
   }
 
+  static get META_COLS() {
+    return 'id, version, release_notes, file_path, file_size, is_latest, created_at, os_type, package_type, architecture, checksum_sha256, min_supported_version, channel, download_url, install_instructions';
+  }
+
+  static async getBinaryById(id) {
+    await this.initTable();
+    const { rows } = await pool.query('SELECT file_data FROM connector_releases WHERE id = $1 LIMIT 1', [id]);
+    return rows[0]?.file_data || null;
+  }
+
   static async getLatest(osType = null, packageType = null) {
     await this.initTable();
-    let query = 'SELECT * FROM connector_releases WHERE is_latest = true';
+    let query = `SELECT ${this.META_COLS} FROM connector_releases WHERE is_latest = true`;
     const params = [];
 
     if (osType) {
@@ -129,14 +140,14 @@ class ReleaseModel {
     // Fallback without packageType if specific package type wasn't found
     if (osType && packageType) {
       const fallback = await pool.query(
-        'SELECT * FROM connector_releases WHERE is_latest = true AND LOWER(os_type) = $1 ORDER BY id DESC LIMIT 1',
+        `SELECT ${this.META_COLS} FROM connector_releases WHERE is_latest = true AND LOWER(os_type) = $1 ORDER BY id DESC LIMIT 1`,
         [osType.toLowerCase()]
       );
       if (fallback.rows[0]) return fallback.rows[0];
     }
 
     // Global fallback
-    const { rows: fallbackRows } = await pool.query('SELECT * FROM connector_releases WHERE is_latest = true ORDER BY id DESC LIMIT 1');
+    const { rows: fallbackRows } = await pool.query(`SELECT ${this.META_COLS} FROM connector_releases WHERE is_latest = true ORDER BY id DESC LIMIT 1`);
     return fallbackRows[0] || null;
   }
 
@@ -144,18 +155,18 @@ class ReleaseModel {
     await this.initTable();
     if (osType) {
       const { rows } = await pool.query(
-        'SELECT * FROM connector_releases WHERE LOWER(os_type) = $1 ORDER BY id DESC',
+        `SELECT ${this.META_COLS} FROM connector_releases WHERE LOWER(os_type) = $1 ORDER BY id DESC`,
         [osType.toLowerCase()]
       );
       return rows;
     }
-    const { rows } = await pool.query('SELECT * FROM connector_releases ORDER BY id DESC');
+    const { rows } = await pool.query(`SELECT ${this.META_COLS} FROM connector_releases ORDER BY id DESC`);
     return rows;
   }
 
   static async getByVersion(version, osType = null, packageType = null) {
     await this.initTable();
-    let query = 'SELECT * FROM connector_releases WHERE version = $1';
+    let query = `SELECT ${this.META_COLS} FROM connector_releases WHERE version = $1`;
     const params = [version];
 
     if (osType) {
@@ -192,6 +203,12 @@ class ReleaseModel {
     const cleanArch = (architecture || 'amd64').toLowerCase().trim();
     const checksum = checksumSha256 || this.computeChecksum(filePath);
     const resolvedUrl = downloadUrl || `/api/connector/download/latest?os=${cleanOs}&pkg=${cleanPkg}`;
+    let fileData = null;
+    try {
+      if (filePath && fs.existsSync(filePath)) {
+        fileData = fs.readFileSync(filePath);
+      }
+    } catch (_) {}
 
     const client = await pool.connect();
     try {
@@ -206,8 +223,8 @@ class ReleaseModel {
 
       const { rows } = await client.query(
         `INSERT INTO connector_releases 
-         (version, release_notes, file_path, file_size, is_latest, os_type, package_type, architecture, checksum_sha256, min_supported_version, channel, download_url, install_instructions, created_at)
-         VALUES ($1, $2, $3, $4, true, $5, $6, $7, $8, $9, $10, $11, $12, CURRENT_TIMESTAMP)
+         (version, release_notes, file_path, file_size, is_latest, os_type, package_type, architecture, checksum_sha256, min_supported_version, channel, download_url, install_instructions, file_data, created_at)
+         VALUES ($1, $2, $3, $4, true, $5, $6, $7, $8, $9, $10, $11, $12, $13, CURRENT_TIMESTAMP)
          ON CONFLICT (version, os_type, package_type, architecture) DO UPDATE SET
            release_notes = EXCLUDED.release_notes,
            file_path = EXCLUDED.file_path,
@@ -218,8 +235,9 @@ class ReleaseModel {
            channel = EXCLUDED.channel,
            download_url = EXCLUDED.download_url,
            install_instructions = EXCLUDED.install_instructions,
+           file_data = COALESCE(EXCLUDED.file_data, connector_releases.file_data),
            created_at = CURRENT_TIMESTAMP
-         RETURNING *`,
+         RETURNING ${this.META_COLS}`,
         [
           version.trim(),
           releaseNotes || '',
@@ -233,6 +251,7 @@ class ReleaseModel {
           channel,
           resolvedUrl,
           installInstructions,
+          fileData,
         ]
       );
       await client.query('COMMIT');
