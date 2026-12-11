@@ -41,7 +41,7 @@ pipeline {
             git config user.name "Jenkins CI"
             git config user.email "ci@mspkapps.in"
 
-            git remote set-url origin https://${GIT_USER}:${GIT_TOKEN}@github.com/MSPK-APPS/CloudStorage.git
+            git remote set-url origin https://${GIT_USER}:${GIT_TOKEN}@github.com/MSPK-APPS/MyStor.git
 
             git fetch origin \
               +refs/heads/main:refs/remotes/origin/main \
