@@ -260,13 +260,23 @@ if [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
   echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.bashrc"
 fi
 
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database "$DESKTOP_DIR" >/dev/null 2>&1 || true
+fi
+
+# Launch detached from the terminal so closing the terminal keeps the connector running in background/tray
+if command -v setsid >/dev/null 2>&1; then
+  setsid -f "$APP_PATH" >/dev/null 2>&1 </dev/null
+else
+  nohup "$APP_PATH" >/dev/null 2>&1 </dev/null &
+  disown || true
+fi
+
 echo ""
-echo "✅ Installation complete!"
+echo "✅ Installation complete! MyStor Connector is now running in the background."
 echo "   Binary installed to: $APP_PATH"
 echo "   Desktop shortcut: $DESKTOP_DIR/mystor-connector.desktop"
-echo ""
-echo "To launch now, run:"
-echo "   $APP_PATH &"
+echo "   Close the window anytime to minimize to system tray; use Tray -> Quit to exit."
 echo ""
 `;
 

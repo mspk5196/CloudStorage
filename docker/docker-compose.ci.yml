@@ -1,0 +1,14 @@
+version: "3.8"
+
+services:
+  cloudstorage-backend:
+    build:
+      context: ../WebBackend
+    image: mspkapps/cloudstorage-backend:${IMAGE_TAG}
+
+  cloudstorage-frontend:
+    build:
+      context: ../CloudStorageWeb
+      args:
+        VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID}
+    image: mspkapps/cloudstorage-frontend:${IMAGE_TAG}

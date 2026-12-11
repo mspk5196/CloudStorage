@@ -11,7 +11,7 @@ RUN npm ci --omit=dev
 COPY . .
 
 # Ensure uploads directory exists
-RUN mkdir -p uploads/cloudstorage uploads/support_attachments
+RUN mkdir -p uploads/cloudstorage uploads/releases uploads/support_attachments
 
 EXPOSE 3001
 

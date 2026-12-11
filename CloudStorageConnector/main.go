@@ -17,6 +17,7 @@ import (
 var assets embed.FS
 
 func main() {
+	ignoreSighup()
 	if err := ensureSingleInstance(); err != nil {
 		println("Another instance of MyStor Connector is already running. Please close it first.")
 		os.Exit(0)

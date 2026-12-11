@@ -9,5 +9,12 @@
   "author": {
     "name": "PRANESH KARTHI M S",
     "email": "107921577+mspk5196@users.noreply.github.com"
+  },
+  "info": {
+    "companyName": "MSPK Apps",
+    "productName": "MyStor Connector",
+    "productVersion": "1.0.0",
+    "copyright": "Copyright © 2026 MSPK Apps",
+    "comments": "Decentralized Private Cloud Storage Connector"
   }
 }
