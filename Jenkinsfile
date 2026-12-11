@@ -29,7 +29,7 @@ pipeline {
       }
     }
 
-    stage('Merge test → main') {
+    stage('Merge deploy → main') {
       steps {
         withCredentials([usernamePassword(
           credentialsId: 'github-ci-token',
@@ -45,10 +45,10 @@ pipeline {
 
             git fetch origin \
               +refs/heads/main:refs/remotes/origin/main \
-              +refs/heads/test:refs/remotes/origin/test
+              +refs/heads/deploy:refs/remotes/origin/deploy
 
             git checkout -B main origin/main
-            git merge origin/test --no-ff -m "ci: promote test → prod"
+            git merge origin/deploy --no-ff -m "ci: promote deploy → prod"
             git push origin main
           '''
         }
@@ -146,7 +146,7 @@ FAILURE ❌
 
 Application : ${env.APP ?: 'cloudstorage'}
 Build Number: ${env.BUILD_NUMBER}
-Branch      : test → main
+Branch      : deploy → main
 
 ❌ Production was NOT touched.
 """,
