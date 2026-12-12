@@ -11,4 +11,5 @@ services:
       context: ../CloudStorageWeb
       args:
         VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-988458222119-2hoh20jdck2jqaos0s5o4kjvccqfqqnf.apps.googleusercontent.com}
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-https://mystor-api.mspkapps.in/api}
     image: mspkapps/cloudstorage-frontend:${IMAGE_TAG}

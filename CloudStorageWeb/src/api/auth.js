@@ -1,8 +1,10 @@
 import axios from 'axios';
 
+export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '');
+
 /**
  * Axios instance for MSPK Cloud Storage API.
- * Base URL uses /api which Vite proxies to http://localhost:3001 in dev.
+ * The API base URL defaults to /api for Vite's development proxy.
  *
  * JWT flow:
  *  - After login, MSPK Auth returns user_token stored in localStorage as 'mspk_token'
@@ -10,7 +12,7 @@ import axios from 'axios';
  *  - Backend requireAuth validates via authclient.verifyToken()
  */
 const api = axios.create({
-  baseURL: '/api',
+  baseURL: API_BASE_URL,
   headers: { 'Content-Type': 'application/json' },
 });
 
@@ -80,7 +82,7 @@ api.interceptors.response.use(
       isRefreshing = true;
 
       try {
-        const res = await axios.post('/api/auth/refresh-token', { refreshToken });
+        const res = await api.post('/auth/refresh-token', { refreshToken });
         const data = res.data?.data || res.data;
         const newAccessToken = data?.access_token || data?.accessToken;
         const newRefreshToken = data?.refresh_token || data?.refreshToken;

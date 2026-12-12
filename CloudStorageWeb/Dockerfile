@@ -10,6 +10,8 @@ COPY . .
 
 ARG VITE_GOOGLE_CLIENT_ID=988458222119-2hoh20jdck2jqaos0s5o4kjvccqfqqnf.apps.googleusercontent.com
 ENV VITE_GOOGLE_CLIENT_ID=$VITE_GOOGLE_CLIENT_ID
+ARG VITE_API_BASE_URL=https://mystor-api.mspkapps.in/api
+ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
 
 RUN npm run build
 

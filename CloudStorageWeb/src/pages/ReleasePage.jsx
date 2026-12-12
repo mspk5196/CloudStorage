@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { PublicLayout } from '../components/layout/PublicLayout.jsx';
-import api from '../api/auth.js';
+import api, { API_BASE_URL } from '../api/auth.js';
 import {
   Card,
   Button,
@@ -345,12 +345,12 @@ export default function ReleasePage() {
               {linuxPackageTab === 'script' && (
                 <div className="p-3.5 bg-subtle text-primary rounded-control border border-border-default font-mono text-[0.8125rem] flex items-center justify-between gap-3">
                   <span className="truncate select-all">
-                    curl -fsSL {window.location.origin}/api/connector/install.sh | bash
+                    curl -fsSL {API_BASE_URL}/connector/install.sh | bash
                   </span>
                   <IconButton
                     label="Copy command"
                     size="sm"
-                    onClick={() => handleCopy(`curl -fsSL ${window.location.origin}/api/connector/install.sh | bash`, 'curl')}
+                    onClick={() => handleCopy(`curl -fsSL ${API_BASE_URL}/connector/install.sh | bash`, 'curl')}
                   >
                     {copiedCmd === 'curl' ? <CheckIcon /> : <CopyIcon />}
                   </IconButton>

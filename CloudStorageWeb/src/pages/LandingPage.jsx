@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { useAuthModal } from '../context/AuthModalContext.jsx';
 import { PublicLayout } from '../components/layout/PublicLayout.jsx';
 import { Card, Button, StatusPill, ProgressBar } from '../components/ui/index.js';
+import { API_BASE_URL } from '../api/auth.js';
 
 // ── Icons (1.5px stroke) ───────────────────────────────────────────────────
 const ServerIcon = () => (
@@ -122,7 +123,7 @@ export default function LandingPage({ initialAuthTab = null, redirectTo = null }
               {token ? 'Go to Dashboard →' : 'Create Workspace Free →'}
             </Button>
 
-            <a href={`/api/connector/download/latest?os=${detectedOs}`} download className="no-underline">
+            <a href={`${API_BASE_URL}/connector/download/latest?os=${detectedOs}`} download className="no-underline">
               <Button variant="secondary" size="xl">
                 <DownloadIcon />
                 <span>Download for {detectedOs === 'linux' ? 'Linux (.AppImage)' : 'Windows (.exe)'}</span>
@@ -352,7 +353,7 @@ export default function LandingPage({ initialAuthTab = null, redirectTo = null }
             <Link to="/register" className="no-underline">
               <Button size="lg">Get Started for Free →</Button>
             </Link>
-            <a href={`/api/connector/download/latest?os=${detectedOs}`} download className="no-underline">
+            <a href={`${API_BASE_URL}/connector/download/latest?os=${detectedOs}`} download className="no-underline">
               <Button variant="secondary" size="lg">
                 <DownloadIcon />
                 <span>Download Connector ({detectedOs === 'linux' ? 'Linux' : 'Windows'})</span>

@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { AppLayout } from '../components/layout/AppLayout.jsx';
 import { workspacesApi } from '../api/workspaces.js';
+import { API_BASE_URL } from '../api/auth.js';
 import { devicesApi } from '../api/devices.js';
 import { membersApi } from '../api/members.js';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -700,7 +701,7 @@ export default function WorkspacePage() {
                     title="No Devices Connected"
                     description="Install the MyStor Connector on a Windows PC, sign in, and select this workspace to register it as a storage device."
                     action={
-                      <a href="/api/connector/download/latest" download className="no-underline">
+                      <a href={`${API_BASE_URL}/connector/download/latest`} download className="no-underline">
                         <Button type="button" size="sm">Download Connector</Button>
                       </a>
                     }

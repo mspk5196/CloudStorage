@@ -40,6 +40,7 @@ const defaultOrigins = [
   'https://cloud.mspk.in',
   'https://cloudstorage.mspkapps.in',
   'https://cloudbackend.mspk.in',
+  'https://mystor.mspkapps.in',
 ];
 
 if (process.env.WEB_ORIGIN) {
