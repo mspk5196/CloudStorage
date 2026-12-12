@@ -10,5 +10,5 @@ services:
     build:
       context: ../CloudStorageWeb
       args:
-        VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID}
+        VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-988458222119-2hoh20jdck2jqaos0s5o4kjvccqfqqnf.apps.googleusercontent.com}
     image: mspkapps/cloudstorage-frontend:${IMAGE_TAG}
