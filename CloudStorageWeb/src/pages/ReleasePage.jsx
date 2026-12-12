@@ -83,6 +83,7 @@ export default function ReleasePage() {
   const [copiedCmd, setCopiedCmd] = useState('');
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState('');
+  const installScriptUrl = new URL(`${API_BASE_URL}/connector/install.sh`, window.location.origin).toString();
 
   // Auto-detect client operating system
   useEffect(() => {
@@ -345,12 +346,12 @@ export default function ReleasePage() {
               {linuxPackageTab === 'script' && (
                 <div className="p-3.5 bg-subtle text-primary rounded-control border border-border-default font-mono text-[0.8125rem] flex items-center justify-between gap-3">
                   <span className="truncate select-all">
-                    curl -fsSL {API_BASE_URL}/connector/install.sh | bash
+                    curl -fsSL {installScriptUrl} | bash
                   </span>
                   <IconButton
                     label="Copy command"
                     size="sm"
-                    onClick={() => handleCopy(`curl -fsSL ${API_BASE_URL}/connector/install.sh | bash`, 'curl')}
+                    onClick={() => handleCopy(`curl -fsSL ${installScriptUrl} | bash`, 'curl')}
                   >
                     {copiedCmd === 'curl' ? <CheckIcon /> : <CopyIcon />}
                   </IconButton>
