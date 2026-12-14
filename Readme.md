@@ -237,3 +237,11 @@ A fully functional MSPK Cloud Storage deployment supports:
 
 **Developed by MSPK Apps™ ([mspkapps.in](https://mspkapps.in))**  
 *All Rights Reserved.*
+
+
+cd "G:\MY PROJECTS\CloudStorage\CloudStorageConnector"
+
+$signtool = "C:\Program Files (x86)\Windows Kits\10\bin\10.0.19041.0\x64\signtool.exe"
+
+& $signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f "path\to\your-cert.pfx" /p "Gang@2434" "build\bin\MyStorConnector.exe"
+& $signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f "path\to\your-cert.pfx" /p "Gang@2434" "build\bin\MyStorConnector-amd64-installer.exe"
