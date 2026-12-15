@@ -16,7 +16,11 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
+//go:embed .env
+var embeddedEnv string
+
 func main() {
+	service.LoadEnvDefaults(embeddedEnv)
 	ignoreSighup()
 	if err := ensureSingleInstance(); err != nil {
 		println("Another instance of MyStor Connector is already running. Please close it first.")

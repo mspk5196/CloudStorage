@@ -1,10 +1,12 @@
 package service
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 const configFileName = "connector.json"
@@ -82,8 +84,11 @@ func LoadConfig() (*Config, error) {
 		return nil, fmt.Errorf("cannot parse config file: %w", err)
 	}
 
-	// Apply defaults for missing fields
-	if cfg.BackendURL == "" {
+	// Always prefer MSPK_BACKEND_URL from env/.env so rebuilt or reconfigured
+	// connectors never stay stuck on a stale backendURL cached in connector.json.
+	if envURL := strings.TrimSpace(os.Getenv("MSPK_BACKEND_URL")); envURL != "" {
+		cfg.BackendURL = strings.TrimRight(envURL, "/")
+	} else if cfg.BackendURL == "" {
 		cfg.BackendURL = defaultBackendURL()
 	}
 	return &cfg, nil
@@ -113,9 +118,64 @@ func defaultConfig() *Config {
 }
 
 func defaultBackendURL() string {
-	// Override via environment variable for development
-	if url := os.Getenv("MSPK_BACKEND_URL"); url != "" {
-		return url
+	// Override via environment variable or embedded .env
+	if url := strings.TrimSpace(os.Getenv("MSPK_BACKEND_URL")); url != "" {
+		return strings.TrimRight(url, "/")
 	}
-	return "http://localhost:3001"
+	return "https://mystor-api.mspkapps.in"
+}
+
+// LoadEnvDefaults populates process environment variables from:
+// 1. OS environment variables (highest priority, never overwritten)
+// 2. An external .env file next to the executable or in the working directory
+// 3. The build-time embedded .env file (fallback defaults)
+func LoadEnvDefaults(embeddedEnv string) {
+	// Track which keys were already set in the OS environment so we don't overwrite them.
+	osSet := make(map[string]bool)
+	for _, entry := range os.Environ() {
+		if idx := strings.IndexByte(entry, '='); idx > 0 {
+			key := entry[:idx]
+			if os.Getenv(key) != "" {
+				osSet[key] = true
+			}
+		}
+	}
+
+	applyEnvText(embeddedEnv, osSet)
+
+	// Allow an external .env next to the executable or in cwd to override embedded defaults
+	var candidates []string
+	if exePath, err := os.Executable(); err == nil {
+		candidates = append(candidates, filepath.Join(filepath.Dir(exePath), ".env"))
+	}
+	candidates = append(candidates, ".env")
+
+	for _, p := range candidates {
+		if data, err := os.ReadFile(p); err == nil {
+			applyEnvText(string(data), osSet)
+		}
+	}
+}
+
+func applyEnvText(content string, osSet map[string]bool) {
+	scanner := bufio.NewScanner(strings.NewReader(content))
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		idx := strings.IndexByte(line, '=')
+		if idx <= 0 {
+			continue
+		}
+		key := strings.TrimSpace(line[:idx])
+		val := strings.TrimSpace(line[idx+1:])
+		if len(val) >= 2 && ((val[0] == '"' && val[len(val)-1] == '"') || (val[0] == '\'' && val[len(val)-1] == '\'')) {
+			val = val[1 : len(val)-1]
+		}
+		if key == "" || osSet[key] {
+			continue
+		}
+		_ = os.Setenv(key, val)
+	}
 }
