@@ -147,6 +147,41 @@ export const workspaceService = {
         return res.data || [];
     },
 
+    createRole: async (workspaceId, payload) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/members/roles`, {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to create role');
+        }
+        return res.data || res;
+    },
+
+    updateRole: async (workspaceId, roleId, payload) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/members/roles/${roleId}`, {
+            method: 'PATCH',
+            body: JSON.stringify(payload),
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to update role');
+        }
+        return res.data || res;
+    },
+
+    deleteRole: async (workspaceId, roleId) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/members/roles/${roleId}`, {
+            method: 'DELETE',
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to delete role');
+        }
+        return res;
+    },
+
     // Update member storage limit
     updateStorageLimit: async (workspaceId, authUserId, storageLimitBytes) => {
         const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/members/${authUserId}/storage-limit`, {
@@ -308,5 +343,68 @@ export const workspaceService = {
             throw new Error(res.message || 'Failed to review admin request');
         }
         return res.data;
+    },
+
+    updateGroup: async (workspaceId, groupId, payload) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/groups/${groupId}`, {
+            method: 'PATCH',
+            body: JSON.stringify(payload),
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to update group');
+        }
+        return res.data || res;
+    },
+
+    // Ownership Transfer
+    getPendingTransfer: async (workspaceId) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/transfer/pending`);
+        if (!response.ok) return null;
+        const res = await response.json();
+        return res.data || null;
+    },
+
+    requestTransfer: async (workspaceId, toEmail) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/transfer/request`, {
+            method: 'POST',
+            body: JSON.stringify({ toEmail }),
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to initiate ownership transfer');
+        }
+        return res.data || res;
+    },
+
+    verifyTransfer: async (workspaceId, transferId, otpCode, tfaCode = '') => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/transfer/verify`, {
+            method: 'POST',
+            body: JSON.stringify({ transferId, otpCode, tfaCode }),
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to verify ownership transfer');
+        }
+        return res;
+    },
+
+    cancelTransfer: async (workspaceId, transferId) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/transfer/${transferId}`, {
+            method: 'DELETE',
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.message || 'Failed to cancel transfer');
+        }
+        return res;
+    },
+
+    // Workspace Audit Logs
+    getAuditLogs: async (workspaceId, limit = 50, offset = 0) => {
+        const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/audit?limit=${limit}&offset=${offset}`);
+        if (!response.ok) return { data: [], total: 0 };
+        const res = await response.json();
+        return { data: res.data || [], total: res.total || 0 };
     },
 };

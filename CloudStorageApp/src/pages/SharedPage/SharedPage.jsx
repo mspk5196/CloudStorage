@@ -12,8 +12,11 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { fileService } from '../../services/fileService';
+import { getAuthToken } from '../../services/api';
 import { nativeFileService } from '../../services/nativeFileService';
+import { API_URL, WEB_URL } from '../../utils/env';
 import { useTheme } from '../../context/ThemeContext';
+import ShareModal from '../../components/ShareModal';
 import { getStyles } from './SharedPage.styles';
 
 function formatBytes(b) {
@@ -32,6 +35,7 @@ export default function SharedPage({ navigation }) {
     const [outboundItems, setOutboundItems] = useState([]);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
+    const [shareTarget, setShareTarget] = useState(null);
 
     useEffect(() => {
         loadSharedItems();
@@ -56,9 +60,9 @@ export default function SharedPage({ navigation }) {
     const handleCopyOrShare = async (item) => {
         const shareId = item.link_share_id;
         const type = item.item_type === 'folder' ? 'folder' : 'file';
-        const link = item.link || item.shareUrl || (shareId ? `https://cloud.mspk.in/shared/${type}/${shareId}` : null);
+        const link = item.link || item.shareUrl || (shareId ? `${WEB_URL}/shared/${type}/${shareId}` : null);
         if (!link) {
-            Alert.alert('No Public Link', 'This item is shared directly with specific members.');
+            Alert.alert('No Public Link', 'This item is shared directly with specific members. Tap Permissions to manage access or enable a public link.');
             return;
         }
         try {
@@ -73,19 +77,68 @@ export default function SharedPage({ navigation }) {
         }
     };
 
-    const handleOpenInbound = (item) => {
+    const handleOpenManageAccess = (item) => {
+        const isFolder = item.item_type === 'folder';
+        const title = item.fileName || item.file_name || item.name || 'Item';
+        setShareTarget({
+            id: item.id,
+            workspaceId: item.workspace_id,
+            name: title,
+            isFolder,
+            link_enabled: item.link_enabled,
+            link_share_id: item.link_share_id,
+            link_access_level: item.link_access_level,
+        });
+    };
+
+    const handleOpenInbound = async (item) => {
+        const title = item.fileName || item.file_name || item.name || 'Item';
         if (item.item_type === 'folder') {
-            navigation.navigate('FilesTab', {
-                workspaceId: item.workspace_id,
-                folderId: item.id,
-                folderName: item.name,
+            navigation.navigate('MainApp', {
+                screen: 'FilesTab',
+                params: {
+                    workspaceId: item.workspace_id,
+                    folderId: item.id,
+                    folderName: title,
+                },
             });
             return;
         }
-        navigation.navigate('FileViewer', {
-            file: item,
-            workspaceId: item.workspace_id,
-        });
+        try {
+            const token = await getAuthToken();
+            const url = `${API_URL}/files/workspace/${item.workspace_id}/${item.id}/download?token=${encodeURIComponent(token || '')}`;
+            await nativeFileService.downloadFile(url, title, item.mime_type || 'application/octet-stream', {
+                size: formatBytes(item.file_size),
+                workspaceName: item.workspace_name || 'Shared',
+            });
+            Alert.alert('Downloaded', `"${title}" saved to Downloads.`);
+        } catch (e) {
+            Alert.alert('Download Failed', e.message || 'Could not download shared file.');
+        }
+    };
+
+    const handleDeleteInbound = (item) => {
+        const isFolder = item.item_type === 'folder';
+        const title = item.fileName || item.file_name || item.name || 'Item';
+        Alert.alert('Confirm Delete', `Delete shared ${isFolder ? 'folder' : 'file'} "${title}"?`, [
+            { text: 'Cancel', style: 'cancel' },
+            {
+                text: 'Delete',
+                style: 'destructive',
+                onPress: async () => {
+                    try {
+                        if (isFolder) {
+                            await fileService.deleteFolder(item.workspace_id, item.id);
+                        } else {
+                            await fileService.deleteFile(item.workspace_id, item.id);
+                        }
+                        loadSharedItems();
+                    } catch (e) {
+                        Alert.alert('Delete Failed', e.message || 'You may not have permission to delete this item.');
+                    }
+                },
+            },
+        ]);
     };
 
     const handleBack = () => {
@@ -142,15 +195,33 @@ export default function SharedPage({ navigation }) {
                     </View>
 
                     {activeTab === 'outbound' ? (
-                        <TouchableOpacity style={styles.copyBtn} onPress={() => handleCopyOrShare(item)} activeOpacity={0.7}>
-                            <Icon name="share-variant-outline" size={14} color={themeColors.primaryLight} style={{ marginRight: 4 }} />
-                            <Text style={styles.copyBtnText}>Share Link</Text>
-                        </TouchableOpacity>
+                        <View style={{ flexDirection: 'row', gap: 8 }}>
+                            <TouchableOpacity style={styles.copyBtn} onPress={() => handleOpenManageAccess(item)} activeOpacity={0.7}>
+                                <Icon name="shield-account-outline" size={14} color={themeColors.primaryLight} style={{ marginRight: 4 }} />
+                                <Text style={styles.copyBtnText}>Permissions</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity style={styles.copyBtn} onPress={() => handleCopyOrShare(item)} activeOpacity={0.7}>
+                                <Icon name="share-variant-outline" size={14} color={themeColors.primaryLight} style={{ marginRight: 4 }} />
+                                <Text style={styles.copyBtnText}>Link</Text>
+                            </TouchableOpacity>
+                        </View>
                     ) : (
-                        <TouchableOpacity style={styles.copyBtn} onPress={() => handleOpenInbound(item)} activeOpacity={0.7}>
-                            <Icon name={isFolder ? 'folder-open-outline' : 'eye-outline'} size={14} color={themeColors.primaryLight} style={{ marginRight: 4 }} />
-                            <Text style={styles.copyBtnText}>{isFolder ? 'Open' : 'View'}</Text>
-                        </TouchableOpacity>
+                        <View style={{ flexDirection: 'row', gap: 8 }}>
+                            {String(item.access_level || '').toUpperCase() === 'WRITE' && (
+                                <TouchableOpacity
+                                    style={[styles.copyBtn, { borderColor: '#ef444455', backgroundColor: '#ef444415' }]}
+                                    onPress={() => handleDeleteInbound(item)}
+                                    activeOpacity={0.7}
+                                >
+                                    <Icon name="trash-can-outline" size={14} color="#ef4444" style={{ marginRight: 4 }} />
+                                    <Text style={[styles.copyBtnText, { color: '#ef4444' }]}>Delete</Text>
+                                </TouchableOpacity>
+                            )}
+                            <TouchableOpacity style={styles.copyBtn} onPress={() => handleOpenInbound(item)} activeOpacity={0.7}>
+                                <Icon name={isFolder ? 'folder-open-outline' : 'download-outline'} size={14} color={themeColors.primaryLight} style={{ marginRight: 4 }} />
+                                <Text style={styles.copyBtnText}>{isFolder ? 'Open' : 'Download'}</Text>
+                            </TouchableOpacity>
+                        </View>
                     )}
                 </View>
             </TouchableOpacity>
@@ -246,6 +317,17 @@ export default function SharedPage({ navigation }) {
                     }
                 />
             )}
+
+            <ShareModal
+                visible={!!shareTarget}
+                item={shareTarget}
+                workspaceId={shareTarget?.workspaceId}
+                themeColors={themeColors}
+                onClose={() => {
+                    setShareTarget(null);
+                    loadSharedItems();
+                }}
+            />
         </SafeAreaView>
     );
 }

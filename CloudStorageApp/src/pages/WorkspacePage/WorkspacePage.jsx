@@ -18,6 +18,10 @@ import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { workspaceService } from '../../services/workspaceService';
 import { nativeFileService } from '../../services/nativeFileService';
 import { useTheme } from '../../context/ThemeContext';
+import { hasCapability, isWorkspaceOwner } from '../../utils/permissions';
+import WorkspaceRolesModal from '../../components/WorkspaceRolesModal';
+import WorkspaceGroupModal from '../../components/WorkspaceGroupModal';
+import WorkspaceTransferModal from '../../components/WorkspaceTransferModal';
 import { getStyles } from './WorkspacePage.styles';
 
 export default function WorkspacePage({ navigation }) {
@@ -34,14 +38,22 @@ export default function WorkspacePage({ navigation }) {
 
     // Workspace Management Modal (All Website Features)
     const [activeWorkspace, setActiveWorkspace] = useState(null);
-    const [manageTab, setManageTab] = useState('overview'); // 'overview' | 'members' | 'devices' | 'settings'
+    const [activeWorkspaceDetails, setActiveWorkspaceDetails] = useState(null);
+    const [manageTab, setManageTab] = useState('overview'); // 'overview' | 'members' | 'groups' | 'devices' | 'audit' | 'settings'
 
     // Tab Data States
     const [members, setMembers] = useState([]);
     const [devices, setDevices] = useState([]);
     const [roles, setRoles] = useState([]);
     const [groups, setGroups] = useState([]);
+    const [auditLogs, setAuditLogs] = useState([]);
+    const [pendingTransfer, setPendingTransfer] = useState(null);
     const [tabLoading, setTabLoading] = useState(false);
+
+    // Sub-modals for Roles, Group Members, Ownership Transfer
+    const [rolesModalVisible, setRolesModalVisible] = useState(false);
+    const [activeGroup, setActiveGroup] = useState(null);
+    const [transferModalVisible, setTransferModalVisible] = useState(false);
 
     // Group Create State
     const [createGroupVisible, setCreateGroupVisible] = useState(false);
@@ -77,6 +89,17 @@ export default function WorkspacePage({ navigation }) {
     const { themeColors } = useTheme();
     const styles = getStyles(themeColors);
 
+    const wsCtx = activeWorkspaceDetails || activeWorkspace;
+    const ownerFlag = isWorkspaceOwner(wsCtx);
+    const canViewMembers = ownerFlag || hasCapability(wsCtx, 'MEMBERS_VIEW');
+    const canInviteMembers = ownerFlag || hasCapability(wsCtx, 'MEMBERS_INVITE');
+    const canManageMembers = ownerFlag || hasCapability(wsCtx, 'MEMBERS_MANAGE');
+    const canManageGroups = ownerFlag || hasCapability(wsCtx, 'GROUPS_MANAGE');
+    const canViewDevices = ownerFlag || hasCapability(wsCtx, 'DEVICES_VIEW');
+    const canViewAudit = ownerFlag || hasCapability(wsCtx, 'AUDIT_VIEW');
+    const canManageSettings = ownerFlag || hasCapability(wsCtx, 'WORKSPACE_SETTINGS');
+    const canDeleteWs = ownerFlag || hasCapability(wsCtx, 'WORKSPACE_DELETE');
+
     const handleCopyWsId = async (id) => {
         if (!id) return;
         try {
@@ -111,18 +134,24 @@ export default function WorkspacePage({ navigation }) {
         if (!ws?.id) return;
         setTabLoading(true);
         try {
-            const [mList, dList, rList, gList, reqList] = await Promise.all([
+            const [details, mList, dList, rList, gList, reqList, auditRes, transferRes] = await Promise.all([
+                workspaceService.getWorkspaceById(ws.id).catch(() => ws),
                 workspaceService.getMembers(ws.id).catch(() => []),
                 workspaceService.getWorkspaceDevices(ws.id).catch(() => []),
                 workspaceService.getRoles(ws.id).catch(() => []),
                 workspaceService.listGroups(ws.id).catch(() => []),
                 workspaceService.listAdminRequests(ws.id).catch(() => []),
+                workspaceService.getAuditLogs(ws.id, 40, 0).catch(() => ({ data: [] })),
+                workspaceService.getPendingTransfer(ws.id).catch(() => null),
             ]);
+            setActiveWorkspaceDetails(details || ws);
             setMembers(Array.isArray(mList) ? mList : []);
             setDevices(Array.isArray(dList) ? dList : []);
             setRoles(Array.isArray(rList) ? rList : []);
             setGroups(Array.isArray(gList) ? gList : []);
             setAdminRequests(Array.isArray(reqList) ? reqList : []);
+            setAuditLogs(Array.isArray(auditRes?.data) ? auditRes.data : []);
+            setPendingTransfer(transferRes || null);
             setEditName(ws.name || '');
             setEditDesc(ws.description || '');
         } catch (e) {
@@ -248,8 +277,9 @@ export default function WorkspacePage({ navigation }) {
     };
 
     const handleChangeMemberRole = (member) => {
-        if (!roles || roles.length === 0) {
-            Alert.alert('Roles Unavailable', 'No workspace roles found.');
+        const assignableRoles = (roles || []).filter((r) => r.name?.toLowerCase() !== 'owner');
+        if (assignableRoles.length === 0) {
+            Alert.alert('Roles Unavailable', 'No assignable workspace roles found.');
             return;
         }
         Alert.alert(
@@ -257,7 +287,7 @@ export default function WorkspacePage({ navigation }) {
             `Select role for ${member.name || member.email}:`,
             [
                 { text: 'Cancel', style: 'cancel' },
-                ...roles.map(r => ({
+                ...assignableRoles.map(r => ({
                     text: r.name,
                     onPress: async () => {
                         try {
@@ -649,19 +679,37 @@ export default function WorkspacePage({ navigation }) {
                                     </Text>
                                 </TouchableOpacity>
 
-                                <TouchableOpacity
-                                    style={[styles.tabItem, manageTab === 'settings' && styles.activeTabItem]}
-                                    onPress={() => setManageTab('settings')}
-                                >
-                                    <Icon
-                                        name="cog-outline"
-                                        size={16}
-                                        color={manageTab === 'settings' ? themeColors.primaryLight : themeColors.textMuted}
-                                    />
-                                    <Text style={[styles.tabText, manageTab === 'settings' && styles.activeTabText]}>
-                                        Settings
-                                    </Text>
-                                </TouchableOpacity>
+                                {canViewAudit && (
+                                    <TouchableOpacity
+                                        style={[styles.tabItem, manageTab === 'audit' && styles.activeTabItem]}
+                                        onPress={() => setManageTab('audit')}
+                                    >
+                                        <Icon
+                                            name="history"
+                                            size={16}
+                                            color={manageTab === 'audit' ? themeColors.primaryLight : themeColors.textMuted}
+                                        />
+                                        <Text style={[styles.tabText, manageTab === 'audit' && styles.activeTabText]}>
+                                            Audit ({auditLogs.length})
+                                        </Text>
+                                    </TouchableOpacity>
+                                )}
+
+                                {canManageSettings && (
+                                    <TouchableOpacity
+                                        style={[styles.tabItem, manageTab === 'settings' && styles.activeTabItem]}
+                                        onPress={() => setManageTab('settings')}
+                                    >
+                                        <Icon
+                                            name="cog-outline"
+                                            size={16}
+                                            color={manageTab === 'settings' ? themeColors.primaryLight : themeColors.textMuted}
+                                        />
+                                        <Text style={[styles.tabText, manageTab === 'settings' && styles.activeTabText]}>
+                                            Settings
+                                        </Text>
+                                    </TouchableOpacity>
+                                )}
                             </ScrollView>
 
                             {/* Tab Content */}
@@ -728,14 +776,28 @@ export default function WorkspacePage({ navigation }) {
                                 <View>
                                     <View style={styles.membersHeaderRow}>
                                         <Text style={styles.sectionTitle}>Collaborators & Permissions</Text>
-                                        <TouchableOpacity
-                                            style={styles.inviteMemberBtn}
-                                            onPress={() => setInviteModalVisible(true)}
-                                            activeOpacity={0.8}
-                                        >
-                                            <Icon name="account-plus-outline" size={15} color="#ffffff" />
-                                            <Text style={styles.inviteMemberBtnText}>Add Member</Text>
-                                        </TouchableOpacity>
+                                        <View style={{ flexDirection: 'row', gap: 8 }}>
+                                            {canManageSettings && (
+                                                <TouchableOpacity
+                                                    style={[styles.inviteMemberBtn, { backgroundColor: themeColors.accent, borderWidth: 1, borderColor: themeColors.border }]}
+                                                    onPress={() => setRolesModalVisible(true)}
+                                                    activeOpacity={0.8}
+                                                >
+                                                    <Icon name="shield-account-outline" size={15} color={themeColors.primaryLight} />
+                                                    <Text style={[styles.inviteMemberBtnText, { color: themeColors.primaryLight }]}>Roles</Text>
+                                                </TouchableOpacity>
+                                            )}
+                                            {canInviteMembers && (
+                                                <TouchableOpacity
+                                                    style={styles.inviteMemberBtn}
+                                                    onPress={() => setInviteModalVisible(true)}
+                                                    activeOpacity={0.8}
+                                                >
+                                                    <Icon name="account-plus-outline" size={15} color="#ffffff" />
+                                                    <Text style={styles.inviteMemberBtnText}>Add</Text>
+                                                </TouchableOpacity>
+                                            )}
+                                        </View>
                                     </View>
 
                                     {members.length === 0 ? (
@@ -772,7 +834,7 @@ export default function WorkspacePage({ navigation }) {
                                                     </View>
                                                 </View>
                                                 <View style={styles.memberActions}>
-                                                    {isPending && (
+                                                    {isPending && canInviteMembers && (
                                                         <>
                                                             <TouchableOpacity
                                                                 style={styles.memberActionBtn}
@@ -790,7 +852,7 @@ export default function WorkspacePage({ navigation }) {
                                                             </TouchableOpacity>
                                                         </>
                                                     )}
-                                                    {!m.is_owner && (
+                                                    {!m.is_owner && canManageMembers && (
                                                         <>
                                                             <TouchableOpacity
                                                                 style={styles.memberActionBtn}
@@ -872,7 +934,12 @@ export default function WorkspacePage({ navigation }) {
                                         <Text style={[styles.emptyText, { marginVertical: 20 }]}>No groups created yet</Text>
                                     ) : (
                                         groups.map((g) => (
-                                            <View key={g.id} style={styles.memberRow}>
+                                            <TouchableOpacity
+                                                key={g.id}
+                                                style={styles.memberRow}
+                                                activeOpacity={0.75}
+                                                onPress={() => setActiveGroup(g)}
+                                            >
                                                 <View style={[styles.avatarBox, { backgroundColor: (g.color || themeColors.primary) + '25' }]}>
                                                     <Icon name="account-multiple-outline" size={18} color={g.color || themeColors.primary} />
                                                 </View>
@@ -883,14 +950,16 @@ export default function WorkspacePage({ navigation }) {
                                                         {g.storage_limit_bytes ? ` • Pool ${(g.storage_limit_bytes / 1073741824).toFixed(1)} GB` : ' • Unlimited pool'}
                                                     </Text>
                                                 </View>
-                                                <TouchableOpacity
-                                                    style={styles.memberActionBtn}
-                                                    onPress={() => handleDeleteGroup(g)}
-                                                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                                                >
-                                                    <Icon name="delete-outline" size={18} color="#ef4444" />
-                                                </TouchableOpacity>
-                                            </View>
+                                                {canManageGroups && (
+                                                    <TouchableOpacity
+                                                        style={styles.memberActionBtn}
+                                                        onPress={() => handleDeleteGroup(g)}
+                                                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                                    >
+                                                        <Icon name="delete-outline" size={18} color="#ef4444" />
+                                                    </TouchableOpacity>
+                                                )}
+                                            </TouchableOpacity>
                                         ))
                                     )}
                                 </View>
@@ -925,6 +994,30 @@ export default function WorkspacePage({ navigation }) {
                                                 </View>
                                             );
                                         })
+                                    )}
+                                </View>
+                            ) : manageTab === 'audit' ? (
+                                <View>
+                                    <Text style={[styles.sectionTitle, { marginBottom: 12 }]}>Workspace Audit Logs</Text>
+                                    {auditLogs.length === 0 ? (
+                                        <Text style={[styles.emptyText, { marginVertical: 20 }]}>No audit events recorded yet</Text>
+                                    ) : (
+                                        auditLogs.map((log, idx) => (
+                                            <View key={log.id || idx} style={styles.deviceRow}>
+                                                <View style={[styles.deviceIconBox, { backgroundColor: themeColors.primary + '18' }]}>
+                                                    <Icon name="shield-check-outline" size={18} color={themeColors.primaryLight} />
+                                                </View>
+                                                <View style={styles.deviceInfoCol}>
+                                                    <Text style={styles.deviceRowName}>{log.action || 'EVENT'}</Text>
+                                                    <Text style={styles.deviceRowPath} numberOfLines={1}>
+                                                        {log.item_type ? `${log.item_type}: ` : ''}{log.item_name || log.auth_user_id || ''}
+                                                    </Text>
+                                                </View>
+                                                <Text style={{ fontSize: 11, color: themeColors.textMuted }}>
+                                                    {log.created_at ? new Date(log.created_at).toLocaleDateString() : ''}
+                                                </Text>
+                                            </View>
+                                        ))
                                     )}
                                 </View>
                             ) : (
@@ -963,14 +1056,29 @@ export default function WorkspacePage({ navigation }) {
                                         )}
                                     </TouchableOpacity>
 
-                                    <TouchableOpacity
-                                        style={styles.deleteWorkspaceBtn}
-                                        onPress={handleOpenDeleteModal}
-                                        activeOpacity={0.8}
-                                    >
-                                        <Icon name="trash-can-outline" size={17} color="#ef4444" />
-                                        <Text style={styles.deleteWorkspaceBtnText}>Delete Workspace</Text>
-                                    </TouchableOpacity>
+                                    {ownerFlag && (
+                                        <TouchableOpacity
+                                            style={[styles.browseBtn, { backgroundColor: '#f59e0b1a', borderWidth: 1, borderColor: '#f59e0b55', marginTop: 12 }]}
+                                            onPress={() => setTransferModalVisible(true)}
+                                            activeOpacity={0.8}
+                                        >
+                                            <Icon name="account-switch-outline" size={17} color="#f59e0b" />
+                                            <Text style={[styles.browseBtnText, { color: '#f59e0b' }]}>
+                                                {pendingTransfer ? `Transfer Pending (${pendingTransfer.to_email})` : 'Transfer Ownership'}
+                                            </Text>
+                                        </TouchableOpacity>
+                                    )}
+
+                                    {canDeleteWs && (
+                                        <TouchableOpacity
+                                            style={styles.deleteWorkspaceBtn}
+                                            onPress={handleOpenDeleteModal}
+                                            activeOpacity={0.8}
+                                        >
+                                            <Icon name="trash-can-outline" size={17} color="#ef4444" />
+                                            <Text style={styles.deleteWorkspaceBtnText}>Delete Workspace</Text>
+                                        </TouchableOpacity>
+                                    )}
                                 </View>
                             )}
                         </ScrollView>
@@ -1236,6 +1344,38 @@ export default function WorkspacePage({ navigation }) {
                     </View>
                 </KeyboardAvoidingView>
             </Modal>
+
+            <WorkspaceRolesModal
+                visible={rolesModalVisible}
+                workspaceId={activeWorkspace?.id}
+                roles={roles}
+                isOwner={ownerFlag}
+                currentUserRoleId={wsCtx?.role_id}
+                onClose={() => setRolesModalVisible(false)}
+                onUpdated={() => activeWorkspace && loadWorkspaceTabDetails(activeWorkspace)}
+                themeColors={themeColors}
+            />
+
+            <WorkspaceGroupModal
+                visible={!!activeGroup}
+                workspaceId={activeWorkspace?.id}
+                group={activeGroup}
+                onClose={() => setActiveGroup(null)}
+                onUpdated={() => activeWorkspace && loadWorkspaceTabDetails(activeWorkspace)}
+                themeColors={themeColors}
+            />
+
+            <WorkspaceTransferModal
+                visible={transferModalVisible}
+                workspace={activeWorkspace}
+                pendingTransfer={pendingTransfer}
+                onClose={() => setTransferModalVisible(false)}
+                onUpdated={() => {
+                    loadWorkspaces();
+                    if (activeWorkspace) loadWorkspaceTabDetails(activeWorkspace);
+                }}
+                themeColors={themeColors}
+            />
         </SafeAreaView>
     );
 }

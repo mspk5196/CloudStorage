@@ -21,6 +21,7 @@ import { getAuthToken } from '../../services/api';
 import { nativeFileService } from '../../services/nativeFileService';
 import { API_URL } from '../../utils/env';
 import { useTheme } from '../../context/ThemeContext';
+import { hasCapability, isWorkspaceOwner } from '../../utils/permissions';
 import { getStyles } from './FileBrowserPage.styles';
 import FolderPickerModal from '../../components/FolderPickerModal';
 import CreateFolderModal from '../../components/CreateFolderModal';
@@ -57,8 +58,11 @@ export function getFileIconMeta(item) {
 export default function FileBrowserPage({ route, navigation }) {
     const insets = useSafeAreaInsets();
     const routeWorkspaceId = route?.params?.workspaceId;
+    const routeFolderId = route?.params?.folderId;
+    const routeFolderName = route?.params?.folderName;
     const [workspaces, setWorkspaces] = useState([]);
     const [selectedWorkspace, setSelectedWorkspace] = useState(null);
+    const [workspaceDetails, setWorkspaceDetails] = useState(null);
     const [workspaceModalVisible, setWorkspaceModalVisible] = useState(false);
 
     const [files, setFiles] = useState([]);
@@ -100,6 +104,13 @@ export default function FileBrowserPage({ route, navigation }) {
 
     const { themeColors } = useTheme();
     const styles = getStyles(themeColors);
+
+    const activeWsCtx = workspaceDetails || selectedWorkspace;
+    const canUpload = hasCapability(activeWsCtx, 'FILES_UPLOAD');
+    const canCreateFolder = hasCapability(activeWsCtx, 'FOLDERS_CREATE');
+    const canDelete = hasCapability(activeWsCtx, 'FILES_DELETE');
+    const canShare = hasCapability(activeWsCtx, 'FILES_SHARE_EXTERNAL');
+    const canModify = isWorkspaceOwner(activeWsCtx) || canUpload || canCreateFolder;
 
     // Check device online
     const isDeviceOnline = (d) => d.status === 'ONLINE';
@@ -160,9 +171,18 @@ export default function FileBrowserPage({ route, navigation }) {
     }, [loadWorkspaces]);
 
     useEffect(() => {
+        if (routeFolderId) {
+            setFolderStack([{ id: String(routeFolderId), name: routeFolderName || 'Shared Folder' }]);
+        }
+    }, [routeFolderId, routeFolderName]);
+
+    useEffect(() => {
         if (selectedWorkspace?.id) {
             loadFiles();
             loadDevices(selectedWorkspace.id);
+            workspaceService.getWorkspaceById(selectedWorkspace.id)
+                .then((details) => setWorkspaceDetails(details || selectedWorkspace))
+                .catch(() => setWorkspaceDetails(selectedWorkspace));
             setSelectedIds(new Set());
             setSelectionMode(false);
         }
@@ -338,10 +358,14 @@ export default function FileBrowserPage({ route, navigation }) {
     };
 
     // ── Create Folder ──
-    const handleCreateFolder = () => {
+    const handleCreateFolder = useCallback(() => {
         if (!selectedWorkspace) return;
+        if (!canCreateFolder) {
+            Alert.alert('Permission Denied', 'Your role does not have permission to create folders in this workspace.');
+            return;
+        }
         setCreateFolderVisible(true);
-    };
+    }, [selectedWorkspace, canCreateFolder]);
 
     const handleConfirmCreateFolder = async (folderName) => {
         if (!selectedWorkspace?.id) return;
@@ -350,8 +374,12 @@ export default function FileBrowserPage({ route, navigation }) {
     };
 
     // ── Upload File ──
-    const handleUploadFile = () => {
+    const handleUploadFile = useCallback(() => {
         if (!selectedWorkspace) return;
+        if (!canUpload) {
+            Alert.alert('Permission Denied', 'Your role does not have permission to upload files in this workspace.');
+            return;
+        }
         if (!hasOnlineDevice) {
             Alert.alert(
                 'Storage Device Offline',
@@ -360,7 +388,7 @@ export default function FileBrowserPage({ route, navigation }) {
             return;
         }
         setUploadFileVisible(true);
-    };
+    }, [selectedWorkspace, canUpload, hasOnlineDevice]);
 
     const handleConfirmUploadFile = async (files, abortSignal) => {
         if (!selectedWorkspace?.id) return;
@@ -710,6 +738,28 @@ export default function FileBrowserPage({ route, navigation }) {
                             </Text>
                         </TouchableOpacity>
 
+                        {selectedIds.size > 0 && canShare && (
+                            <TouchableOpacity
+                                style={[styles.selectionActionBtn, { backgroundColor: '#10b981', borderColor: '#10b981' }]}
+                                onPress={() => {
+                                    const selectedItems = filteredFiles.filter(f => selectedIds.has(f.id));
+                                    if (selectedItems.length === 1) {
+                                        setShareTarget(selectedItems[0]);
+                                    } else if (selectedItems.length > 1) {
+                                        setShareTarget({
+                                            id: selectedItems[0].id,
+                                            name: `${selectedItems.length} selected items`,
+                                            isFolder: false,
+                                            bulkItems: selectedItems,
+                                        });
+                                    }
+                                }}
+                            >
+                                <Icon name="share-variant-outline" size={14} color="#ffffff" style={{ marginRight: 4 }} />
+                                <Text style={styles.downloadZipActionText}>Share</Text>
+                            </TouchableOpacity>
+                        )}
+
                         {selectedIds.size > 0 && (
                             <TouchableOpacity
                                 style={[styles.selectionActionBtn, styles.downloadZipActionBtn]}
@@ -720,7 +770,7 @@ export default function FileBrowserPage({ route, navigation }) {
                             </TouchableOpacity>
                         )}
 
-                        {selectedIds.size > 0 && (
+                        {selectedIds.size > 0 && canDelete && (
                             <TouchableOpacity style={[styles.selectionActionBtn, styles.deleteActionBtn]} onPress={handleBulkDelete}>
                                 <Icon name="trash-can-outline" size={14} color="#ffffff" style={{ marginRight: 4 }} />
                                 <Text style={styles.deleteActionText}>Delete ({selectedIds.size})</Text>
@@ -857,72 +907,80 @@ export default function FileBrowserPage({ route, navigation }) {
                             )}
 
                             {/* Share & Permissions (Files and Folders) */}
-                            <TouchableOpacity
-                                style={styles.sheetActionRow}
-                                onPress={() => {
-                                    const target = actionItem;
-                                    setActionItem(null);
-                                    setShareTarget(target);
-                                }}
-                            >
-                                <Icon name="share-variant-outline" size={22} color="#10b981" style={styles.sheetActionIcon} />
-                                <View style={styles.sheetActionTextGroup}>
-                                    <Text style={styles.sheetActionLabel}>Share & Permissions</Text>
-                                    <Text style={styles.sheetActionSub}>Invite users, manage roles & link access</Text>
-                                </View>
-                            </TouchableOpacity>
+                            {canShare && (
+                                <TouchableOpacity
+                                    style={styles.sheetActionRow}
+                                    onPress={() => {
+                                        const target = actionItem;
+                                        setActionItem(null);
+                                        setShareTarget(target);
+                                    }}
+                                >
+                                    <Icon name="share-variant-outline" size={22} color="#10b981" style={styles.sheetActionIcon} />
+                                    <View style={styles.sheetActionTextGroup}>
+                                        <Text style={styles.sheetActionLabel}>Share & Permissions</Text>
+                                        <Text style={styles.sheetActionSub}>Invite users, groups & link access</Text>
+                                    </View>
+                                </TouchableOpacity>
+                            )}
 
                             {/* Move to Folder */}
-                            <TouchableOpacity
-                                style={styles.sheetActionRow}
-                                onPress={() => {
-                                    const target = actionItem;
-                                    setActionItem(null);
-                                    setPickerItem(target);
-                                    setPickerAction('move');
-                                    setPickerVisible(true);
-                                }}
-                            >
-                                <Icon name="folder-move-outline" size={22} color="#f59e0b" style={styles.sheetActionIcon} />
-                                <View style={styles.sheetActionTextGroup}>
-                                    <Text style={styles.sheetActionLabel}>Move to Folder...</Text>
-                                    <Text style={styles.sheetActionSub}>Transfer item to another destination</Text>
-                                </View>
-                            </TouchableOpacity>
+                            {canModify && (
+                                <TouchableOpacity
+                                    style={styles.sheetActionRow}
+                                    onPress={() => {
+                                        const target = actionItem;
+                                        setActionItem(null);
+                                        setPickerItem(target);
+                                        setPickerAction('move');
+                                        setPickerVisible(true);
+                                    }}
+                                >
+                                    <Icon name="folder-move-outline" size={22} color="#f59e0b" style={styles.sheetActionIcon} />
+                                    <View style={styles.sheetActionTextGroup}>
+                                        <Text style={styles.sheetActionLabel}>Move to Folder...</Text>
+                                        <Text style={styles.sheetActionSub}>Transfer item to another destination</Text>
+                                    </View>
+                                </TouchableOpacity>
+                            )}
 
                             {/* Copy to Folder */}
-                            <TouchableOpacity
-                                style={styles.sheetActionRow}
-                                onPress={() => {
-                                    const target = actionItem;
-                                    setActionItem(null);
-                                    setPickerItem(target);
-                                    setPickerAction('copy');
-                                    setPickerVisible(true);
-                                }}
-                            >
-                                <Icon name="content-copy" size={22} color="#06b6d4" style={styles.sheetActionIcon} />
-                                <View style={styles.sheetActionTextGroup}>
-                                    <Text style={styles.sheetActionLabel}>Copy to Folder...</Text>
-                                    <Text style={styles.sheetActionSub}>Duplicate item into another destination</Text>
-                                </View>
-                            </TouchableOpacity>
+                            {canModify && (
+                                <TouchableOpacity
+                                    style={styles.sheetActionRow}
+                                    onPress={() => {
+                                        const target = actionItem;
+                                        setActionItem(null);
+                                        setPickerItem(target);
+                                        setPickerAction('copy');
+                                        setPickerVisible(true);
+                                    }}
+                                >
+                                    <Icon name="content-copy" size={22} color="#06b6d4" style={styles.sheetActionIcon} />
+                                    <View style={styles.sheetActionTextGroup}>
+                                        <Text style={styles.sheetActionLabel}>Copy to Folder...</Text>
+                                        <Text style={styles.sheetActionSub}>Duplicate item into another destination</Text>
+                                    </View>
+                                </TouchableOpacity>
+                            )}
 
                             {/* Rename */}
-                            <TouchableOpacity
-                                style={styles.sheetActionRow}
-                                onPress={() => {
-                                    const target = actionItem;
-                                    setActionItem(null);
-                                    setRenameTarget(target);
-                                }}
-                            >
-                                <Icon name="pencil-outline" size={22} color="#eab308" style={styles.sheetActionIcon} />
-                                <View style={styles.sheetActionTextGroup}>
-                                    <Text style={styles.sheetActionLabel}>Rename</Text>
-                                    <Text style={styles.sheetActionSub}>Change file or folder title</Text>
-                                </View>
-                            </TouchableOpacity>
+                            {canModify && (
+                                <TouchableOpacity
+                                    style={styles.sheetActionRow}
+                                    onPress={() => {
+                                        const target = actionItem;
+                                        setActionItem(null);
+                                        setRenameTarget(target);
+                                    }}
+                                >
+                                    <Icon name="pencil-outline" size={22} color="#eab308" style={styles.sheetActionIcon} />
+                                    <View style={styles.sheetActionTextGroup}>
+                                        <Text style={styles.sheetActionLabel}>Rename</Text>
+                                        <Text style={styles.sheetActionSub}>Change file or folder title</Text>
+                                    </View>
+                                </TouchableOpacity>
+                            )}
 
                             {/* Folder: Download as ZIP */}
                             {actionItem?.isFolder && (
@@ -961,20 +1019,22 @@ export default function FileBrowserPage({ route, navigation }) {
                             )}
 
                             {/* Delete */}
-                            <TouchableOpacity
-                                style={[styles.sheetActionRow, styles.sheetActionDelete]}
-                                onPress={() => {
-                                    const target = actionItem;
-                                    setActionItem(null);
-                                    handleDeleteItem(target);
-                                }}
-                            >
-                                <Icon name="trash-can-outline" size={22} color="#ef4444" style={styles.sheetActionIcon} />
-                                <View style={styles.sheetActionTextGroup}>
-                                    <Text style={[styles.sheetActionLabel, { color: '#ef4444' }]}>Delete</Text>
-                                    <Text style={styles.sheetActionSub}>Remove from cloud vault</Text>
-                                </View>
-                            </TouchableOpacity>
+                            {canDelete && (
+                                <TouchableOpacity
+                                    style={[styles.sheetActionRow, styles.sheetActionDelete]}
+                                    onPress={() => {
+                                        const target = actionItem;
+                                        setActionItem(null);
+                                        handleDeleteItem(target);
+                                    }}
+                                >
+                                    <Icon name="trash-can-outline" size={22} color="#ef4444" style={styles.sheetActionIcon} />
+                                    <View style={styles.sheetActionTextGroup}>
+                                        <Text style={[styles.sheetActionLabel, { color: '#ef4444' }]}>Delete</Text>
+                                        <Text style={styles.sheetActionSub}>Remove from cloud vault</Text>
+                                    </View>
+                                </TouchableOpacity>
+                            )}
                         </ScrollView>
                     </View>
                 </TouchableOpacity>
