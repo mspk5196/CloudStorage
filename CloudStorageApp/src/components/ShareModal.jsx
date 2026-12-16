@@ -15,6 +15,9 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { fileService } from '../services/fileService';
+import { workspaceService } from '../services/workspaceService';
+import { nativeFileService } from '../services/nativeFileService';
+import { WEB_URL } from '../utils/env';
 
 export default function ShareModal({
     visible,
@@ -26,6 +29,7 @@ export default function ShareModal({
     const insets = useSafeAreaInsets();
     const [loading, setLoading] = useState(true);
     const [entries, setEntries] = useState([]);
+    const [groups, setGroups] = useState([]);
     const [linkInfo, setLinkInfo] = useState({ enabled: false, accessLevel: 'READ', shareId: null });
     const [inviteEmail, setInviteEmail] = useState('');
     const [inviteLevel, setInviteLevel] = useState('READ');
@@ -34,23 +38,36 @@ export default function ShareModal({
     const [error, setError] = useState('');
     const [success, setSuccess] = useState('');
 
+    const isBulk = Boolean(item && Array.isArray(item.bulkItems) && item.bulkItems.length > 0);
+    const bulkItems = isBulk ? item.bulkItems : (item ? [item] : []);
+
     const loadAcl = useCallback(async () => {
+        if (!item || !workspaceId) return;
         setLoading(true);
         try {
-            const res = await fileService.getAcl(workspaceId, item.id, item.isFolder);
-            setEntries(res.data || []);
-            const linkData = res.linkInfo || {};
-            setLinkInfo({
-                enabled: !!(linkData.link_enabled ?? linkData.enabled ?? item.link_enabled),
-                accessLevel: linkData.link_access_level || linkData.accessLevel || item.link_access_level || 'READ',
-                shareId: linkData.link_share_id || linkData.shareId || item.link_share_id || null,
-            });
+            const [groupList, aclRes] = await Promise.all([
+                workspaceService.listGroups(workspaceId).catch(() => []),
+                isBulk ? Promise.resolve(null) : fileService.getAcl(workspaceId, item.id, item.isFolder),
+            ]);
+            setGroups(Array.isArray(groupList) ? groupList : []);
+            if (aclRes) {
+                setEntries(aclRes.data || []);
+                const linkData = aclRes.linkInfo || {};
+                setLinkInfo({
+                    enabled: !!(linkData.link_enabled ?? linkData.enabled ?? item.link_enabled),
+                    accessLevel: linkData.link_access_level || linkData.accessLevel || item.link_access_level || 'READ',
+                    shareId: linkData.link_share_id || linkData.shareId || item.link_share_id || null,
+                });
+            } else {
+                setEntries([]);
+                setLinkInfo({ enabled: false, accessLevel: 'READ', shareId: null });
+            }
         } catch (e) {
             console.log('Error loading ACL:', e.message);
         } finally {
             setLoading(false);
         }
-    }, [workspaceId, item]);
+    }, [workspaceId, item, isBulk]);
 
     useEffect(() => {
         if (visible && item && workspaceId) {
@@ -74,8 +91,12 @@ export default function ShareModal({
         setError('');
         setSuccess('');
         try {
-            await fileService.shareWithEmail(workspaceId, item.id, email, inviteLevel, item.isFolder);
-            setSuccess(`Shared with ${email}`);
+            await Promise.all(
+                bulkItems.map((target) =>
+                    fileService.shareWithEmail(workspaceId, target.id, email, inviteLevel, target.isFolder)
+                )
+            );
+            setSuccess(isBulk ? `Shared ${bulkItems.length} items with ${email}` : `Shared with ${email}`);
             setInviteEmail('');
             await loadAcl();
         } catch (e) {
@@ -85,11 +106,38 @@ export default function ShareModal({
         }
     };
 
+    const handleShareWithGroup = async (group) => {
+        setInviting(true);
+        setError('');
+        setSuccess('');
+        try {
+            await Promise.all(
+                bulkItems.map((target) =>
+                    fileService.setGroupAcl(workspaceId, group.id, target.id, inviteLevel, target.isFolder)
+                )
+            );
+            setSuccess(
+                isBulk
+                    ? `Shared ${bulkItems.length} items with group ${group.name}`
+                    : `Shared with group ${group.name}`
+            );
+            await loadAcl();
+        } catch (e) {
+            setError(e.message || 'Failed to share with group');
+        } finally {
+            setInviting(false);
+        }
+    };
+
     const handleUpdateLevel = async (entry, newLevel) => {
         setError('');
         setSuccess('');
         try {
-            await fileService.updateAclEntry(workspaceId, item.id, entry.id, newLevel, item.isFolder);
+            if (entry.group_id) {
+                await fileService.setGroupAcl(workspaceId, entry.group_id, item.id, newLevel, item.isFolder);
+            } else {
+                await fileService.updateAclEntry(workspaceId, item.id, entry.id, newLevel, item.isFolder);
+            }
             setSuccess(`Updated access to ${newLevel === 'WRITE' ? 'Editor' : 'Viewer'}`);
             await loadAcl();
         } catch (e) {
@@ -101,7 +149,11 @@ export default function ShareModal({
         setError('');
         setSuccess('');
         try {
-            await fileService.revokeAclEntry(workspaceId, item.id, entry.id, item.isFolder);
+            if (entry.group_id) {
+                await fileService.revokeGroupAcl(workspaceId, entry.group_id, item.id, item.isFolder);
+            } else {
+                await fileService.revokeAclEntry(workspaceId, item.id, entry.id, item.isFolder);
+            }
             setSuccess('Access revoked');
             await loadAcl();
         } catch (e) {
@@ -114,13 +166,27 @@ export default function ShareModal({
         setError('');
         setSuccess('');
         try {
-            const res = await fileService.setLinkSharing(workspaceId, item.id, enable, 'READ', item.isFolder);
-            setLinkInfo(prev => ({
-                ...prev,
-                enabled: enable,
-                shareId: res.linkShareId || prev.shareId,
-            }));
-            setSuccess(enable ? 'Public link sharing enabled' : 'Public link sharing disabled');
+            if (isBulk) {
+                await Promise.all(
+                    bulkItems.map((target) =>
+                        fileService.setLinkSharing(workspaceId, target.id, enable, 'READ', target.isFolder)
+                    )
+                );
+                setLinkInfo(prev => ({ ...prev, enabled: enable }));
+                setSuccess(
+                    enable
+                        ? `Public link sharing enabled for ${bulkItems.length} items`
+                        : `Public link sharing disabled for ${bulkItems.length} items`
+                );
+            } else {
+                const res = await fileService.setLinkSharing(workspaceId, item.id, enable, 'READ', item.isFolder);
+                setLinkInfo(prev => ({
+                    ...prev,
+                    enabled: enable,
+                    shareId: res.linkShareId || prev.shareId,
+                }));
+                setSuccess(enable ? 'Public link sharing enabled' : 'Public link sharing disabled');
+            }
             await loadAcl();
         } catch (e) {
             setError(e.message || 'Failed to update link sharing');
@@ -129,13 +195,32 @@ export default function ShareModal({
         }
     };
 
+    const getPublicUrl = () => {
+        if (!linkInfo.enabled || !linkInfo.shareId) return null;
+        const typeStr = item.isFolder ? 'folder' : 'file';
+        return `${WEB_URL}/shared/${typeStr}/${linkInfo.shareId}`;
+    };
+
+    const handleCopyLink = async () => {
+        const url = getPublicUrl();
+        if (!url) {
+            setError('Please enable General Access first before copying the link');
+            return;
+        }
+        try {
+            await nativeFileService.copyToClipboard(url);
+            setSuccess('Public link copied to clipboard');
+        } catch {
+            setError('Failed to copy link');
+        }
+    };
+
     const handleShareLink = async () => {
-        if (!linkInfo.enabled || !linkInfo.shareId) {
+        const url = getPublicUrl();
+        if (!url) {
             setError('Please enable General Access toggle first before sharing public link');
             return;
         }
-        const typeStr = item.isFolder ? 'folder' : 'file';
-        const url = `https://cloudstorage.mspk.in/shared/${typeStr}/${linkInfo.shareId}`;
         try {
             await Share.share({
                 title: item.name,
@@ -181,7 +266,11 @@ export default function ShareModal({
                                     Share "{item.name}"
                                 </Text>
                                 <Text style={[styles.subTitle, { color: themeColors.textMuted || '#94a3b8' }]}>
-                                    {item.isFolder ? 'Folder Permissions' : 'File Permissions'}
+                                    {isBulk
+                                        ? `Bulk Sharing (${bulkItems.length} items)`
+                                        : item.isFolder
+                                            ? 'Folder Permissions'
+                                            : 'File Permissions'}
                                 </Text>
                             </View>
                         </View>
@@ -241,9 +330,33 @@ export default function ShareModal({
                             </TouchableOpacity>
                         </View>
 
+                        {/* Share with Workspace Group */}
+                        {groups.length > 0 && (
+                            <View style={{ marginTop: 14 }}>
+                                <Text style={[styles.sectionHeading, { color: themeColors.textMuted || '#94a3b8' }]}>
+                                    SHARE WITH GROUP ({inviteLevel === 'READ' ? 'VIEWER' : 'EDITOR'})
+                                </Text>
+                                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 4 }}>
+                                    {groups.map((g) => (
+                                        <TouchableOpacity
+                                            key={g.id}
+                                            style={[styles.rolePill, { borderColor: themeColors.border || '#334155', backgroundColor: themeColors.bg || '#0f172a' }]}
+                                            onPress={() => handleShareWithGroup(g)}
+                                            disabled={inviting}
+                                        >
+                                            <Icon name="account-group-outline" size={14} color={themeColors.primary || '#3b82f6'} />
+                                            <Text style={[styles.rolePillText, { color: themeColors.text || '#fff' }]}>{g.name}</Text>
+                                        </TouchableOpacity>
+                                    ))}
+                                </ScrollView>
+                            </View>
+                        )}
+
                         {/* People with Access */}
+                        {!isBulk && (
+                        <>
                         <Text style={[styles.sectionHeading, { color: themeColors.textMuted || '#94a3b8', marginTop: 18 }]}>
-                            PEOPLE WITH ACCESS
+                            PEOPLE & GROUPS WITH ACCESS
                         </Text>
                         {loading ? (
                             <ActivityIndicator size="small" color={themeColors.primary || '#3b82f6'} style={styles.loader} />
@@ -253,12 +366,15 @@ export default function ShareModal({
                             </Text>
                         ) : (
                             entries.map((entry) => {
-                                const displayEmail = entry.email || entry.grantee_email || entry.auth_user_id || 'User';
-                                const initial = (displayEmail[0] || 'U').toUpperCase();
+                                const isGroupEntry = Boolean(entry.group_id);
+                                const displayName = isGroupEntry
+                                    ? (entry.group_name || 'Workspace Group')
+                                    : (entry.email || entry.grantee_email || entry.auth_user_id || 'User');
+                                const initial = (displayName[0] || 'U').toUpperCase();
 
                                 return (
                                     <View
-                                        key={entry.id}
+                                        key={entry.id || `grp-${entry.group_id}`}
                                         style={[
                                             styles.memberRow,
                                             {
@@ -268,14 +384,18 @@ export default function ShareModal({
                                         ]}
                                     >
                                         <View style={[styles.avatar, { backgroundColor: themeColors.accent || '#334155' }]}>
-                                            <Text style={[styles.avatarText, { color: themeColors.primary || '#3b82f6' }]}>{initial}</Text>
+                                            {isGroupEntry ? (
+                                                <Icon name="account-group-outline" size={17} color={themeColors.primary || '#3b82f6'} />
+                                            ) : (
+                                                <Text style={[styles.avatarText, { color: themeColors.primary || '#3b82f6' }]}>{initial}</Text>
+                                            )}
                                         </View>
                                         <View style={styles.memberInfo}>
                                             <Text style={[styles.memberName, { color: themeColors.text || '#fff' }]} numberOfLines={1}>
-                                                {displayEmail}
+                                                {displayName}
                                             </Text>
                                             <Text style={[styles.memberRole, { color: themeColors.textMuted || '#94a3b8' }]}>
-                                                {entry.access_level === 'WRITE' ? 'Editor' : 'Viewer'}
+                                                {isGroupEntry ? 'Group • ' : ''}{entry.access_level === 'WRITE' ? 'Editor' : 'Viewer'}
                                             </Text>
                                         </View>
                                         <TouchableOpacity
@@ -295,6 +415,8 @@ export default function ShareModal({
                                     </View>
                                 );
                             })
+                        )}
+                        </>
                         )}
 
                         {/* General Access / Link Sharing */}
@@ -329,15 +451,28 @@ export default function ShareModal({
                                 </TouchableOpacity>
                             </View>
 
-                            <TouchableOpacity
-                                style={[styles.shareLinkBtn, { backgroundColor: themeColors.accent || '#334155' }]}
-                                onPress={handleShareLink}
-                            >
-                                <Icon name="share-variant" size={16} color={themeColors.text || '#fff'} />
-                                <Text style={[styles.shareLinkText, { color: themeColors.text || '#fff' }]}>
-                                    Share / Copy Public Link
-                                </Text>
-                            </TouchableOpacity>
+                            {!isBulk && (
+                                <View style={{ flexDirection: 'row', gap: 8 }}>
+                                    <TouchableOpacity
+                                        style={[styles.shareLinkBtn, { flex: 1, backgroundColor: themeColors.accent || '#334155', opacity: linkInfo.enabled ? 1 : 0.5 }]}
+                                        onPress={handleCopyLink}
+                                    >
+                                        <Icon name="content-copy" size={16} color={themeColors.text || '#fff'} />
+                                        <Text style={[styles.shareLinkText, { color: themeColors.text || '#fff' }]}>
+                                            Copy Link
+                                        </Text>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                        style={[styles.shareLinkBtn, { flex: 1, backgroundColor: themeColors.accent || '#334155', opacity: linkInfo.enabled ? 1 : 0.5 }]}
+                                        onPress={handleShareLink}
+                                    >
+                                        <Icon name="share-variant" size={16} color={themeColors.text || '#fff'} />
+                                        <Text style={[styles.shareLinkText, { color: themeColors.text || '#fff' }]}>
+                                            Share
+                                        </Text>
+                                    </TouchableOpacity>
+                                </View>
+                            )}
                         </View>
                     </ScrollView>
                 </View>

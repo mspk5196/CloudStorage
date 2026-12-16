@@ -308,4 +308,33 @@ export const fileService = {
         }
         return data;
     },
+
+    setGroupAcl: async (workspaceId, groupId, itemId, accessLevel = 'READ', isFolder = false) => {
+        const endpoint = isFolder
+            ? `${API_URL}/workspaces/${workspaceId}/groups/${groupId}/acl/folder/${itemId}`
+            : `${API_URL}/workspaces/${workspaceId}/groups/${groupId}/acl/file/${itemId}`;
+        const response = await fetchWithAuth(endpoint, {
+            method: 'POST',
+            body: JSON.stringify({ accessLevel }),
+        });
+        const data = await response.json();
+        if (!response.ok || data.success === false) {
+            throw new Error(data.message || 'Failed to share with group');
+        }
+        return data;
+    },
+
+    revokeGroupAcl: async (workspaceId, groupId, itemId, isFolder = false) => {
+        const endpoint = isFolder
+            ? `${API_URL}/workspaces/${workspaceId}/groups/${groupId}/acl/folder/${itemId}`
+            : `${API_URL}/workspaces/${workspaceId}/groups/${groupId}/acl/file/${itemId}`;
+        const response = await fetchWithAuth(endpoint, {
+            method: 'DELETE',
+        });
+        const data = await response.json();
+        if (!response.ok || data.success === false) {
+            throw new Error(data.message || 'Failed to remove group access');
+        }
+        return data;
+    },
 };
