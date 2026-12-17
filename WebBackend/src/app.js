@@ -70,7 +70,7 @@ const corsOptions = {
   exposedHeaders: ['Content-Disposition'],
 };
 app.use(cors(corsOptions));
-app.options('*', cors(corsOptions));
+app.options('/{*splat}', cors(corsOptions));
 app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({ extended: true }));
 
