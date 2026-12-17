@@ -2,17 +2,38 @@
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
 :root {
-  --bg:        #0a0f1c;
-  --surface:   #111827;
-  --surface2:  #1a2236;
-  --border:    rgba(255,255,255,0.07);
-  --primary:   #3b82f6;
-  --primary-h: #2563eb;
-  --green:     #10b981;
-  --red:       #ef4444;
-  --text:      #f1f5f9;
-  --muted:     #64748b;
-  --accent:    #60a5fa;
+  color-scheme: light dark;
+  --bg:           #0a0f1c;
+  --surface:      #111827;
+  --surface2:     #1a2236;
+  --header-bg:    rgba(255,255,255,0.02);
+  --scroll-thumb: rgba(255,255,255,0.12);
+  --border:       rgba(255,255,255,0.07);
+  --primary:      #3b82f6;
+  --primary-h:    #2563eb;
+  --green:        #10b981;
+  --red:          #ef4444;
+  --text:         #f1f5f9;
+  --muted:        #64748b;
+  --accent:       #60a5fa;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg:           #f4f7fb;
+    --surface:      #ffffff;
+    --surface2:     #eef2f7;
+    --header-bg:    rgba(255,255,255,0.85);
+    --scroll-thumb: rgba(15,23,42,0.18);
+    --border:       rgba(15,23,42,0.1);
+    --primary:      #2563eb;
+    --primary-h:    #1d4ed8;
+    --green:        #059669;
+    --red:          #dc2626;
+    --text:         #0f172a;
+    --muted:        #64748b;
+    --accent:       #2563eb;
+  }
 }
 
 body {
@@ -45,7 +66,7 @@ body {
 .header {
   padding: 16px 24px;
   border-bottom: 1px solid var(--border);
-  background: rgba(255,255,255,0.02);
+  background: var(--header-bg);
   flex-shrink: 0;
 }
 
@@ -412,4 +433,4 @@ body {
 /* ── Scrollbar ───────────────────────────────────────────── */
 ::-webkit-scrollbar { width: 4px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 4px; }
+::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 4px; }

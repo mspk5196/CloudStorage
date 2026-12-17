@@ -30,6 +30,9 @@ export default function SettingsPage() {
     const [username, setUsername] = useState('');
     const [secondaryEmail, setSecondaryEmail] = useState('');
     const [isSecondaryVerified, setIsSecondaryVerified] = useState(false);
+    const [initialProfile, setInitialProfile] = useState({ name: '', username: '', secondaryEmail: '' });
+    const [isEditingProfile, setIsEditingProfile] = useState(false);
+    const [profileTfaCode, setProfileTfaCode] = useState('');
     const [profileSaving, setProfileSaving] = useState(false);
     const [pwdSending, setPwdSending] = useState(false);
     const [copiedId, setCopiedId] = useState(false);
@@ -37,9 +40,17 @@ export default function SettingsPage() {
     // MFA States
     const [mfaStatus, setMfaStatus] = useState({ enabled: false, backupCodesCount: 0 });
     const [setupModalVisible, setSetupModalVisible] = useState(false);
+    const [setupStep, setSetupStep] = useState('qr'); // 'qr' | 'backup'
     const [setupData, setSetupData] = useState(null);
     const [setupCode, setSetupCode] = useState('');
     const [setupLoading, setSetupLoading] = useState(false);
+    const [backupCodes, setBackupCodes] = useState([]);
+
+    const [regenModalVisible, setRegenModalVisible] = useState(false);
+    const [regenStep, setRegenStep] = useState('input'); // 'input' | 'codes'
+    const [regenCode, setRegenCode] = useState('');
+    const [regenLoading, setRegenLoading] = useState(false);
+    const [regenCodes, setRegenCodes] = useState([]);
 
     const [disableModalVisible, setDisableModalVisible] = useState(false);
     const [disableCode, setDisableCode] = useState('');
@@ -60,8 +71,14 @@ export default function SettingsPage() {
                 const extra = typeof data.extra === 'string'
                     ? (() => { try { return JSON.parse(data.extra); } catch { return {}; } })()
                     : (data.extra || {});
-                setSecondaryEmail(extra.secondary_mail || extra.secondary_email || '');
+                const loadedSec = extra.secondary_mail || extra.secondary_email || '';
+                setSecondaryEmail(loadedSec);
                 setIsSecondaryVerified(extra.secondary_mail_verified === true || extra.secondary_email_verified === true);
+                setInitialProfile({
+                    name: data.name || '',
+                    username: data.username || '',
+                    secondaryEmail: loadedSec,
+                });
             }
         } catch (e) {
             console.log('Error loading profile:', e.message);
@@ -113,18 +130,50 @@ export default function SettingsPage() {
 
     // Save profile changes (mirroring web handleProfileSave)
     const handleSaveProfile = async () => {
+        if (mfaStatus.enabled && !profileTfaCode.trim()) {
+            Alert.alert('2FA Required', 'Please enter your 2FA verification code to save profile changes.');
+            return;
+        }
         try {
             setProfileSaving(true);
+            const cleanSec = secondaryEmail.trim();
             const updates = {
                 name: name.trim(),
                 username: username.trim(),
-                secondary_mail: secondaryEmail.trim(),
+                secondary_mail: cleanSec,
+                ...(mfaStatus.enabled ? { tfaCode: profileTfaCode.trim() } : {}),
             };
             const updated = await authService.updateProfile(updates);
+            const rawExtra = updated?.extra;
+            const extra = typeof rawExtra === 'string'
+                ? (() => { try { return JSON.parse(rawExtra); } catch { return {}; } })()
+                : (rawExtra || {});
+            const nextSec = extra.secondary_mail !== undefined
+                ? (extra.secondary_mail || '')
+                : (extra.secondary_email !== undefined ? (extra.secondary_email || '') : cleanSec);
+            const emailChanged = cleanSec.toLowerCase() !== (initialProfile.secondaryEmail || '').trim().toLowerCase();
+            const nextVerified = emailChanged
+                ? false
+                : (extra.secondary_mail_verified === true || extra.secondary_email_verified === true);
+
+            setSecondaryEmail(nextSec);
+            setIsSecondaryVerified(nextVerified);
+            setInitialProfile({
+                name: updated?.name || name.trim(),
+                username: updated?.username || username.trim(),
+                secondaryEmail: nextSec,
+            });
+            setProfileTfaCode('');
+            setIsEditingProfile(false);
+
             if (setUser && updated) {
-                setUser(prev => ({ ...prev, ...updated }));
+                setUser(prev => ({ ...prev, ...updated, extra }));
             }
-            Alert.alert('Profile Updated', 'Your profile changes have been saved successfully.');
+            if (emailChanged && nextSec) {
+                Alert.alert('Profile Updated', 'A verification link has been sent to your new secondary email.');
+            } else {
+                Alert.alert('Profile Updated', 'Your profile changes have been saved successfully.');
+            }
         } catch (err) {
             Alert.alert('Update Failed', err.message || 'Could not update profile');
         } finally {
@@ -168,11 +217,45 @@ export default function SettingsPage() {
     };
 
     // ── MFA Handlers ──
+    const handleCopyBackupCodes = async (codes) => {
+        if (!codes || codes.length === 0) return;
+        try {
+            await nativeFileService.copyToClipboard(codes.join('\n'));
+            Alert.alert('Copied', 'Backup recovery codes copied to clipboard.');
+        } catch {
+            Alert.alert('Error', 'Failed to copy backup codes.');
+        }
+    };
+
+    const handleDownloadBackupCodes = async (codes) => {
+        if (!codes || codes.length === 0) return;
+        const content = [
+            'MyStor Two-Factor Authentication Backup Codes',
+            `Generated: ${new Date().toISOString()}`,
+            'Each code can only be used once. Keep them in a safe place.',
+            '',
+            ...codes.map((c, i) => `${i + 1}. ${c}`),
+            '',
+        ].join('\n');
+        try {
+            const saved = await nativeFileService.saveTextFile('mystor-2fa-backup-codes.txt', content);
+            if (saved) {
+                Alert.alert('Saved', 'Saved mystor-2fa-backup-codes.txt to your Downloads folder.');
+                return;
+            }
+            Alert.alert('Save Failed', 'Unable to save file on this device.');
+        } catch (err) {
+            Alert.alert('Save Failed', err.message || 'Unable to save backup codes.');
+        }
+    };
+
     const handleStartMfaSetup = async () => {
         setSetupModalVisible(true);
+        setSetupStep('qr');
         setSetupLoading(true);
         setSetupCode('');
         setSetupData(null);
+        setBackupCodes([]);
         try {
             const res = await authService.setupMFA();
             setSetupData(res);
@@ -191,14 +274,46 @@ export default function SettingsPage() {
         }
         try {
             setSetupLoading(true);
-            await authService.confirmMFA(setupCode.trim());
-            setSetupModalVisible(false);
-            setMfaStatus({ enabled: true, backupCodesCount: 8 });
-            Alert.alert('2FA Enabled', 'Two-Factor Authentication is now active on your account.');
+            const res = await authService.confirmMFA(setupCode.trim());
+            const codes = res?.backup_codes ?? res?.data?.backup_codes ?? [];
+            setMfaStatus({ enabled: true, backupCodesCount: codes.length || 8 });
+            if (codes.length > 0) {
+                setBackupCodes(codes);
+                setSetupStep('backup');
+            } else {
+                setSetupModalVisible(false);
+                Alert.alert('2FA Enabled', 'Two-Factor Authentication is now active on your account.');
+            }
         } catch (err) {
             Alert.alert('Verification Failed', err.message || 'Incorrect code');
         } finally {
             setSetupLoading(false);
+        }
+    };
+
+    const handleOpenRegenerateModal = () => {
+        setRegenStep('input');
+        setRegenCode('');
+        setRegenCodes([]);
+        setRegenModalVisible(true);
+    };
+
+    const handleRegenerateBackupCodes = async () => {
+        if (!regenCode.trim()) {
+            Alert.alert('Validation Error', 'Please enter your 6-digit authenticator code.');
+            return;
+        }
+        try {
+            setRegenLoading(true);
+            const res = await authService.regenerateBackupCodes(regenCode.trim());
+            const codes = res?.backup_codes ?? res?.data?.backup_codes ?? [];
+            setRegenCodes(codes);
+            setMfaStatus((prev) => ({ ...prev, backupCodesCount: codes.length || prev.backupCodesCount }));
+            setRegenStep('codes');
+        } catch (err) {
+            Alert.alert('Error', err.message || 'Failed to regenerate backup codes');
+        } finally {
+            setRegenLoading(false);
         }
     };
 
@@ -240,7 +355,7 @@ export default function SettingsPage() {
     const accountId = user?.id || user?.userId || user?.auth_user_id || '--';
 
     return (
-        <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
+        <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
             {/* Header */}
             <View style={styles.header}>
                 <View style={styles.headerTitleRow}>
@@ -263,6 +378,25 @@ export default function SettingsPage() {
                             <Text style={styles.sectionTitle}>Profile</Text>
                             <Text style={styles.sectionDesc}>Your public identity on MyStor</Text>
                         </View>
+                        {!isEditingProfile && (
+                            <TouchableOpacity
+                                style={{
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    paddingHorizontal: 10,
+                                    paddingVertical: 6,
+                                    borderRadius: 8,
+                                    borderWidth: 1,
+                                    borderColor: themeColors.border,
+                                    backgroundColor: themeColors.bg,
+                                }}
+                                onPress={() => setIsEditingProfile(true)}
+                                activeOpacity={0.7}
+                            >
+                                <Icon name="pencil-outline" size={14} color={themeColors.primaryLight} style={{ marginRight: 4 }} />
+                                <Text style={{ fontSize: 12, fontWeight: '700', color: themeColors.primaryLight }}>Edit</Text>
+                            </TouchableOpacity>
+                        )}
                     </View>
 
                     <View style={styles.sectionBody}>
@@ -282,9 +416,10 @@ export default function SettingsPage() {
                         <View style={styles.inputGroup}>
                             <Text style={styles.inputLabel}>Full Name</Text>
                             <TextInput
-                                style={styles.textInput}
+                                style={[styles.textInput, !isEditingProfile && { opacity: 0.7 }]}
                                 value={name}
                                 onChangeText={setName}
+                                editable={isEditingProfile && !profileSaving}
                                 placeholder="Your full name"
                                 placeholderTextColor={themeColors.textMuted}
                             />
@@ -294,9 +429,10 @@ export default function SettingsPage() {
                         <View style={styles.inputGroup}>
                             <Text style={styles.inputLabel}>Username</Text>
                             <TextInput
-                                style={styles.textInput}
+                                style={[styles.textInput, !isEditingProfile && { opacity: 0.7 }]}
                                 value={username}
                                 onChangeText={setUsername}
+                                editable={isEditingProfile && !profileSaving}
                                 placeholder="username"
                                 autoCapitalize="none"
                                 placeholderTextColor={themeColors.textMuted}
@@ -316,9 +452,10 @@ export default function SettingsPage() {
                                 ) : null}
                             </View>
                             <TextInput
-                                style={styles.textInput}
+                                style={[styles.textInput, !isEditingProfile && { opacity: 0.7 }]}
                                 value={secondaryEmail}
                                 onChangeText={setSecondaryEmail}
+                                editable={isEditingProfile && !profileSaving}
                                 placeholder="recovery@example.com"
                                 keyboardType="email-address"
                                 autoCapitalize="none"
@@ -326,22 +463,59 @@ export default function SettingsPage() {
                             />
                         </View>
 
-                        {/* Save Button */}
-                        <TouchableOpacity
-                            style={styles.saveBtn}
-                            onPress={handleSaveProfile}
-                            disabled={profileSaving}
-                            activeOpacity={0.8}
-                        >
-                            {profileSaving ? (
-                                <ActivityIndicator size="small" color="#ffffff" />
-                            ) : (
-                                <>
-                                    <Icon name="content-save-outline" size={16} color="#ffffff" style={{ marginRight: 8 }} />
-                                    <Text style={styles.saveBtnText}>Save Profile Changes</Text>
-                                </>
-                            )}
-                        </TouchableOpacity>
+                        {/* 2FA Code Prompt when editing with 2FA enabled */}
+                        {isEditingProfile && mfaStatus.enabled && (
+                            <View style={styles.inputGroup}>
+                                <Text style={styles.inputLabel}>2FA Verification Code *</Text>
+                                <TextInput
+                                    style={styles.textInput}
+                                    value={profileTfaCode}
+                                    onChangeText={setProfileTfaCode}
+                                    editable={!profileSaving}
+                                    placeholder="6-digit authenticator or backup code"
+                                    keyboardType="default"
+                                    autoCapitalize="none"
+                                    maxLength={8}
+                                    placeholderTextColor={themeColors.textMuted}
+                                />
+                            </View>
+                        )}
+
+                        {/* Save / Cancel Buttons (only when editing) */}
+                        {isEditingProfile && (
+                            <View style={{ flexDirection: 'row', gap: 10 }}>
+                                <TouchableOpacity
+                                    style={[styles.saveBtn, { flex: 1, backgroundColor: themeColors.bg, borderWidth: 1, borderColor: themeColors.border }]}
+                                    onPress={() => {
+                                        setName(initialProfile.name);
+                                        setUsername(initialProfile.username);
+                                        setSecondaryEmail(initialProfile.secondaryEmail);
+                                        setProfileTfaCode('');
+                                        setIsEditingProfile(false);
+                                    }}
+                                    disabled={profileSaving}
+                                    activeOpacity={0.8}
+                                >
+                                    <Text style={[styles.saveBtnText, { color: themeColors.text }]}>Cancel</Text>
+                                </TouchableOpacity>
+
+                                <TouchableOpacity
+                                    style={[styles.saveBtn, { flex: 2 }]}
+                                    onPress={handleSaveProfile}
+                                    disabled={profileSaving}
+                                    activeOpacity={0.8}
+                                >
+                                    {profileSaving ? (
+                                        <ActivityIndicator size="small" color="#ffffff" />
+                                    ) : (
+                                        <>
+                                            <Icon name="content-save-outline" size={16} color="#ffffff" style={{ marginRight: 8 }} />
+                                            <Text style={styles.saveBtnText}>Save Changes</Text>
+                                        </>
+                                    )}
+                                </TouchableOpacity>
+                            </View>
+                        )}
                     </View>
                 </View>
 
@@ -411,14 +585,25 @@ export default function SettingsPage() {
                                     <Text style={styles.metaValue}>{mfaStatus.backupCodesCount} remaining</Text>
                                 </View>
 
-                                <TouchableOpacity
-                                    style={[styles.actionOutlineBtn, { borderColor: '#ef4444' }]}
-                                    onPress={() => setDisableModalVisible(true)}
-                                    activeOpacity={0.7}
-                                >
-                                    <Icon name="shield-off-outline" size={16} color="#ef4444" style={{ marginRight: 8 }} />
-                                    <Text style={[styles.actionOutlineBtnText, { color: '#ef4444' }]}>Disable 2FA</Text>
-                                </TouchableOpacity>
+                                <View style={{ gap: 10 }}>
+                                    <TouchableOpacity
+                                        style={styles.actionOutlineBtn}
+                                        onPress={handleOpenRegenerateModal}
+                                        activeOpacity={0.7}
+                                    >
+                                        <Icon name="key-chain-variant" size={16} color={themeColors.primary} style={{ marginRight: 8 }} />
+                                        <Text style={styles.actionOutlineBtnText}>Regenerate Backup Codes</Text>
+                                    </TouchableOpacity>
+
+                                    <TouchableOpacity
+                                        style={[styles.actionOutlineBtn, { borderColor: '#ef4444' }]}
+                                        onPress={() => setDisableModalVisible(true)}
+                                        activeOpacity={0.7}
+                                    >
+                                        <Icon name="shield-off-outline" size={16} color="#ef4444" style={{ marginRight: 8 }} />
+                                        <Text style={[styles.actionOutlineBtnText, { color: '#ef4444' }]}>Disable 2FA</Text>
+                                    </TouchableOpacity>
+                                </View>
                             </>
                         ) : (
                             <TouchableOpacity
@@ -608,37 +793,195 @@ export default function SettingsPage() {
             >
                 <View style={styles.modalOverlay}>
                     <View style={styles.modalCard}>
-                        <Text style={styles.modalTitle}>Set Up Authenticator</Text>
-                        <Text style={styles.modalDesc}>
-                            Scan the QR code in Google Authenticator or Microsoft Authenticator, then enter the 6-digit code.
-                        </Text>
-
-                        {setupLoading && !setupData ? (
-                            <ActivityIndicator size="large" color={themeColors.primary} style={{ marginVertical: 30 }} />
-                        ) : setupData ? (
+                        {setupStep === 'backup' ? (
                             <>
-                                {setupData.qr_code ? (
-                                    <View style={styles.qrContainer}>
-                                        <Image
-                                            source={{ uri: setupData.qr_code }}
-                                            style={styles.qrImage}
-                                            resizeMode="contain"
-                                        />
-                                    </View>
-                                ) : null}
+                                <Text style={styles.modalTitle}>Save Backup Recovery Codes</Text>
+                                <Text style={styles.modalDesc}>
+                                    Store these one-time recovery codes safely. Each code can be used once if you lose access to your authenticator app.
+                                </Text>
 
-                                {setupData.secret ? (
-                                    <View style={styles.secretBox}>
-                                        <Text style={styles.secretText} selectable>
-                                            {setupData.secret}
-                                        </Text>
-                                    </View>
+                                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
+                                    {backupCodes.map((code, idx) => (
+                                        <View
+                                            key={`${code}-${idx}`}
+                                            style={{
+                                                width: '48%',
+                                                paddingVertical: 8,
+                                                paddingHorizontal: 10,
+                                                borderRadius: 8,
+                                                borderWidth: 1,
+                                                borderColor: themeColors.border,
+                                                backgroundColor: themeColors.bg,
+                                                alignItems: 'center',
+                                            }}
+                                        >
+                                            <Text selectable style={{ fontFamily: 'monospace', fontSize: 13, fontWeight: '700', color: themeColors.text }}>
+                                                {code}
+                                            </Text>
+                                        </View>
+                                    ))}
+                                </View>
+
+                                <View style={[styles.modalBtnRow, { marginBottom: 10 }]}>
+                                    <TouchableOpacity
+                                        style={styles.modalCancelBtn}
+                                        onPress={() => handleCopyBackupCodes(backupCodes)}
+                                    >
+                                        <Text style={styles.modalCancelText}>Copy Codes</Text>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                        style={styles.modalCancelBtn}
+                                        onPress={() => handleDownloadBackupCodes(backupCodes)}
+                                    >
+                                        <Text style={styles.modalCancelText}>Download (.txt)</Text>
+                                    </TouchableOpacity>
+                                </View>
+
+                                <TouchableOpacity
+                                    style={styles.modalSubmitBtn}
+                                    onPress={() => setSetupModalVisible(false)}
+                                >
+                                    <Text style={styles.modalSubmitText}>Done</Text>
+                                </TouchableOpacity>
+                            </>
+                        ) : (
+                            <>
+                                <Text style={styles.modalTitle}>Set Up Authenticator</Text>
+                                <Text style={styles.modalDesc}>
+                                    Scan the QR code in Google Authenticator or Microsoft Authenticator, then enter the 6-digit code.
+                                </Text>
+
+                                {setupLoading && !setupData ? (
+                                    <ActivityIndicator size="large" color={themeColors.primary} style={{ marginVertical: 30 }} />
+                                ) : setupData ? (
+                                    <>
+                                        {setupData.qr_code ? (
+                                            <View style={styles.qrContainer}>
+                                                <Image
+                                                    source={{ uri: setupData.qr_code }}
+                                                    style={styles.qrImage}
+                                                    resizeMode="contain"
+                                                />
+                                            </View>
+                                        ) : null}
+
+                                        {setupData.secret ? (
+                                            <View style={styles.secretBox}>
+                                                <Text style={styles.secretText} selectable>
+                                                    {setupData.secret}
+                                                </Text>
+                                            </View>
+                                        ) : null}
+
+                                        <TextInput
+                                            style={[styles.textInput, { textAlign: 'center', letterSpacing: 4, fontSize: 18 }]}
+                                            value={setupCode}
+                                            onChangeText={setSetupCode}
+                                            placeholder="000000"
+                                            keyboardType="number-pad"
+                                            maxLength={6}
+                                            placeholderTextColor={themeColors.textMuted}
+                                        />
+
+                                        <View style={styles.modalBtnRow}>
+                                            <TouchableOpacity
+                                                style={styles.modalCancelBtn}
+                                                onPress={() => setSetupModalVisible(false)}
+                                            >
+                                                <Text style={styles.modalCancelText}>Cancel</Text>
+                                            </TouchableOpacity>
+
+                                            <TouchableOpacity
+                                                style={styles.modalSubmitBtn}
+                                                onPress={handleConfirmMfaSetup}
+                                                disabled={setupLoading}
+                                            >
+                                                {setupLoading ? (
+                                                    <ActivityIndicator size="small" color="#ffffff" />
+                                                ) : (
+                                                    <Text style={styles.modalSubmitText}>Confirm & Enable</Text>
+                                                )}
+                                            </TouchableOpacity>
+                                        </View>
+                                    </>
                                 ) : null}
+                            </>
+                        )}
+                    </View>
+                </View>
+            </Modal>
+
+            {/* ── Regenerate Backup Codes Modal ── */}
+            <Modal
+                visible={regenModalVisible}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setRegenModalVisible(false)}
+            >
+                <View style={styles.modalOverlay}>
+                    <View style={styles.modalCard}>
+                        {regenStep === 'codes' ? (
+                            <>
+                                <Text style={styles.modalTitle}>New Backup Recovery Codes</Text>
+                                <Text style={styles.modalDesc}>
+                                    Previous backup codes are now deactivated. Copy or download these new codes.
+                                </Text>
+
+                                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
+                                    {regenCodes.map((code, idx) => (
+                                        <View
+                                            key={`${code}-${idx}`}
+                                            style={{
+                                                width: '48%',
+                                                paddingVertical: 8,
+                                                paddingHorizontal: 10,
+                                                borderRadius: 8,
+                                                borderWidth: 1,
+                                                borderColor: themeColors.border,
+                                                backgroundColor: themeColors.bg,
+                                                alignItems: 'center',
+                                            }}
+                                        >
+                                            <Text selectable style={{ fontFamily: 'monospace', fontSize: 13, fontWeight: '700', color: themeColors.text }}>
+                                                {code}
+                                            </Text>
+                                        </View>
+                                    ))}
+                                </View>
+
+                                <View style={[styles.modalBtnRow, { marginBottom: 10 }]}>
+                                    <TouchableOpacity
+                                        style={styles.modalCancelBtn}
+                                        onPress={() => handleCopyBackupCodes(regenCodes)}
+                                    >
+                                        <Text style={styles.modalCancelText}>Copy Codes</Text>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                        style={styles.modalCancelBtn}
+                                        onPress={() => handleDownloadBackupCodes(regenCodes)}
+                                    >
+                                        <Text style={styles.modalCancelText}>Download (.txt)</Text>
+                                    </TouchableOpacity>
+                                </View>
+
+                                <TouchableOpacity
+                                    style={styles.modalSubmitBtn}
+                                    onPress={() => setRegenModalVisible(false)}
+                                >
+                                    <Text style={styles.modalSubmitText}>Done</Text>
+                                </TouchableOpacity>
+                            </>
+                        ) : (
+                            <>
+                                <Text style={styles.modalTitle}>Regenerate Backup Codes</Text>
+                                <Text style={styles.modalDesc}>
+                                    Enter a 6-digit code from your authenticator app. This will invalidate all existing backup codes.
+                                </Text>
 
                                 <TextInput
                                     style={[styles.textInput, { textAlign: 'center', letterSpacing: 4, fontSize: 18 }]}
-                                    value={setupCode}
-                                    onChangeText={setSetupCode}
+                                    value={regenCode}
+                                    onChangeText={setRegenCode}
                                     placeholder="000000"
                                     keyboardType="number-pad"
                                     maxLength={6}
@@ -648,25 +991,25 @@ export default function SettingsPage() {
                                 <View style={styles.modalBtnRow}>
                                     <TouchableOpacity
                                         style={styles.modalCancelBtn}
-                                        onPress={() => setSetupModalVisible(false)}
+                                        onPress={() => setRegenModalVisible(false)}
                                     >
                                         <Text style={styles.modalCancelText}>Cancel</Text>
                                     </TouchableOpacity>
 
                                     <TouchableOpacity
                                         style={styles.modalSubmitBtn}
-                                        onPress={handleConfirmMfaSetup}
-                                        disabled={setupLoading}
+                                        onPress={handleRegenerateBackupCodes}
+                                        disabled={regenLoading}
                                     >
-                                        {setupLoading ? (
+                                        {regenLoading ? (
                                             <ActivityIndicator size="small" color="#ffffff" />
                                         ) : (
-                                            <Text style={styles.modalSubmitText}>Confirm & Enable</Text>
+                                            <Text style={styles.modalSubmitText}>Regenerate</Text>
                                         )}
                                     </TouchableOpacity>
                                 </View>
                             </>
-                        ) : null}
+                        )}
                     </View>
                 </View>
             </Modal>

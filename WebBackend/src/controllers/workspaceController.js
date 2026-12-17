@@ -363,8 +363,8 @@ export const requestWorkspaceTransfer = async (req, res) => {
       return res.status(403).json({ success: false, message: 'Only the workspace creator/owner can transfer this workspace' });
     }
 
-    const { targetEmail } = req.body;
-    const cleanEmail = (targetEmail || '').trim().toLowerCase();
+    const rawTarget = req.body.targetEmail ?? req.body.toEmail ?? req.body.email;
+    const cleanEmail = (rawTarget || '').trim().toLowerCase();
     if (!cleanEmail || !cleanEmail.includes('@')) {
       return res.status(400).json({ success: false, message: 'Please enter a valid recipient email address' });
     }

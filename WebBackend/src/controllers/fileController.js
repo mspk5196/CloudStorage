@@ -87,22 +87,42 @@ function sendDecryptedOrRawFile(filePath, downloadName, mimeType, res, inline = 
     if (isEncrypted) {
       const readStream = fs.createReadStream(filePath, { start: 20 });
       const decipher = crypto.createDecipheriv('aes-256-ctr', ENC_KEY, iv);
+      const cleanup = () => fs.unlink(filePath, () => {});
+      readStream.on('error', (err) => {
+        console.error('Read stream error:', err.message);
+        cleanup();
+        if (!res.headersSent) res.status(500).json({ success: false, message: 'Failed to read file' });
+        else res.destroy();
+      });
+      decipher.on('error', (err) => {
+        console.error('Decipher stream error:', err.message);
+        readStream.destroy();
+        cleanup();
+        if (!res.headersSent) res.status(500).json({ success: false, message: 'Failed to decrypt file' });
+        else res.destroy();
+      });
+      res.on('close', () => {
+        readStream.destroy();
+        decipher.destroy();
+        cleanup();
+      });
       readStream.pipe(decipher).pipe(res);
-      readStream.on('end', () => {
-        fs.unlink(filePath, () => {});
-      });
-      readStream.on('error', () => {
-        fs.unlink(filePath, () => {});
-      });
+      readStream.on('end', cleanup);
     } else {
       const readStream = fs.createReadStream(filePath);
+      const cleanup = () => fs.unlink(filePath, () => {});
+      readStream.on('error', (err) => {
+        console.error('Read stream error:', err.message);
+        cleanup();
+        if (!res.headersSent) res.status(500).json({ success: false, message: 'Failed to read file' });
+        else res.destroy();
+      });
+      res.on('close', () => {
+        readStream.destroy();
+        cleanup();
+      });
       readStream.pipe(res);
-      readStream.on('end', () => {
-        fs.unlink(filePath, () => {});
-      });
-      readStream.on('error', () => {
-        fs.unlink(filePath, () => {});
-      });
+      readStream.on('end', cleanup);
     }
   } catch (err) {
     console.error('Error serving file:', err);
@@ -375,8 +395,11 @@ export const downloadFile = async (req, res) => {
     });
 
     let attempts = 0;
+    let settled = false;
     const interval = setInterval(() => {
+      if (settled) return;
       if (fs.existsSync(tempPath)) {
+        settled = true;
         clearInterval(interval);
         // Mark task completed
         if (taskId && fileDeviceId) {
@@ -387,6 +410,7 @@ export const downloadFile = async (req, res) => {
       } else {
         attempts++;
         if (attempts > 60) {
+          settled = true;
           clearInterval(interval);
           if (taskId && fileDeviceId) {
             TaskModel.updateStatus(taskId, fileDeviceId, 'FAILED', 'Device timed out uploading file').catch(() => {});
@@ -395,6 +419,13 @@ export const downloadFile = async (req, res) => {
         }
       }
     }, 500);
+
+    req.on('close', () => {
+      if (!settled && !res.writableEnded) {
+        settled = true;
+        clearInterval(interval);
+      }
+    });
   } catch (err) {
     console.error('Download wait error:', err);
     if (taskId && fileDeviceId) {

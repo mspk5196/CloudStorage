@@ -10,6 +10,7 @@ import {
     Platform,
     ScrollView,
     Image,
+    Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
@@ -18,6 +19,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { HOST_IP, API_URL } from '../../utils/env';
 import { authService } from '../../services/authService';
+import { APP_VERSION } from '../../utils/version';
 import { getStyles } from './LoginPage.styles';
 
 export default function LoginPage({ navigation }) {
@@ -454,6 +456,17 @@ export default function LoginPage({ navigation }) {
                     <TouchableOpacity onPress={() => navigation.navigate('Register')}>
                         <Text style={styles.linkText}>Create Account</Text>
                     </TouchableOpacity>
+                </View>
+
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginTop: 24, marginBottom: 8 }}>
+                    <TouchableOpacity onPress={() => Linking.openURL('https://mspkapps.in')} activeOpacity={0.7}>
+                        <Text style={{ fontSize: 12, fontWeight: '600', color: themeColors.primaryLight || themeColors.primary, textDecorationLine: 'underline' }}>
+                            MSPK Apps
+                        </Text>
+                    </TouchableOpacity>
+                    <Text style={{ fontSize: 12, fontWeight: '600', color: themeColors.textMuted }}>
+                        {' · '}v{APP_VERSION}
+                    </Text>
                 </View>
             </ScrollView>
         </KeyboardAvoidingView>

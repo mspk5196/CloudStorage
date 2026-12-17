@@ -3,11 +3,15 @@ setlocal enabledelayedexpansion
 
 cd /d "%~dp0"
 
-set "VERSION=1.0.0"
+for /f "delims=" %%V in ('powershell -NoProfile -Command "(Get-Content 'wails.json' -Raw | ConvertFrom-Json).info.productVersion"') do set "VERSION=%%V"
+for /f "delims=" %%N in ('powershell -NoProfile -Command "(Get-Content 'wails.json' -Raw | ConvertFrom-Json).outputfilename"') do set "OUT_NAME=%%N"
+if "%VERSION%"=="" set "VERSION=1.0.0"
+if "%OUT_NAME%"=="" set "OUT_NAME=MyStorConnector"
+
 set "STAGE_DIR=build\msix-stage"
 set "OUT_DIR=build\packages"
-set "OUT_MSIX=%OUT_DIR%\MyStorConnector-%VERSION%-x64.msix"
-set "EXE_PATH=build\bin\MyStorConnector.exe"
+set "OUT_MSIX=%OUT_DIR%\%OUT_NAME%-%VERSION%-x64.msix"
+set "EXE_PATH=build\bin\%OUT_NAME%.exe"
 set "MANIFEST_PATH=build\windows\msix\AppxManifest.xml"
 set "ICON_PNG=build\appicon.png"
 
@@ -45,8 +49,8 @@ if exist "%STAGE_DIR%" rmdir /s /q "%STAGE_DIR%"
 mkdir "%STAGE_DIR%\Assets"
 if not exist "%OUT_DIR%" mkdir "%OUT_DIR%"
 
-copy /y "%EXE_PATH%" "%STAGE_DIR%\MyStorConnector.exe" >nul
-copy /y "%MANIFEST_PATH%" "%STAGE_DIR%\AppxManifest.xml" >nul
+copy /y "%EXE_PATH%" "%STAGE_DIR%\%OUT_NAME%.exe" >nul
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$xml = [xml](Get-Content '%MANIFEST_PATH%' -Raw); $xml.Package.Identity.Version = '%VERSION%.0'; $xml.Package.Applications.Application.Executable = '%OUT_NAME%.exe'; $xml.Save((Join-Path (Resolve-Path '%STAGE_DIR%') 'AppxManifest.xml'))"
 
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "Add-Type -AssemblyName System.Drawing; " ^

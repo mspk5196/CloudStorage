@@ -368,7 +368,7 @@ export const workspaceService = {
     requestTransfer: async (workspaceId, toEmail) => {
         const response = await fetchWithAuth(`${API_URL}/workspaces/${workspaceId}/transfer/request`, {
             method: 'POST',
-            body: JSON.stringify({ toEmail }),
+            body: JSON.stringify({ targetEmail: toEmail }),
         });
         const res = await response.json();
         if (!response.ok || res.success === false) {

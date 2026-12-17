@@ -508,6 +508,31 @@ class EmailClient {
       metadata: { event: 'secondary_email_verified' }
     });
   }
+
+  /**
+   * Profile Updated Security Notification
+   */
+  async sendProfileUpdatedNotification({ toEmail, changedFields = [] }) {
+    const subject = 'Profile Details Updated — MyStor';
+    const fieldsList = changedFields.length > 0
+      ? changedFields.map((f) => `<li style="margin-bottom:4px;">${f}</li>`).join('')
+      : '<li>Account profile details</li>';
+    return this.send({
+      to: toEmail,
+      subject,
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 8px;">
+          <h2 style="color: #0284c7; margin-top: 0;">Profile Details Updated</h2>
+          <p style="font-size: 14px; color: #334155;">The following profile information on your MyStor account was recently updated:</p>
+          <ul style="font-size: 14px; color: #0f172a; padding-left: 20px;">
+            ${fieldsList}
+          </ul>
+          <p style="font-size: 13px; color: #64748b;">If you did not make this change, please reset your password and review your 2FA settings immediately.</p>
+        </div>
+      `,
+      metadata: { event: 'profile_updated' }
+    });
+  }
 }
 
 export const emailClient = new EmailClient();

@@ -390,9 +390,63 @@ export default function FileBrowserPage({ route, navigation }) {
         setUploadFileVisible(true);
     }, [selectedWorkspace, canUpload, hasOnlineDevice]);
 
-    const handleConfirmUploadFile = async (files, abortSignal) => {
+    const handleConfirmUploadFile = async (uploadList, abortSignal) => {
         if (!selectedWorkspace?.id) return;
-        await fileService.uploadFiles(selectedWorkspace.id, files, currentFolderId, null, abortSignal);
+        const hasRelativeFolders = uploadList.some((f) => f.relativePath && f.relativePath.includes('/'));
+        if (!hasRelativeFolders) {
+            await fileService.uploadFiles(selectedWorkspace.id, uploadList, currentFolderId, null, abortSignal);
+            loadFiles();
+            return;
+        }
+
+        const folderIdMap = { '': currentFolderId || null };
+        const dirSet = new Set();
+        for (const f of uploadList) {
+            const rel = f.relativePath || f.name;
+            const parts = rel.split('/');
+            parts.pop();
+            let acc = '';
+            for (const seg of parts) {
+                if (!seg) continue;
+                acc = acc ? `${acc}/${seg}` : seg;
+                dirSet.add(acc);
+            }
+        }
+
+        const sortedDirs = Array.from(dirSet).sort((a, b) => a.split('/').length - b.split('/').length);
+        for (const dirPath of sortedDirs) {
+            if (abortSignal?.aborted) throw new Error('AbortError');
+            const parts = dirPath.split('/');
+            const name = parts[parts.length - 1];
+            const parentPath = parts.slice(0, -1).join('/');
+            const parentId = folderIdMap[parentPath] ?? null;
+            const created = await fileService.createFolder(selectedWorkspace.id, name, parentId);
+            folderIdMap[dirPath] = created?.id ?? parentId;
+        }
+
+        const grouped = new Map();
+        for (const f of uploadList) {
+            const rel = f.relativePath || f.name;
+            const parts = rel.split('/');
+            parts.pop();
+            const dirPath = parts.join('/');
+            if (!grouped.has(dirPath)) grouped.set(dirPath, []);
+            grouped.get(dirPath).push(f);
+        }
+
+        for (const [dirPath, dirFiles] of grouped.entries()) {
+            const targetFolderId = folderIdMap[dirPath] ?? currentFolderId ?? null;
+            for (let i = 0; i < dirFiles.length; i += 50) {
+                if (abortSignal?.aborted) throw new Error('AbortError');
+                await fileService.uploadFiles(
+                    selectedWorkspace.id,
+                    dirFiles.slice(i, i + 50),
+                    targetFolderId,
+                    null,
+                    abortSignal
+                );
+            }
+        }
         loadFiles();
     };
 
@@ -573,7 +627,7 @@ export default function FileBrowserPage({ route, navigation }) {
     };
 
     return (
-        <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
+        <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
             {/* Top Navigation & Action Header */}
             <View style={styles.header}>
                 <View style={styles.headerTopRow}>

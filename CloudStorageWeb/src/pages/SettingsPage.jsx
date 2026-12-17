@@ -133,6 +133,8 @@ export default function SettingsPage() {
   });
   const [isSecondaryVerified, setIsSecondaryVerified] = useState(initialSecVerified);
   const [profileLoading, setProfileLoading] = useState(false);
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [profileTfaCode, setProfileTfaCode] = useState('');
   const [profileMsg, setProfileMsg]         = useState(null); // { type: 'success'|'error', text }
 
   // Password section state
@@ -275,6 +277,15 @@ export default function SettingsPage() {
       return;
     }
 
+    if (mfaStatus.enabled) {
+      if (!profileTfaCode.trim()) {
+        setProfileMsg({ type: 'error', text: 'Please enter your 2FA verification code to save profile changes.' });
+        setProfileLoading(false);
+        return;
+      }
+      updates.tfaCode = profileTfaCode.trim();
+    }
+
     try {
       const res = await userApi.updateProfile(updates);
       const updated = res.data?.data?.user ?? res.data?.data ?? updates;
@@ -301,6 +312,8 @@ export default function SettingsPage() {
         secondaryEmail: newSecEmail,
       });
       setIsSecondaryVerified(newSecVerified);
+      setProfileTfaCode('');
+      setIsEditingProfile(false);
 
       try {
         const stored = JSON.parse(localStorage.getItem('mspk_user') || '{}');
@@ -471,16 +484,32 @@ export default function SettingsPage() {
     >
       {/* Profile */}
       <SettingsSection title="Profile" description="Your public identity on MyStor" icon={<UserIcon />}>
-        <div className="flex items-center gap-4 mb-6">
-          <Avatar name={profile.name || user?.email} size="lg" />
-          <div>
-            <div className="font-semibold text-base text-primary mb-0.5">
-              {profile.name || user?.email}
-            </div>
-            <div className="text-xs text-muted">
-              @{profile.username || '—'}
+        <div className="flex items-center justify-between gap-4 mb-6">
+          <div className="flex items-center gap-4">
+            <Avatar name={profile.name || user?.email} size="lg" />
+            <div>
+              <div className="font-semibold text-base text-primary mb-0.5">
+                {profile.name || user?.email}
+              </div>
+              <div className="text-xs text-muted">
+                @{profile.username || '—'}
+              </div>
             </div>
           </div>
+          {!isEditingProfile && (
+            <Button
+              id="edit-profile-btn"
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setProfileMsg(null);
+                setIsEditingProfile(true);
+              }}
+            >
+              Edit Profile
+            </Button>
+          )}
         </div>
 
         <Alert msg={profileMsg} />
@@ -494,7 +523,7 @@ export default function SettingsPage() {
               placeholder="Your full name"
               value={profile.name}
               onChange={e => setProfile(p => ({ ...p, name: e.target.value }))}
-              disabled={profileLoading}
+              disabled={!isEditingProfile || profileLoading}
             />
           </FieldRow>
 
@@ -506,7 +535,7 @@ export default function SettingsPage() {
               placeholder="yourusername"
               value={profile.username}
               onChange={e => setProfile(p => ({ ...p, username: e.target.value }))}
-              disabled={profileLoading}
+              disabled={!isEditingProfile || profileLoading}
             />
           </FieldRow>
 
@@ -530,7 +559,7 @@ export default function SettingsPage() {
               placeholder="secondary@example.com"
               value={profile.secondaryEmail}
               onChange={e => setProfile(p => ({ ...p, secondaryEmail: e.target.value }))}
-              disabled={profileLoading}
+              disabled={!isEditingProfile || profileLoading}
               rightElement={
                 profile.secondaryEmail ? (
                   <StatusPill variant={isSecondaryVerified ? 'success' : 'warning'}>
@@ -544,11 +573,45 @@ export default function SettingsPage() {
             </p>
           </FieldRow>
 
-          <div className="flex justify-end">
-            <Button id="save-profile-btn" type="submit" loading={profileLoading}>
-              {profileLoading ? 'Saving...' : 'Save changes'}
-            </Button>
-          </div>
+          {isEditingProfile && mfaStatus.enabled && (
+            <FieldRow label="2FA Verification Code">
+              <Input
+                id="settings-profile-2fa"
+                type="text"
+                inputMode="numeric"
+                maxLength={8}
+                leftIcon={<ShieldIcon />}
+                placeholder="Enter 6-digit authenticator or backup code"
+                value={profileTfaCode}
+                onChange={e => setProfileTfaCode(e.target.value)}
+                disabled={profileLoading}
+              />
+              <p className="text-xs text-muted mt-1.5 mb-0">
+                Two-Factor Authentication is enabled on your account. Enter your 2FA code to confirm changes.
+              </p>
+            </FieldRow>
+          )}
+
+          {isEditingProfile && (
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={profileLoading}
+                onClick={() => {
+                  setProfile(initialProfile);
+                  setProfileTfaCode('');
+                  setProfileMsg(null);
+                  setIsEditingProfile(false);
+                }}
+              >
+                Cancel
+              </Button>
+              <Button id="save-profile-btn" type="submit" loading={profileLoading}>
+                {profileLoading ? 'Saving...' : 'Save changes'}
+              </Button>
+            </div>
+          )}
         </form>
       </SettingsSection>
 
