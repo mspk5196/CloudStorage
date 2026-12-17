@@ -5,16 +5,22 @@ import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
+import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
+import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.WritableArray
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -170,6 +176,121 @@ class FileHandlerModule(reactContext: ReactApplicationContext) : ReactContextBas
             }
         } catch (e: Exception) {
             promise.reject("ERR_CLIPBOARD", e.message, e)
+        }
+    }
+
+    /**
+     * Save a text file (e.g. 2FA backup codes) into the device Downloads folder.
+     */
+    @ReactMethod
+    fun saveTextFile(fileName: String, content: String, promise: Promise) {
+        try {
+            val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+                    put(MediaStore.Downloads.MIME_TYPE, "text/plain")
+                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                }
+                val resolver = reactApplicationContext.contentResolver
+                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: throw Exception("Failed to create file in Downloads")
+                resolver.openOutputStream(uri)?.use { out ->
+                    out.write(content.toByteArray(Charsets.UTF_8))
+                } ?: throw Exception("Failed to open output stream")
+            } else {
+                val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                if (!downloadsDir.exists()) downloadsDir.mkdirs()
+                val targetFile = File(downloadsDir, safeName)
+                targetFile.writeText(content, Charsets.UTF_8)
+            }
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("ERR_SAVE_TEXT", e.message ?: "Failed to save file", e)
+        }
+    }
+
+    /**
+     * Recursively list all files inside an Android SAF directory tree URI.
+     */
+    @ReactMethod
+    fun listDirectoryFiles(treeUriStr: String, promise: Promise) {
+        Thread {
+            try {
+                val resolver = reactApplicationContext.contentResolver
+                val treeUri = Uri.parse(treeUriStr)
+                val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+                val rootDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootDocId)
+
+                var rootName = "Folder"
+                resolver.query(
+                    rootDocUri,
+                    arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+                    null,
+                    null,
+                    null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        rootName = cursor.getString(0) ?: "Folder"
+                    }
+                }
+
+                val filesArray = Arguments.createArray()
+                walkDocumentTree(resolver, treeUri, rootDocId, rootName, filesArray)
+
+                val result = Arguments.createMap().apply {
+                    putString("rootName", rootName)
+                    putArray("files", filesArray)
+                }
+                promise.resolve(result)
+            } catch (e: Exception) {
+                promise.reject("ERR_LIST_DIR", e.message ?: "Failed to read directory", e)
+            }
+        }.start()
+    }
+
+    private fun walkDocumentTree(
+        resolver: android.content.ContentResolver,
+        treeUri: Uri,
+        parentDocId: String,
+        currentRelPath: String,
+        outFiles: WritableArray
+    ) {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE
+        )
+
+        resolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+            val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+            val sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+
+            while (cursor.moveToNext()) {
+                val docId = cursor.getString(idIdx) ?: continue
+                val name = cursor.getString(nameIdx) ?: "file"
+                val mime = cursor.getString(mimeIdx) ?: "application/octet-stream"
+                val size = if (!cursor.isNull(sizeIdx)) cursor.getLong(sizeIdx) else 0L
+                val relPath = "$currentRelPath/$name"
+
+                if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                    walkDocumentTree(resolver, treeUri, docId, relPath, outFiles)
+                } else {
+                    val fileUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                    val map = Arguments.createMap().apply {
+                        putString("uri", fileUri.toString())
+                        putString("name", name)
+                        putString("type", mime)
+                        putDouble("size", size.toDouble())
+                        putString("relativePath", relPath)
+                    }
+                    outFiles.pushMap(map)
+                }
+            }
         }
     }
 }

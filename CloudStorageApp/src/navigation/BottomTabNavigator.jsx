@@ -30,8 +30,8 @@ export default function BottomTabNavigator({ navigation }) {
     const { themeColors } = useTheme();
     const [sheetVisible, setSheetVisible] = useState(false);
 
-    const bottomPadding = Math.max(insets.bottom, 10);
-    const tabHeight = 56 + bottomPadding;
+    const bottomPadding = Math.max(insets.bottom, 6);
+    const tabHeight = 52 + bottomPadding;
 
     const handleSelectAction = (actionType) => {
         setSheetVisible(false);
@@ -60,7 +60,7 @@ export default function BottomTabNavigator({ navigation }) {
                         borderTopWidth: 1,
                         height: tabHeight,
                         paddingBottom: bottomPadding,
-                        paddingTop: 6,
+                        paddingTop: 4,
                         elevation: 12,
                         shadowColor: '#000',
                         shadowOffset: { width: 0, height: -3 },
@@ -221,7 +221,7 @@ export default function BottomTabNavigator({ navigation }) {
 
 const styles = StyleSheet.create({
     centerButtonContainer: {
-        top: -18,
+        top: -14,
         justifyContent: 'center',
         alignItems: 'center',
     },

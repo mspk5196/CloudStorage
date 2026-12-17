@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -533,7 +534,24 @@ func (a *App) GetDefaultStoragePath() string {
 	return filepath.Join(os.Getenv("USERPROFILE"), "MyStor")
 }
 
-const AppVersion = "1.0.0"
+var AppVersion = "1.0.0"
+
+// InitAppVersionFromWails sets AppVersion from embedded wails.json info.productVersion.
+func InitAppVersionFromWails(raw []byte) {
+	var cfg struct {
+		Info struct {
+			ProductVersion string `json:"productVersion"`
+		} `json:"info"`
+	}
+	if err := json.Unmarshal(raw, &cfg); err == nil && cfg.Info.ProductVersion != "" {
+		AppVersion = cfg.Info.ProductVersion
+	}
+}
+
+// GetAppVersion returns the current connector version from wails.json.
+func (a *App) GetAppVersion() string {
+	return AppVersion
+}
 
 // CheckForUpdates checks if a newer version of the connector application is available on the backend.
 func (a *App) CheckForUpdates() map[string]interface{} {

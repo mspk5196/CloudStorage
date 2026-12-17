@@ -102,5 +102,25 @@ export const nativeFileService = {
         }
         return false;
     },
+
+    /**
+     * Recursively list files inside an Android SAF directory tree URI.
+     */
+    listDirectoryFiles: async (treeUri) => {
+        if (FileHandler && FileHandler.listDirectoryFiles) {
+            return await FileHandler.listDirectoryFiles(treeUri);
+        }
+        throw new Error('Directory listing is not supported on this platform');
+    },
+
+    /**
+     * Save a text file (such as 2FA backup codes) into Downloads.
+     */
+    saveTextFile: async (fileName, content) => {
+        if (FileHandler && FileHandler.saveTextFile) {
+            return await FileHandler.saveTextFile(String(fileName), String(content));
+        }
+        return false;
+    },
 };
 

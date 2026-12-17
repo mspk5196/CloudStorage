@@ -19,7 +19,11 @@ var assets embed.FS
 //go:embed .env
 var embeddedEnv string
 
+//go:embed wails.json
+var embeddedWailsJSON []byte
+
 func main() {
+	InitAppVersionFromWails(embeddedWailsJSON)
 	service.LoadEnvDefaults(embeddedEnv)
 	ignoreSighup()
 	if err := ensureSingleInstance(); err != nil {

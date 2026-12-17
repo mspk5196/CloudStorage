@@ -14,6 +14,10 @@ export function Disconnect() {
   return window['go']['main']['App']['Disconnect']();
 }
 
+export function GetAppVersion() {
+  return window['go']['main']['App']['GetAppVersion']();
+}
+
 export function GetConnectionState() {
   return window['go']['main']['App']['GetConnectionState']();
 }

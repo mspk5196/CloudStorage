@@ -414,7 +414,9 @@ export const verifySecondary = async (req, res) => {
       await authclient.updateUser(tokenData.uid, {
         extra: {
           secondary_mail: tokenData.email,
+          secondary_email: tokenData.email,
           secondary_mail_verified: true,
+          secondary_email_verified: true,
           secondary_email_token: null
         }
       });
@@ -429,8 +431,30 @@ export const verifySecondary = async (req, res) => {
       }).catch(err => console.error('[VERIFY SECONDARY] Failed to send verification confirmation email:', err));
     }
 
-    const frontendUrl = process.env.WEB_ORIGIN || 'http://localhost:5174';
-    return res.redirect(`${frontendUrl}/settings?secondary_verified=true&email=${encodeURIComponent(tokenData.email)}`);
+    const frontendUrl = (process.env.WEB_ORIGIN || 'https://mystor.mspkapps.in').replace(/\/+$/, '');
+    const settingsUrl = `${frontendUrl}/settings?secondary_verified=true&email=${encodeURIComponent(tokenData.email)}`;
+    const safeEmail = String(tokenData.email || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+    return res.status(200).send(`
+      <!DOCTYPE html>
+      <html>
+      <head><title>Secondary Email Verified — MyStor</title><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+      <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background-color: #0f172a; color: #f8fafc;">
+        <div style="max-width: 480px; width: 92%; padding: 32px; background-color: #1e293b; border-radius: 16px; border: 1px solid #334155; text-align: center; box-shadow: 0 10px 25px rgba(0,0,0,0.5);">
+          <div style="width: 56px; height: 56px; margin: 0 auto 16px; border-radius: 50%; background-color: rgba(16, 185, 129, 0.16); display: flex; align-items: center; justify-content: center; color: #10b981; font-size: 28px; line-height: 1;">✓</div>
+          <h2 style="font-size: 20px; font-weight: 700; margin: 0 0 8px;">Secondary Email Verified</h2>
+          <p style="color: #94a3b8; font-size: 14px; line-height: 1.6; margin: 0 0 24px;">
+            Your secondary email <strong style="color: #f8fafc;">${safeEmail}</strong> has been successfully verified for your MyStor account.
+          </p>
+          <a href="${settingsUrl}" style="display: inline-block; padding: 11px 22px; background-color: #0284c7; color: white; text-decoration: none; border-radius: 10px; font-weight: 600; font-size: 14px;">Continue to Settings</a>
+        </div>
+      </body>
+      </html>
+    `);
   } catch (err) {
     console.error('Verify secondary error:', err);
     return res.status(500).send('<h1>Internal Server Error</h1>');
@@ -455,12 +479,40 @@ export const getProfile = async (req, res) => {
       } else if (!u.extra || typeof u.extra !== 'object') {
         u.extra = {};
       }
-      const secMail = u.extra.secondary_mail || u.extra.secondary_email || null;
-      const isSecVerified = u.extra.secondary_mail_verified === true || u.extra.secondary_email_verified === true;
-      u.extra.secondary_mail = secMail;
-      u.extra.secondary_email = secMail;
-      u.extra.secondary_mail_verified = isSecVerified;
-      u.extra.secondary_email_verified = isSecVerified;
+      if (secondaryEmail !== undefined && !isExplicitlyMarkingVerified && body.extra) {
+        u.extra.secondary_mail = body.extra.secondary_mail;
+        u.extra.secondary_email = body.extra.secondary_mail;
+        u.extra.secondary_mail_verified = body.extra.secondary_mail_verified;
+        u.extra.secondary_email_verified = body.extra.secondary_mail_verified;
+      } else {
+        const secMail = u.extra.secondary_mail || u.extra.secondary_email || null;
+        const isSecVerified = u.extra.secondary_mail_verified === true || u.extra.secondary_email_verified === true;
+        u.extra.secondary_mail = secMail;
+        u.extra.secondary_email = secMail;
+        u.extra.secondary_mail_verified = isSecVerified;
+        u.extra.secondary_email_verified = isSecVerified;
+      }
+    }
+
+    // Send email notification summarizing changed profile fields
+    const recipientEmail = getUserEmail(req) || currentUserObj?.email;
+    if (recipientEmail) {
+      const changedFields = [];
+      if (body.name !== undefined && body.name !== currentUserObj?.name) {
+        changedFields.push(`Full Name: <strong>${String(body.name || '—').replace(/</g, '&lt;')}</strong>`);
+      }
+      if (body.username !== undefined && body.username !== currentUserObj?.username) {
+        changedFields.push(`Username: <strong>${String(body.username || '—').replace(/</g, '&lt;')}</strong>`);
+      }
+      if (secondaryEmail !== undefined) {
+        changedFields.push(`Secondary Email: <strong>${String(secondaryEmail || 'Removed').replace(/</g, '&lt;')}</strong>`);
+      }
+      if (changedFields.length > 0) {
+        emailClient.sendProfileUpdatedNotification({
+          toEmail: recipientEmail,
+          changedFields,
+        }).catch((err) => console.error('[UPDATE PROFILE] Failed to send profile update email:', err.message));
+      }
     }
 
     return res.json(data);
@@ -474,6 +526,50 @@ export const updateProfile = async (req, res) => {
   try {
     const authUserId = getAuthUserId(req);
     const body = { ...req.body };
+    const tfaCode = body.tfaCode || body.tfa_code || body.mfaCode || '';
+    delete body.tfaCode;
+    delete body.tfa_code;
+    delete body.mfaCode;
+
+    // Fetch current profile + MFA status for 2FA enforcement and change diffing
+    let currentUserObj = null;
+    let mfaEnabled = false;
+    try {
+      const [currentProfile, mfaResp] = await Promise.all([
+        mspkFetch('user/profile', req.token).catch(() => null),
+        authclient.authed('user/mfa/status', {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${req.token}` },
+        }).catch(() => null),
+      ]);
+      currentUserObj = currentProfile?.data?.user || currentProfile?.data || null;
+      const mfaData = mfaResp?.data || mfaResp;
+      mfaEnabled = mfaData?.mfa_enabled === true;
+    } catch (_) {}
+
+    if (mfaEnabled) {
+      if (!String(tfaCode).trim()) {
+        return res.status(400).json({
+          success: false,
+          requires2FA: true,
+          message: '2FA verification code is required to update profile details',
+        });
+      }
+      try {
+        await authclient.authed('user/mfa/verify', {
+          method: 'POST',
+          body: { code: String(tfaCode).trim() },
+          headers: { Authorization: `Bearer ${req.token}` },
+        });
+      } catch (mfaErr) {
+        return res.status(400).json({
+          success: false,
+          requires2FA: true,
+          message: mfaErr.message || 'Invalid 2FA verification code',
+        });
+      }
+    }
+
     const hasExplicitSecondaryMail = body.secondary_mail !== undefined || body.secondary_email !== undefined;
     const secondaryEmail = hasExplicitSecondaryMail
       ? (body.secondary_mail ?? body.secondary_email)
@@ -497,10 +593,12 @@ export const updateProfile = async (req, res) => {
         let existingSecVerified = false;
         try {
           const currentProfile = await mspkFetch('user/profile', req.token);
-          if (currentProfile?.data?.extra) {
-            existingSecEmail = (currentProfile.data.extra.secondary_mail || '').toLowerCase().trim();
-            existingSecVerified = currentProfile.data.extra.secondary_mail_verified === true;
-          }
+          const rawExtra = currentProfile?.data?.extra ?? currentProfile?.data?.user?.extra;
+          const parsedExtra = typeof rawExtra === 'string'
+            ? (() => { try { return JSON.parse(rawExtra); } catch { return {}; } })()
+            : (rawExtra || {});
+          existingSecEmail = (parsedExtra.secondary_mail || parsedExtra.secondary_email || '').toLowerCase().trim();
+          existingSecVerified = parsedExtra.secondary_mail_verified === true || parsedExtra.secondary_email_verified === true;
         } catch (e) {
           // Continue if fetch fails
         }
@@ -511,7 +609,9 @@ export const updateProfile = async (req, res) => {
           // Generate new cryptographic verification token (invalidating any older link)
           const token = createSecondaryVerificationToken(authUserId, cleanSecEmail);
           body.extra.secondary_mail = cleanSecEmail;
+          body.extra.secondary_email = cleanSecEmail;
           body.extra.secondary_mail_verified = false;
+          body.extra.secondary_email_verified = false;
           body.extra.secondary_email_token = token;
 
           // Send verification email with fresh link
@@ -523,13 +623,17 @@ export const updateProfile = async (req, res) => {
         } else {
           // Email did not change and is already verified
           body.extra.secondary_mail = cleanSecEmail;
+          body.extra.secondary_email = cleanSecEmail;
           body.extra.secondary_mail_verified = true;
+          body.extra.secondary_email_verified = true;
           body.extra.secondary_email_token = null;
         }
       } else {
         // Clearing secondary email
         body.extra.secondary_mail = null;
+        body.extra.secondary_email = null;
         body.extra.secondary_mail_verified = false;
+        body.extra.secondary_email_verified = false;
         body.extra.secondary_email_token = null;
       }
 
@@ -558,12 +662,40 @@ export const updateProfile = async (req, res) => {
       } else if (!u.extra || typeof u.extra !== 'object') {
         u.extra = {};
       }
-      const secMail = u.extra.secondary_mail || u.extra.secondary_email || null;
-      const isSecVerified = u.extra.secondary_mail_verified === true || u.extra.secondary_email_verified === true;
-      u.extra.secondary_mail = secMail;
-      u.extra.secondary_email = secMail;
-      u.extra.secondary_mail_verified = isSecVerified;
-      u.extra.secondary_email_verified = isSecVerified;
+      if (secondaryEmail !== undefined && !isExplicitlyMarkingVerified && body.extra) {
+        u.extra.secondary_mail = body.extra.secondary_mail;
+        u.extra.secondary_email = body.extra.secondary_mail;
+        u.extra.secondary_mail_verified = body.extra.secondary_mail_verified;
+        u.extra.secondary_email_verified = body.extra.secondary_mail_verified;
+      } else {
+        const secMail = u.extra.secondary_mail || u.extra.secondary_email || null;
+        const isSecVerified = u.extra.secondary_mail_verified === true || u.extra.secondary_email_verified === true;
+        u.extra.secondary_mail = secMail;
+        u.extra.secondary_email = secMail;
+        u.extra.secondary_mail_verified = isSecVerified;
+        u.extra.secondary_email_verified = isSecVerified;
+      }
+    }
+
+    // Send email notification summarizing changed profile fields
+    const recipientEmail = getUserEmail(req) || currentUserObj?.email;
+    if (recipientEmail) {
+      const changedFields = [];
+      if (body.name !== undefined && body.name !== currentUserObj?.name) {
+        changedFields.push(`Full Name: <strong>${String(body.name || '—').replace(/</g, '&lt;')}</strong>`);
+      }
+      if (body.username !== undefined && body.username !== currentUserObj?.username) {
+        changedFields.push(`Username: <strong>${String(body.username || '—').replace(/</g, '&lt;')}</strong>`);
+      }
+      if (secondaryEmail !== undefined) {
+        changedFields.push(`Secondary Email: <strong>${String(secondaryEmail || 'Removed').replace(/</g, '&lt;')}</strong>`);
+      }
+      if (changedFields.length > 0) {
+        emailClient.sendProfileUpdatedNotification({
+          toEmail: recipientEmail,
+          changedFields,
+        }).catch((err) => console.error('[UPDATE PROFILE] Failed to send profile update email:', err.message));
+      }
     }
 
     return res.json(data);

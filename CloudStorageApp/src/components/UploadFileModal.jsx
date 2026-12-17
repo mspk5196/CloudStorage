@@ -9,8 +9,9 @@ import {
     ScrollView,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { pick, types, errorCodes, isErrorWithCode } from '@react-native-documents/picker';
+import { pick, pickDirectory, types, errorCodes, isErrorWithCode } from '@react-native-documents/picker';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
+import { nativeFileService } from '../services/nativeFileService';
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024 * 1024; // 5 GB limit
 
@@ -70,6 +71,46 @@ export default function UploadFileModal({
                 return;
             }
             setError(e.message || 'Failed to select files');
+        }
+    };
+
+    const handlePickFolder = async () => {
+        try {
+            setError('');
+            const dir = await pickDirectory({ requestLongTermAccess: false });
+            if (!dir?.uri) return;
+
+            const listed = await nativeFileService.listDirectoryFiles(dir.uri);
+            const rawFiles = listed?.files || [];
+            if (rawFiles.length === 0) {
+                setError(`Folder "${listed?.rootName || 'Selected'}" has no files to upload.`);
+                return;
+            }
+
+            const oversized = rawFiles.filter(f => (f.size || 0) > MAX_FILE_SIZE);
+            if (oversized.length > 0) {
+                setError(`"${oversized[0].name}" exceeds maximum allowed file size of 5 GB.`);
+                return;
+            }
+
+            const formatted = rawFiles.map(f => ({
+                uri: f.uri,
+                name: f.name || 'file',
+                type: f.type || 'application/octet-stream',
+                size: f.size || 0,
+                relativePath: f.relativePath || f.name,
+            }));
+
+            setSelectedFiles(prev => {
+                const existingUris = new Set(prev.map(p => p.uri));
+                const newFiles = formatted.filter(f => !existingUris.has(f.uri));
+                return [...prev, ...newFiles];
+            });
+        } catch (e) {
+            if (isErrorWithCode(e) && e.code === errorCodes.OPERATION_CANCELED) {
+                return;
+            }
+            setError(e.message || 'Failed to select folder');
         }
     };
 
@@ -154,14 +195,24 @@ export default function UploadFileModal({
                                 <Text style={[styles.summaryText, { color: themeColors.text }]}>
                                     {selectedFiles.length} {selectedFiles.length === 1 ? 'file' : 'files'} selected ({formatBytes(totalBytes)})
                                 </Text>
-                                <TouchableOpacity
-                                    style={styles.addMoreBtn}
-                                    onPress={handlePickFiles}
-                                    disabled={submitting}
-                                >
-                                    <Icon name="plus" size={14} color={themeColors.primaryLight || '#60a5fa'} />
-                                    <Text style={[styles.addMoreText, { color: themeColors.primaryLight || '#60a5fa' }]}>Add More</Text>
-                                </TouchableOpacity>
+                                <View style={{ flexDirection: 'row', gap: 10 }}>
+                                    <TouchableOpacity
+                                        style={styles.addMoreBtn}
+                                        onPress={handlePickFiles}
+                                        disabled={submitting}
+                                    >
+                                        <Icon name="plus" size={14} color={themeColors.primaryLight || '#60a5fa'} />
+                                        <Text style={[styles.addMoreText, { color: themeColors.primaryLight || '#60a5fa' }]}>Files</Text>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                        style={styles.addMoreBtn}
+                                        onPress={handlePickFolder}
+                                        disabled={submitting}
+                                    >
+                                        <Icon name="folder-plus-outline" size={14} color={themeColors.primaryLight || '#60a5fa'} />
+                                        <Text style={[styles.addMoreText, { color: themeColors.primaryLight || '#60a5fa' }]}>Folder</Text>
+                                    </TouchableOpacity>
+                                </View>
                             </View>
 
                             <ScrollView style={styles.filesScroll} bounces={false}>
@@ -179,7 +230,7 @@ export default function UploadFileModal({
                                         <Icon name="file-document-outline" size={20} color={themeColors.primary || '#3b82f6'} style={{ marginRight: 10 }} />
                                         <View style={{ flex: 1, marginRight: 8 }}>
                                             <Text style={[styles.fileNameText, { color: themeColors.text }]} numberOfLines={1}>
-                                                {f.name}
+                                                {f.relativePath || f.name}
                                             </Text>
                                             <Text style={[styles.fileMetaText, { color: themeColors.textMuted }]}>
                                                 {formatBytes(f.size)}
@@ -197,28 +248,51 @@ export default function UploadFileModal({
                             </ScrollView>
                         </View>
                     ) : (
-                        <TouchableOpacity
-                            style={[
-                                styles.dropZone,
-                                {
-                                    borderColor: themeColors.border || '#334155',
-                                    backgroundColor: themeColors.bg || '#0f172a',
-                                }
-                            ]}
-                            onPress={handlePickFiles}
-                            disabled={submitting}
-                            activeOpacity={0.7}
-                        >
-                            <View style={styles.emptyDrop}>
-                                <Icon name="folder-upload-outline" size={44} color={themeColors.primaryLight || '#60a5fa'} />
-                                <Text style={[styles.dropTitle, { color: themeColors.text || '#fff' }]}>
-                                    Select Files from Device
-                                </Text>
-                                <Text style={[styles.dropSub, { color: themeColors.textMuted || '#94a3b8' }]}>
-                                    Multiple selection supported • Max 5 GB per file
-                                </Text>
-                            </View>
-                        </TouchableOpacity>
+                        <View style={{ gap: 10 }}>
+                            <TouchableOpacity
+                                style={[
+                                    styles.dropZone,
+                                    {
+                                        borderColor: themeColors.border || '#334155',
+                                        backgroundColor: themeColors.bg || '#0f172a',
+                                    }
+                                ]}
+                                onPress={handlePickFiles}
+                                disabled={submitting}
+                                activeOpacity={0.7}
+                            >
+                                <View style={styles.emptyDrop}>
+                                    <Icon name="file-upload-outline" size={40} color={themeColors.primaryLight || '#60a5fa'} />
+                                    <Text style={[styles.dropTitle, { color: themeColors.text || '#fff' }]}>
+                                        Select Files from Device
+                                    </Text>
+                                    <Text style={[styles.dropSub, { color: themeColors.textMuted || '#94a3b8' }]}>
+                                        Multiple selection supported • Max 5 GB per file
+                                    </Text>
+                                </View>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                style={[
+                                    styles.dropZone,
+                                    {
+                                        paddingVertical: 14,
+                                        borderColor: themeColors.border || '#334155',
+                                        backgroundColor: themeColors.bg || '#0f172a',
+                                    }
+                                ]}
+                                onPress={handlePickFolder}
+                                disabled={submitting}
+                                activeOpacity={0.7}
+                            >
+                                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+                                    <Icon name="folder-upload-outline" size={22} color={themeColors.primaryLight || '#60a5fa'} />
+                                    <Text style={[styles.dropTitle, { color: themeColors.text || '#fff', marginTop: 0, fontSize: 14 }]}>
+                                        Upload Whole Folder
+                                    </Text>
+                                </View>
+                            </TouchableOpacity>
+                        </View>
                     )}
 
                     {submitting && (

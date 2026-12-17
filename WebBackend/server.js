@@ -1,5 +1,8 @@
 import 'dotenv/config';
+import dns from 'dns';
 import app from './src/app.js';
+
+dns.setDefaultResultOrder('ipv4first');
 import { testConnection } from './src/config/db.js';
 import { autoMigrate } from './src/config/migrate.js';
 import { DeviceModel } from './src/models/DeviceModel.js';

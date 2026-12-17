@@ -8,6 +8,9 @@ services:
       - /opt/envs/mystor.env
     volumes:
       - cloudstorage_uploads:/usr/src/app/uploads
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
     restart: always
     networks: [webnet]
 

@@ -8,6 +8,8 @@ export function CheckForUpdates():Promise<Record<string, any>>;
 
 export function Disconnect():Promise<Record<string, any>>;
 
+export function GetAppVersion():Promise<string>;
+
 export function GetConnectionState():Promise<Record<string, any>>;
 
 export function GetDefaultStoragePath():Promise<string>;

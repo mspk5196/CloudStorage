@@ -7,13 +7,13 @@
   "frontend:dev:watcher": "npm run dev",
   "frontend:dev:serverUrl": "auto",
   "author": {
-    "name": "PRANESH KARTHI M S",
-    "email": "107921577+mspk5196@users.noreply.github.com"
+    "name": "MSPK Apps",
+    "email": "mystor@mspkapps.in"
   },
   "info": {
     "companyName": "MSPK Apps",
     "productName": "MyStor Connector",
-    "productVersion": "1.0.0",
+    "productVersion": "1.0.1",
     "copyright": "Copyright © 2026 MSPK Apps",
     "comments": "Decentralized Private Cloud Storage Connector"
   }

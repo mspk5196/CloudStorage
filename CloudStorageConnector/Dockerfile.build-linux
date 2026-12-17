@@ -31,6 +31,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends rpm \
 
 WORKDIR /app
 
-# The build script runs wails build and outputs to /app/build/bin/MyStorConnector-linux-amd64
-ENTRYPOINT ["/bin/bash", "-c", "npm install --no-package-lock --prefix /app/frontend && cd /app && wails build -platform linux/amd64 -o MyStorConnector-linux-amd64 && chmod +x build/bin/MyStorConnector-linux-amd64 && bash build/linux/package.sh"]
+# The build script runs wails build using outputfilename from wails.json
+ENTRYPOINT ["/bin/bash", "-c", "OUT_NAME=$(node -e \"console.log(require('/app/wails.json').outputfilename || 'MyStorConnector')\") && npm install --no-package-lock --prefix /app/frontend && cd /app && wails build -platform linux/amd64 -o \"${OUT_NAME}-linux-amd64\" && chmod +x \"build/bin/${OUT_NAME}-linux-amd64\" && APP_BIN_NAME=\"${OUT_NAME}\" bash build/linux/package.sh"]
 

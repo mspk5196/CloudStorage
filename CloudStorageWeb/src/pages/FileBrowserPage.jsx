@@ -491,6 +491,7 @@ export default function FileBrowserPage() {
   const [renameFileName,  setRenameFileName]  = useState('');
 
   const fileInputRef = useRef(null);
+  const folderInputRef = useRef(null);
   const [downloading, setDownloading] = useState(null);
   const activeTransfersRef = useRef({});
 
@@ -779,6 +780,120 @@ export default function FileBrowserPage() {
     }
   }
 
+  async function handleUploadFolder(e) {
+    if (!hasOnlineDevice) {
+      alert("Cannot upload folder: The storage device for this workspace is offline. Please start the MyStor Connector app on your host machine.");
+      e.target.value = null;
+      return;
+    }
+
+    const selectedFilesList = Array.from(e.target.files || []);
+    if (!selectedFilesList.length || !workspace) {
+      e.target.value = null;
+      return;
+    }
+
+    const firstRel = selectedFilesList[0].webkitRelativePath || selectedFilesList[0].name;
+    const rootFolderName = firstRel.includes('/') ? firstRel.split('/')[0] : 'Folder';
+    const localTaskId = `local-${Date.now()}-folder`;
+    const totalSize = selectedFilesList.reduce((acc, f) => acc + (f.size || 0), 0);
+    const controller = new AbortController();
+    activeTransfersRef.current[localTaskId] = controller;
+
+    window.dispatchEvent(new CustomEvent('local-upload', {
+      detail: { id: localTaskId, name: `${rootFolderName} (${selectedFilesList.length} files)`, size: totalSize, progress: 0, status: 'PENDING', type: 'upload' }
+    }));
+
+    try {
+      const deviceId = selectedFolder?.device_id || '';
+      const folderIdMap = { '': selectedFolder?.id || null };
+
+      // Collect and sort unique relative folder paths shallow-to-deep
+      const dirSet = new Set();
+      for (const f of selectedFilesList) {
+        const rel = f.webkitRelativePath || f.name;
+        const parts = rel.split('/');
+        parts.pop(); // remove filename
+        let acc = '';
+        for (const seg of parts) {
+          if (!seg) continue;
+          acc = acc ? `${acc}/${seg}` : seg;
+          dirSet.add(acc);
+        }
+      }
+
+      const sortedDirs = Array.from(dirSet).sort((a, b) => a.split('/').length - b.split('/').length);
+      for (const dirPath of sortedDirs) {
+        if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+        const parts = dirPath.split('/');
+        const name = parts[parts.length - 1];
+        const parentPath = parts.slice(0, -1).join('/');
+        const parentId = folderIdMap[parentPath] ?? null;
+        const existing = (folders || []).find(
+          (fl) => fl.name === name && String(fl.parent_folder_id || '') === String(parentId || '')
+        );
+        if (existing) {
+          folderIdMap[dirPath] = existing.id;
+        } else {
+          const createdRes = await foldersApi.create(workspaceId, { name, parentFolderId: parentId });
+          const created = createdRes.data?.data || createdRes.data;
+          folderIdMap[dirPath] = created?.id ?? parentId;
+        }
+      }
+
+      // Group files by target directory and upload in batches of up to 50
+      const grouped = new Map();
+      for (const f of selectedFilesList) {
+        const rel = f.webkitRelativePath || f.name;
+        const parts = rel.split('/');
+        parts.pop();
+        const dirPath = parts.join('/');
+        if (!grouped.has(dirPath)) grouped.set(dirPath, []);
+        grouped.get(dirPath).push(f);
+      }
+
+      let uploadedBytes = 0;
+      for (const [dirPath, dirFiles] of grouped.entries()) {
+        const targetFolderId = folderIdMap[dirPath] ?? selectedFolder?.id ?? null;
+        for (let i = 0; i < dirFiles.length; i += 50) {
+          if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+          const chunk = dirFiles.slice(i, i + 50);
+          const chunkTotal = chunk.reduce((s, f) => s + (f.size || 0), 0);
+          await filesApi.upload(workspaceId, chunk, targetFolderId, deviceId, (prog) => {
+            const loaded = uploadedBytes + (prog.loaded || 0);
+            const pct = totalSize > 0 ? Math.min(99, Math.round((loaded * 100) / totalSize)) : 0;
+            window.dispatchEvent(new CustomEvent('local-upload', {
+              detail: { id: localTaskId, name: `${rootFolderName} (${selectedFilesList.length} files)`, size: totalSize, progress: pct, status: 'IN_PROGRESS', type: 'upload' }
+            }));
+          }, controller.signal);
+          uploadedBytes += chunkTotal;
+        }
+      }
+
+      window.dispatchEvent(new CustomEvent('local-upload', {
+        detail: { id: localTaskId, name: `${rootFolderName} (${selectedFilesList.length} files)`, size: totalSize, progress: 100, status: 'COMPLETED', type: 'upload' }
+      }));
+
+      await loadFolders();
+      const r = await filesApi.getByWorkspace(workspaceId, { folderId: selectedFolder?.id || 'root' });
+      setFiles(r.data?.data || []);
+    } catch (err) {
+      if (controller.signal.aborted || err.name === 'CanceledError' || err.name === 'AbortError') {
+        window.dispatchEvent(new CustomEvent('local-upload', {
+          detail: { id: localTaskId, name: `${rootFolderName} (${selectedFilesList.length} files)`, size: totalSize, progress: 0, status: 'CANCELLED', type: 'upload' }
+        }));
+      } else {
+        window.dispatchEvent(new CustomEvent('local-upload', {
+          detail: { id: localTaskId, name: `${rootFolderName} (${selectedFilesList.length} files)`, size: totalSize, progress: 0, status: 'FAILED', type: 'upload' }
+        }));
+        alert(err.response?.data?.message || err.message || 'Failed to upload folder');
+      }
+    } finally {
+      delete activeTransfersRef.current[localTaskId];
+      e.target.value = null;
+    }
+  }
+
   async function handleRenameFile() {
     if (!renameFileName.trim() || !renameFileTarget) return;
     try {
@@ -1050,6 +1165,15 @@ export default function FileBrowserPage() {
                 className="hidden"
                 onChange={handleUploadFile}
               />
+              <input
+                type="file"
+                webkitdirectory=""
+                directory=""
+                multiple
+                ref={folderInputRef}
+                className="hidden"
+                onChange={handleUploadFolder}
+              />
               {canUploadHere && (
                 <Button
                   id="upload-file-btn"
@@ -1064,6 +1188,22 @@ export default function FileBrowserPage() {
                   }}
                 >
                   <UploadIcon /> Upload
+                </Button>
+              )}
+              {canUploadHere && canCreateFolderHere && (
+                <Button
+                  id="upload-folder-btn"
+                  variant="secondary"
+                  size="md"
+                  onClick={() => {
+                    if (!hasOnlineDevice) {
+                      alert('Cannot upload folder: The storage device for this workspace is offline. Please start the MyStor Connector app on your host machine.');
+                      return;
+                    }
+                    folderInputRef.current?.click();
+                  }}
+                >
+                  <FolderIcon /> Upload Folder
                 </Button>
               )}
               {canCreateFolderHere && (

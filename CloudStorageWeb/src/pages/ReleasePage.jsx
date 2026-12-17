@@ -69,6 +69,8 @@ const TerminalIcon = () => (
   </svg>
 );
 
+const WINDOWS_STORE_URL = 'https://apps.microsoft.com/store/detail/9NPLKSMV3M6V?cid=DevShareMCLPCS';
+
 export default function ReleasePage() {
   // Platform selection state
   const [detectedOs, setDetectedOs] = useState('windows');
@@ -272,7 +274,7 @@ export default function ReleasePage() {
                 <div className="flex items-center gap-2.5 flex-wrap">
                   <h2 className="text-2xl font-bold tracking-[-0.01em] text-primary m-0">
                     {selectedPlatform === 'windows'
-                      ? 'MyStor Connector for Windows'
+                      ? 'MyStor Connector for Windows 10 / 11'
                       : selectedPlatform === 'linux'
                       ? 'MyStor Connector for Linux'
                       : 'MyStor Mobile App for Android'}
@@ -284,7 +286,7 @@ export default function ReleasePage() {
                 </div>
                 <p className="text-[0.9375rem] text-secondary leading-relaxed max-w-2xl m-0">
                   {selectedPlatform === 'windows'
-                    ? 'Connect local hard drives, desktop partitions, or Windows workstations directly to your private cloud with hardware-accelerated AES-256 physical encryption.'
+                    ? 'Supports Windows 10 and Windows 11 (64-bit) only. Connect local hard drives or desktop partitions directly to your private cloud with hardware-accelerated AES-256 physical encryption.'
                     : selectedPlatform === 'linux'
                     ? 'Universal package for Ubuntu, Debian, Fedora, Arch, RHEL, CentOS, openSUSE, Mint, and Manjaro. Runs standalone or as a system service.'
                     : 'Access and synchronize your workspaces, browse encrypted nodes, copy and move multi-level nested folders, and view downloads directly on your Android phone or tablet.'}
@@ -293,7 +295,19 @@ export default function ReleasePage() {
             </div>
 
             <div className="shrink-0">
-              {selectedPlatform === 'linux' && linuxPackageTab === 'script' ? null : selectedPlatform === 'android' ? (
+              {selectedPlatform === 'linux' && linuxPackageTab === 'script' ? null : selectedPlatform === 'windows' ? (
+                <a
+                  href={WINDOWS_STORE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="no-underline"
+                >
+                  <Button size="xl">
+                    <WindowsIcon />
+                    <span>Get it from Microsoft Store</span>
+                  </Button>
+                </a>
+              ) : selectedPlatform === 'android' ? (
                 <a
                   href={latestRelease?.download_url || '#'}
                   target="_blank"
@@ -309,15 +323,13 @@ export default function ReleasePage() {
                 <Button
                   size="xl"
                   loading={downloading}
-                  onClick={() => handleDownload(selectedPlatform, selectedPlatform === 'linux' ? linuxPackageTab : 'exe')}
+                  onClick={() => handleDownload('linux', linuxPackageTab)}
                 >
                   <DownloadIcon />
                   <span>
                     {downloading
                       ? 'Preparing download…'
-                      : selectedPlatform === 'windows'
-                        ? 'Download for Windows (.exe)'
-                        : `Download (.${linuxPackageTab === 'appimage' ? 'AppImage' : linuxPackageTab})`}
+                      : `Download (.${linuxPackageTab === 'appimage' ? 'AppImage' : linuxPackageTab})`}
                   </span>
                 </Button>
               )}
@@ -485,19 +497,20 @@ sudo dpkg -i MyStorConnector.deb&#10;sudo apt-get install -f
                   <StatusPill variant="success" dot>Available</StatusPill>
                 </div>
                 <div>
-                  <h3 className="font-semibold text-[1.0625rem] text-primary m-0">Windows 10 / 11 / Server</h3>
+                  <h3 className="font-semibold text-[1.0625rem] text-primary m-0">Windows 10 / 11 Only</h3>
                   <p className="text-[0.875rem] text-secondary mt-1.5 mb-0 leading-relaxed">
-                    x64 architecture with system tray integration, auto-updates, and live heartbeat.
+                    Supports Windows 10 and Windows 11 (64-bit) only, with system tray integration, auto-updates, and live heartbeat.
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => handleDownload('windows', 'exe')}
-                className="inline-flex items-center gap-1.5 text-[0.875rem] font-semibold text-accent-text hover:underline bg-transparent border-none p-0 cursor-pointer text-left"
+              <a
+                href={WINDOWS_STORE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-[0.875rem] font-semibold text-accent-text hover:underline no-underline"
               >
-                Download Windows Installer (.exe) →
-              </button>
+                Get on Microsoft Store →
+              </a>
             </Card>
 
             <Card hover className="h-full flex flex-col justify-between gap-5">
@@ -655,9 +668,9 @@ sudo dpkg -i MyStorConnector.deb&#10;sudo apt-get install -f
             </Card>
 
             <Card className="space-y-1.5">
-              <h3 className="text-xs font-semibold text-primary m-0">Windows SmartScreen warning displayed?</h3>
+              <h3 className="text-xs font-semibold text-primary m-0">How is Windows Connector distributed?</h3>
               <p className="text-xs text-secondary leading-relaxed m-0">
-                As a community binary, Windows may display a prompt. Simply click <em>"More info"</em> and then <em>"Run anyway"</em>. All binaries are compiled from source and 100% clean.
+                MyStor Connector for Windows 10 and 11 is distributed as a Microsoft Store-signed MSIX package, giving you verified installation and automatic updates.
               </p>
             </Card>
 
