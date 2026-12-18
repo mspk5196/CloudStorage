@@ -26,6 +26,8 @@ export function Login(arg1:string,arg2:string):Promise<Record<string, any>>;
 
 export function OpenExternalURL(arg1:string):Promise<void>;
 
+export function OpenStoreAndCloseForUpdate():Promise<void>;
+
 export function RegisterDevice(arg1:string,arg2:string,arg3:string):Promise<Record<string, any>>;
 
 export function SetStoragePath(arg1:string):Promise<Record<string, any>>;

@@ -27,10 +27,15 @@ export const TaskModel = {
 
   async getById(taskId) {
     const { rows: [row] } = await pool.query(
-      'SELECT id, status, error_message FROM device_tasks WHERE id = $1',
+      'SELECT id, device_id, action, payload, status, error_message FROM device_tasks WHERE id = $1',
       [taskId]
     );
-    return row || null;
+    if (!row) return null;
+    return {
+      ...row,
+      id: Number(row.id),
+      payload: typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload,
+    };
   },
 
   async updateStatus(taskId, deviceId, status, errorMessage = null) {

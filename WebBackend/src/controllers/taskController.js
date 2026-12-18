@@ -1,5 +1,6 @@
 import { TaskModel } from '../models/TaskModel.js';
 import fs from 'fs';
+import path from 'path';
 
 export const getTasks = async (req, res) => {
   try {
@@ -14,7 +15,11 @@ export const getTasks = async (req, res) => {
 export const completeTask = async (req, res) => {
   try {
     const status = req.body.status || 'COMPLETED';
-    await TaskModel.updateStatus(req.params.id, req.device.id, status);
+    const errorMessage = req.body.errorMessage || null;
+    await TaskModel.updateStatus(req.params.id, req.device.id, status, errorMessage);
+    if (status === 'FAILED') {
+      console.warn(`[Tasks] Task #${req.params.id} FAILED on device #${req.device.id}: ${errorMessage || 'No error message provided'}`);
+    }
     return res.json({ success: true });
   } catch (err) {
     console.error('[Tasks] Complete error:', err);
@@ -35,8 +40,13 @@ export const updateProgress = async (req, res) => {
 
 export const downloadTaskFile = async (req, res) => {
   try {
-    const { tempPath } = req.query; // Passed by device based on task payload
+    const task = await TaskModel.getById(req.params.id);
+    if (task && Number(task.device_id) !== Number(req.device.id)) {
+      return res.status(403).send('Forbidden');
+    }
+    const tempPath = task?.payload?.tempPath || req.query.tempPath;
     if (!tempPath || !fs.existsSync(tempPath)) {
+      console.warn(`[Tasks] Download task #${req.params.id} file not found: ${tempPath}`);
       return res.status(404).send('File not found');
     }
     return res.download(tempPath);
@@ -48,11 +58,20 @@ export const downloadTaskFile = async (req, res) => {
 
 export const uploadTaskFile = async (req, res) => {
   try {
-    const { tempPath } = req.body;
+    const task = await TaskModel.getById(req.params.id);
+    if (task && Number(task.device_id) !== Number(req.device.id)) {
+      if (req.file?.path) fs.unlink(req.file.path, () => {});
+      return res.status(403).json({ success: false, message: 'Forbidden' });
+    }
+
+    const tempPath = task?.payload?.tempPath || req.body?.tempPath;
     if (!req.file || !tempPath) {
+      if (req.file?.path) fs.unlink(req.file.path, () => {});
       return res.status(400).json({ success: false, message: 'File and tempPath required' });
     }
-    
+
+    fs.mkdirSync(path.dirname(tempPath), { recursive: true });
+
     // Move uploaded file to the requested temp path (handle cross-device EXDEV safely)
     try {
       fs.renameSync(req.file.path, tempPath);
@@ -68,9 +87,10 @@ export const uploadTaskFile = async (req, res) => {
     // Mark task as completed
     await TaskModel.updateStatus(req.params.id, req.device.id, 'COMPLETED').catch(() => {});
     await TaskModel.updateProgress(req.params.id, req.device.id, 100).catch(() => {});
-    
+
     return res.json({ success: true, message: 'File uploaded' });
   } catch (err) {
+    if (req.file?.path) fs.unlink(req.file.path, () => {});
     console.error('[Tasks] Upload error:', err);
     return res.status(500).json({ success: false, message: 'Upload failed' });
   }

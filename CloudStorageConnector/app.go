@@ -343,22 +343,22 @@ func (a *App) GetWorkspaces() map[string]interface{} {
 
 // SetStoragePath validates and saves the storage path, then returns disk info.
 func (a *App) SetStoragePath(path string) map[string]interface{} {
-	cleanPath := filepath.Clean(path)
+	cleanPath := service.NormalizeStoragePath(path)
 	vol := filepath.VolumeName(cleanPath)
 	if cleanPath != vol && cleanPath != vol+string(filepath.Separator) {
 		return map[string]interface{}{"success": false, "error": "Only whole disk partitions (e.g., C:\\, D:\\) can be selected. Selecting sub-folders inside a partition is blocked."}
 	}
 
-	if err := os.MkdirAll(path, 0755); err != nil {
+	if err := os.MkdirAll(cleanPath, 0755); err != nil {
 		return map[string]interface{}{"success": false, "error": fmt.Sprintf("Cannot create directory: %v", err)}
 	}
-	a.cfg.StoragePath = path
+	a.cfg.StoragePath = cleanPath
 
 	// Return disk info immediately so the UI can show a storage bar.
-	info := service.GetDiskInfo(path)
+	info := service.GetDiskInfo(cleanPath)
 	return map[string]interface{}{
 		"success":    true,
-		"path":       path,
+		"path":       cleanPath,
 		"totalBytes": info.Total,
 		"freeBytes":  info.Free,
 		"usedBytes":  info.Used,
@@ -555,12 +555,26 @@ func (a *App) GetAppVersion() string {
 }
 
 const windowsStoreURL = "https://apps.microsoft.com/store/detail/9NPLKSMV3M6V?cid=DevShareMCLPCS"
+const windowsStoreAppURI = "ms-windows-store://pdp/?productid=9NPLKSMV3M6V"
 
 // OpenExternalURL opens a URL in the user's default system browser.
 func (a *App) OpenExternalURL(targetURL string) {
 	if a.ctx != nil && targetURL != "" {
 		wailsRuntime.BrowserOpenURL(a.ctx, targetURL)
 	}
+}
+
+// OpenStoreAndCloseForUpdate opens the Microsoft Store product page and cleanly exits
+// the connector so the Store can update the running MSIX package without file locks.
+func (a *App) OpenStoreAndCloseForUpdate() {
+	if a.ctx != nil {
+		wailsRuntime.BrowserOpenURL(a.ctx, windowsStoreAppURI)
+	}
+	go func() {
+		time.Sleep(800 * time.Millisecond)
+		a.shutdown(a.ctx)
+		os.Exit(0)
+	}()
 }
 
 // CheckForUpdates checks if a newer version of the connector application is available on the backend.

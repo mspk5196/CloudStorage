@@ -6,9 +6,9 @@ import { getWorkspaceMemberContext } from '../middleware/workspaceAuth.js';
 import { TaskModel } from '../models/TaskModel.js';
 import { DeviceModel } from '../models/DeviceModel.js';
 import { ACLModel } from '../models/ACLModel.js';
+import { createTempTransferPath } from '../utils/tempPaths.js';
 import path from 'path';
 import fs from 'fs';
-import os from 'os';
 import crypto from 'crypto';
 
 const MSPK_MAGIC = Buffer.from('MSPK');
@@ -369,7 +369,7 @@ export const downloadFile = async (req, res) => {
     const hasAccess = await ACLModel.checkFileInheritedAccess(file.id, file.folder_id || null, req.params.workspaceId, authUserId, userEmail, 'READ');
     if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: READ access required' });
 
-    const tempPath = path.join(os.tmpdir(), `cloudstorage_dl_${Date.now()}_${file.id}`);
+    const tempPath = createTempTransferPath('dl', file.id);
 
     let downloadName = file.file_name || 'download';
     if (file.file_extension) {
@@ -415,10 +415,16 @@ export const downloadFile = async (req, res) => {
             if (taskRow && taskRow.status === 'FAILED') {
               settled = true;
               clearInterval(interval);
+              const errMsg = taskRow.error_message || 'Host storage device failed to supply the requested file';
+              console.error(`[Download] Task #${taskId} failed for file #${file.id} (${file.relative_path}): ${errMsg}`);
+              const isMissing = /no such file|cannot find the file|not found|ENOENT/i.test(errMsg);
               if (!res.headersSent) {
-                res.status(502).json({
+                res.status(isMissing ? 404 : 424).json({
                   success: false,
-                  message: taskRow.error_message || 'Host storage device failed to supply the requested file',
+                  code: isMissing ? 'HOST_FILE_MISSING' : 'DEVICE_TRANSFER_FAILED',
+                  message: isMissing
+                    ? 'File is missing on the host storage device. Please verify the connector storage drive or re-upload the file.'
+                    : errMsg,
                 });
               }
               return;
@@ -429,6 +435,7 @@ export const downloadFile = async (req, res) => {
         if (attempts > 160) {
           settled = true;
           clearInterval(interval);
+          console.error(`[Download] Task #${taskId} timed out after 80s waiting for file #${file.id} (${file.relative_path})`);
           if (taskId && fileDeviceId) {
             TaskModel.updateStatus(taskId, fileDeviceId, 'FAILED', 'Device timed out uploading file').catch(() => {});
           }
@@ -721,13 +728,15 @@ export const renameFile = async (req, res) => {
     const hasAccess = await ACLModel.checkFileInheritedAccess(file.id, file.folder_id || null, req.params.workspaceId, authUserId, userEmail, 'WRITE');
     if (!hasAccess) return res.status(403).json({ success: false, message: 'Permission denied: WRITE access required' });
 
-    await FileModel.rename(file.id, req.params.workspaceId, name);
+    const renamed = await FileModel.rename(file.id, req.params.workspaceId, name);
 
-    await TaskModel.create({
-      deviceId: file.device_id,
-      action: 'RENAME_FILE',
-      payload: { oldPath: file.relative_path, newName: name }
-    });
+    if (file.device_id && renamed?.oldPath && renamed?.newPath && renamed.oldPath !== renamed.newPath) {
+      await TaskModel.create({
+        deviceId: file.device_id,
+        action: 'MOVE_FILE',
+        payload: { oldPath: renamed.oldPath, newPath: renamed.newPath }
+      });
+    }
 
     return res.json({ success: true, message: 'File renamed' });
   } catch (err) {
@@ -826,7 +835,14 @@ export const moveFile = async (req, res) => {
       if (!targetHasAccess) return res.status(403).json({ success: false, message: 'Permission denied on destination folder' });
     }
 
-    await FileModel.move(req.params.fileId, req.params.workspaceId, targetFolderId || null);
+    const moved = await FileModel.move(req.params.fileId, req.params.workspaceId, targetFolderId || null);
+    if (moved?.deviceId && moved.oldPath && moved.newPath && moved.oldPath !== moved.newPath) {
+      await TaskModel.create({
+        deviceId: moved.deviceId,
+        action: 'MOVE_FILE',
+        payload: { oldPath: moved.oldPath, newPath: moved.newPath },
+      }).catch((e) => console.error('Failed to queue MOVE_FILE task:', e));
+    }
     return res.json({ success: true, message: 'File moved successfully' });
   } catch (err) {
     return res.status(err.status || 500).json({ success: false, message: err.message });
@@ -851,8 +867,15 @@ export const copyFile = async (req, res) => {
       if (!targetHasAccess) return res.status(403).json({ success: false, message: 'Permission denied on destination folder' });
     }
 
-    const newFileId = await FileModel.copy(req.params.fileId, req.params.workspaceId, targetFolderId || null, authUserId);
-    return res.json({ success: true, message: 'File copied successfully', newFileId });
+    const copied = await FileModel.copy(req.params.fileId, req.params.workspaceId, targetFolderId || null, authUserId);
+    if (copied?.deviceId && copied.oldPath && copied.newPath) {
+      await TaskModel.create({
+        deviceId: copied.deviceId,
+        action: 'COPY_FILE',
+        payload: { oldPath: copied.oldPath, newPath: copied.newPath },
+      }).catch((e) => console.error('Failed to queue COPY_FILE task:', e));
+    }
+    return res.json({ success: true, message: 'File copied successfully', newFileId: copied?.newFileId });
   } catch (err) {
     return res.status(err.status || 500).json({ success: false, message: err.message });
   }

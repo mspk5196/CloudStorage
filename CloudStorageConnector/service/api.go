@@ -470,9 +470,12 @@ func (c *APIClient) GetTasks(deviceToken string) ([]DeviceTask, error) {
 	return result.Tasks, nil
 }
 
-// CompleteTask marks a task as COMPLETED or FAILED.
-func (c *APIClient) CompleteTask(deviceToken string, taskID int, status string) error {
+// CompleteTask marks a task as COMPLETED or FAILED, optionally including an error reason.
+func (c *APIClient) CompleteTask(deviceToken string, taskID int, status string, errorMsg string) error {
 	payload := map[string]string{"status": status}
+	if errorMsg != "" {
+		payload["errorMessage"] = errorMsg
+	}
 	data, _ := json.Marshal(payload)
 
 	req, err := http.NewRequest("POST", fmt.Sprintf("%s/api/devices/tasks/%d/complete", c.baseURL, taskID), bytes.NewReader(data))
@@ -487,11 +490,16 @@ func (c *APIClient) CompleteTask(deviceToken string, taskID int, status string) 
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return fmt.Errorf("complete task failed (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(b)))
+	}
 	return nil
 }
 
 // GetEncryptedDiskPath returns the obfuscated/encrypted disk path for a given logical relative path.
 func GetEncryptedDiskPath(storageRoot string, relPath string) string {
+	storageRoot = NormalizeStoragePath(storageRoot)
 	cleanRel := strings.ReplaceAll(relPath, "\\", "/")
 	cleanRel = strings.TrimPrefix(cleanRel, "/")
 
@@ -505,6 +513,7 @@ func GetEncryptedDiskPath(storageRoot string, relPath string) string {
 // GetDiskPath returns the physical file path for a logical relative path.
 // It checks for obfuscated path first; if not found, checks raw path (and migrates it).
 func GetDiskPath(storageRoot string, relPath string) string {
+	storageRoot = NormalizeStoragePath(storageRoot)
 	encPath := GetEncryptedDiskPath(storageRoot, relPath)
 	if _, err := os.Stat(encPath); err == nil {
 		return encPath
@@ -599,7 +608,7 @@ func EncryptFileInPlace(filePath string) error {
 
 // DownloadTaskFile downloads a file from the backend temp storage and ENCRYPTS it onto the local physical drive.
 func (c *APIClient) DownloadTaskFile(deviceToken string, taskID int, tempPath string, localPath string) error {
-	reqURL := fmt.Sprintf("%s/api/devices/tasks/%d/download?tempPath=%s", c.baseURL, taskID, tempPath)
+	reqURL := fmt.Sprintf("%s/api/devices/tasks/%d/download?tempPath=%s", c.baseURL, taskID, url.QueryEscape(tempPath))
 	req, err := http.NewRequest("GET", reqURL, nil)
 	if err != nil {
 		return err
@@ -613,7 +622,8 @@ func (c *APIClient) DownloadTaskFile(deviceToken string, taskID int, tempPath st
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("download failed with status %d", resp.StatusCode)
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return fmt.Errorf("download failed with status %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
 	}
 
 	// Ensure directory exists
@@ -755,7 +765,8 @@ func (c *APIClient) UploadTaskFile(deviceToken string, taskID int, localPath str
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 400 {
-		return fmt.Errorf("upload failed with status %d", resp.StatusCode)
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return fmt.Errorf("upload failed with status %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
 	}
 	return nil
 }

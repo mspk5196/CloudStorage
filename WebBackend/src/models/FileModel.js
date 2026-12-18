@@ -1,5 +1,6 @@
 import pool from '../config/db.js';
 import { v4 as uuidv4 } from 'uuid';
+import path from 'path';
 import { FolderModel } from './FolderModel.js';
 
 export const FileModel = {
@@ -463,6 +464,39 @@ export const FileModel = {
     return file || null;
   },
 
+  /** Rename a file and keep its relative_path in sync */
+  async rename(fileId, workspaceId, newName) {
+    const trimmed = String(newName || '').trim();
+    if (!trimmed) throw new Error('Name is required.');
+
+    const { rows: [file] } = await pool.query(
+      "SELECT id, folder_id, file_name, relative_path, device_id FROM files WHERE id = $1 AND workspace_id = $2 AND status != 'DELETED'",
+      [fileId, workspaceId]
+    );
+    if (!file) throw new Error('File not found.');
+
+    let newRelPath = trimmed;
+    if (file.folder_id) {
+      const folderRelPath = await FolderModel.getRelativePath(file.folder_id);
+      if (folderRelPath) {
+        newRelPath = `${folderRelPath}/${trimmed}`;
+      }
+    } else if (file.relative_path && file.relative_path.includes('/')) {
+      const dir = file.relative_path.slice(0, file.relative_path.lastIndexOf('/'));
+      if (dir) newRelPath = `${dir}/${trimmed}`;
+    }
+
+    const ext = path.extname(trimmed) || null;
+    await pool.query(
+      `UPDATE files
+       SET file_name = $1, file_extension = $2, relative_path = $3, updated_at = CURRENT_TIMESTAMP
+       WHERE id = $4 AND workspace_id = $5`,
+      [trimmed, ext, newRelPath, fileId, workspaceId]
+    );
+
+    return { oldPath: file.relative_path, newPath: newRelPath, deviceId: file.device_id };
+  },
+
   /** Move a file to targetFolderId */
   async move(fileId, workspaceId, targetFolderId) {
     const { rows: [file] } = await pool.query(
@@ -480,9 +514,9 @@ export const FileModel = {
     }
 
     const result = await pool.query(`
-      UPDATE files SET folder_id = $1, relative_path = $2 WHERE id = $3 AND workspace_id = $4
+      UPDATE files SET folder_id = $1, relative_path = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $3 AND workspace_id = $4
     `, [targetFolderId || null, newRelPath, fileId, workspaceId]);
-    return result.rowCount > 0;
+    return result.rowCount > 0 ? { oldPath: file.relative_path, newPath: newRelPath, deviceId: file.device_id } : null;
   },
 
   /** Copy a file into targetFolderId */
@@ -499,7 +533,7 @@ export const FileModel = {
       [workspaceId, targetFolderId || null, targetFileName]
     );
     if (existing.length > 0) {
-      const extDot = file.file_extension ? `.${file.file_extension}` : '';
+      const extDot = file.file_extension ? `.${file.file_extension.replace(/^\./, '')}` : '';
       const baseName = (extDot && file.file_name.endsWith(extDot)) ? file.file_name.slice(0, -extDot.length) : file.file_name;
       targetFileName = `${baseName} (Copy)${extDot}`;
     }
@@ -517,6 +551,6 @@ export const FileModel = {
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'ACTIVE', $10) RETURNING id
     `, [workspaceId, file.device_id || null, targetFolderId || null, targetFileName, file.file_extension, file.mime_type, file.file_size, file.file_hash, newRelPath, createdBy]);
 
-    return result.rows[0].id;
+    return { newFileId: result.rows[0].id, oldPath: file.relative_path, newPath: newRelPath, deviceId: file.device_id };
   }
 };

@@ -26,6 +26,7 @@ func main() {
 	InitAppVersionFromWails(embeddedWailsJSON)
 	service.LoadEnvDefaults(embeddedEnv)
 	ignoreSighup()
+	registerApplicationRestart()
 	if err := ensureSingleInstance(); err != nil {
 		println("Another instance of MyStor Connector is already running. Please close it first.")
 		os.Exit(0)

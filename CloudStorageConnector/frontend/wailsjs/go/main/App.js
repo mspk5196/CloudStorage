@@ -50,6 +50,10 @@ export function OpenExternalURL(arg1) {
   return window['go']['main']['App']['OpenExternalURL'](arg1);
 }
 
+export function OpenStoreAndCloseForUpdate() {
+  return window['go']['main']['App']['OpenStoreAndCloseForUpdate']();
+}
+
 export function RegisterDevice(arg1, arg2, arg3) {
   return window['go']['main']['App']['RegisterDevice'](arg1, arg2, arg3);
 }

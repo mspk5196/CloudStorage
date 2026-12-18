@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Login, StartGoogleOAuth, GetWorkspaces, RegisterDevice, GetConnectionState, GetHostname, GetDefaultStoragePath, SetStoragePath, Disconnect, GetDiskInfo, CheckForUpdates, ApplyUpdate, OpenExternalURL } from '../wailsjs/go/main/App';
+import { Login, StartGoogleOAuth, GetWorkspaces, RegisterDevice, GetConnectionState, GetHostname, GetDefaultStoragePath, SetStoragePath, Disconnect, GetDiskInfo, CheckForUpdates, ApplyUpdate, OpenExternalURL, OpenStoreAndCloseForUpdate } from '../wailsjs/go/main/App';
 import mystorLogo from './assets/images/mystor-logo.png';
 import './App.css';
 
@@ -404,9 +404,9 @@ export default function App() {
                       type="button"
                       className="btn btn-primary"
                       style={{ padding: '6px 14px', fontSize: '0.75rem', width: 'auto' }}
-                      onClick={() => OpenExternalURL(updateInfo.storeUrl || 'https://apps.microsoft.com/store/detail/9NPLKSMV3M6V?cid=DevShareMCLPCS')}
+                      onClick={() => OpenStoreAndCloseForUpdate()}
                     >
-                      Open Microsoft Store
+                      Close &amp; Update in Microsoft Store
                     </button>
                   ) : (
                     <>

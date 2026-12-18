@@ -3,11 +3,11 @@ import { FolderModel } from '../models/FolderModel.js';
 import { TaskModel } from '../models/TaskModel.js';
 import { DeviceModel } from '../models/DeviceModel.js';
 import { ACLModel } from '../models/ACLModel.js';
+import { createTempTransferPath } from '../utils/tempPaths.js';
 import pool from '../config/db.js';
 import * as archiverModule from 'archiver';
 import path from 'path';
 import fs from 'fs';
-import os from 'os';
 import crypto from 'crypto';
 
 function createZipArchive(options = { zlib: { level: 5 } }) {
@@ -152,8 +152,17 @@ export const renameFolder = async (req, res) => {
 
     const { name } = req.body;
     if (!name?.trim()) return res.status(400).json({ success: false, message: 'name is required' });
-    const ok = await FolderModel.rename(req.params.folderId, req.params.workspaceId, name);
-    if (!ok) return res.status(404).json({ success: false, message: 'Folder not found' });
+    const moves = await FolderModel.rename(req.params.folderId, req.params.workspaceId, name);
+    if (!moves) return res.status(404).json({ success: false, message: 'Folder not found' });
+    for (const mv of moves) {
+      if (mv.deviceId) {
+        await TaskModel.create({
+          deviceId: mv.deviceId,
+          action: 'MOVE_FILE',
+          payload: { oldPath: mv.oldPath, newPath: mv.newPath },
+        }).catch((e) => console.error('Failed to queue MOVE_FILE task on folder rename:', e));
+      }
+    }
     return res.json({ success: true, message: 'Folder renamed' });
   } catch (err) {
     return res.status(err.status || 500).json({ success: false, message: err.message });
@@ -220,7 +229,16 @@ export const moveFolder = async (req, res) => {
       if (!targetHasAccess) return res.status(403).json({ success: false, message: 'Permission denied on destination folder' });
     }
 
-    await FolderModel.move(req.params.folderId, req.params.workspaceId, targetFolderId || null);
+    const moves = await FolderModel.move(req.params.folderId, req.params.workspaceId, targetFolderId || null);
+    for (const mv of moves || []) {
+      if (mv.deviceId) {
+        await TaskModel.create({
+          deviceId: mv.deviceId,
+          action: 'MOVE_FILE',
+          payload: { oldPath: mv.oldPath, newPath: mv.newPath },
+        }).catch((e) => console.error('Failed to queue MOVE_FILE task on folder move:', e));
+      }
+    }
     return res.json({ success: true, message: 'Folder moved successfully' });
   } catch (err) {
     return res.status(err.status || 500).json({ success: false, message: err.message });
@@ -242,7 +260,16 @@ export const copyFolder = async (req, res) => {
       if (!targetHasAccess) return res.status(403).json({ success: false, message: 'Permission denied on destination folder' });
     }
 
-    const newFolderId = await FolderModel.copy(req.params.folderId, req.params.workspaceId, targetFolderId || null, authUserId);
+    const { newFolderId, fileCopies } = await FolderModel.copy(req.params.folderId, req.params.workspaceId, targetFolderId || null, authUserId);
+    for (const cp of fileCopies || []) {
+      if (cp.deviceId) {
+        await TaskModel.create({
+          deviceId: cp.deviceId,
+          action: 'COPY_FILE',
+          payload: { oldPath: cp.oldPath, newPath: cp.newPath },
+        }).catch((e) => console.error('Failed to queue COPY_FILE task on folder copy:', e));
+      }
+    }
     return res.json({ success: true, message: 'Folder copied successfully', newFolderId });
   } catch (err) {
     return res.status(err.status || 500).json({ success: false, message: err.message });
@@ -354,7 +381,7 @@ export const downloadFolder = async (req, res) => {
     }
 
     for (const file of files) {
-      const tempPath = path.join(os.tmpdir(), `cloudstorage_folder_zip_${Date.now()}_${file.id}`);
+      const tempPath = createTempTransferPath('folder_zip', file.id);
       createdTempPaths.push(tempPath);
 
       let taskId = null;
@@ -377,6 +404,10 @@ export const downloadFolder = async (req, res) => {
           if (fs.existsSync(tempPath)) {
             ready = true;
             break;
+          }
+          if (attempts % 4 === 3 && taskId) {
+            const tr = await TaskModel.getById(taskId).catch(() => null);
+            if (tr?.status === 'FAILED') break;
           }
           await new Promise(r => setTimeout(r, 500));
           attempts++;
@@ -511,7 +542,7 @@ export const downloadBatch = async (req, res) => {
     archive.pipe(res);
 
     for (const file of allFiles) {
-      const tempPath = path.join(os.tmpdir(), `cloudstorage_batch_zip_${Date.now()}_${file.id}`);
+      const tempPath = createTempTransferPath('batch_zip', file.id);
       createdTempPaths.push(tempPath);
 
       let taskId = null;
@@ -533,6 +564,10 @@ export const downloadBatch = async (req, res) => {
           if (fs.existsSync(tempPath)) {
             ready = true;
             break;
+          }
+          if (attempts % 4 === 3 && taskId) {
+            const tr = await TaskModel.getById(taskId).catch(() => null);
+            if (tr?.status === 'FAILED') break;
           }
           await new Promise(r => setTimeout(r, 500));
           attempts++;

@@ -113,6 +113,16 @@ api.interceptors.response.use(
       }
     }
 
+    if (error.response?.data instanceof Blob) {
+      try {
+        const text = await error.response.data.text();
+        const parsed = JSON.parse(text);
+        if (parsed && typeof parsed === 'object') {
+          error.response.data = parsed;
+        }
+      } catch (_) {}
+    }
+
     return Promise.reject(error);
   }
 );
