@@ -626,7 +626,18 @@ sudo dpkg -i MyStorConnector.deb&#10;sudo apt-get install -f
                         <p className="text-[0.875rem] text-secondary whitespace-pre-wrap leading-relaxed m-0">
                           {rel.release_notes || (isAndroid ? 'Mobile app updates and performance improvements.' : 'Physical storage encryption at rest, streaming decryption, and automatic partition indexing.')}
                         </p>
-                        {rel.download_url && (
+                        {(selectedPlatform === 'windows' || (rel.os_type || '').toLowerCase() === 'windows') ? (
+                          <div>
+                            <a
+                              href={WINDOWS_STORE_URL}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-[0.875rem] font-semibold text-accent-text hover:underline inline-flex items-center gap-1 no-underline"
+                            >
+                              Get on Microsoft Store →
+                            </a>
+                          </div>
+                        ) : rel.download_url ? (
                           <div>
                             <a
                               href={rel.download_url}
@@ -634,10 +645,10 @@ sudo dpkg -i MyStorConnector.deb&#10;sudo apt-get install -f
                               rel="noopener noreferrer"
                               className="text-[0.875rem] font-semibold text-accent-text hover:underline inline-flex items-center gap-1 no-underline"
                             >
-                              Download / Store Link →
+                              Download →
                             </a>
                           </div>
-                        )}
+                        ) : null}
                         {rel.checksum_sha256 && (
                           <div className="text-[0.75rem] font-mono text-muted truncate">
                             SHA-256: {rel.checksum_sha256}

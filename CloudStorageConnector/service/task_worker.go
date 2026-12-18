@@ -27,7 +27,7 @@ func NewTaskWorker(api *APIClient, deviceToken string, storageRoot string, onTas
 
 func (w *TaskWorker) Start() {
 	go func() {
-		ticker := time.NewTicker(5 * time.Second)
+		ticker := time.NewTicker(2 * time.Second)
 		defer ticker.Stop()
 
 		for {

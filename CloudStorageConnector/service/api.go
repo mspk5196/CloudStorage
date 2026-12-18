@@ -710,13 +710,24 @@ func (c *APIClient) UploadTaskFile(deviceToken string, taskID int, localPath str
 		return err
 	}
 
-	// We wrap decReader to track progress during streaming
+	// Throttle progress updates so we don't fire hundreds of blocking HTTP PATCHes per file
+	lastPct := -1
+	lastReport := time.Time{}
 	reader := &ProgressReader{
 		Reader: decReader,
 		Total:  totalBytes,
 		OnProgress: func(transferred int64) {
+			if totalBytes <= 0 {
+				return
+			}
 			pct := int((float64(transferred) / float64(totalBytes)) * 100)
-			_ = c.UpdateTaskProgress(deviceToken, taskID, int64(pct), transferred, totalBytes)
+			if pct >= 100 || (pct-lastPct >= 10 && time.Since(lastReport) >= time.Second) {
+				lastPct = pct
+				lastReport = time.Now()
+				go func(p int64, t int64) {
+					_ = c.UpdateTaskProgress(deviceToken, taskID, p, t, totalBytes)
+				}(int64(pct), transferred)
+			}
 		},
 	}
 

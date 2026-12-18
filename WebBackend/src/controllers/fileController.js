@@ -409,7 +409,7 @@ export const downloadFile = async (req, res) => {
         sendDecryptedOrRawFile(tempPath, downloadName, file.mime_type, res, isInline);
       } else {
         attempts++;
-        if (attempts > 60) {
+        if (attempts > 240) {
           settled = true;
           clearInterval(interval);
           if (taskId && fileDeviceId) {
