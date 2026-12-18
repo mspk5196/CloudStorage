@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 
@@ -553,6 +554,15 @@ func (a *App) GetAppVersion() string {
 	return AppVersion
 }
 
+const windowsStoreURL = "https://apps.microsoft.com/store/detail/9NPLKSMV3M6V?cid=DevShareMCLPCS"
+
+// OpenExternalURL opens a URL in the user's default system browser.
+func (a *App) OpenExternalURL(targetURL string) {
+	if a.ctx != nil && targetURL != "" {
+		wailsRuntime.BrowserOpenURL(a.ctx, targetURL)
+	}
+}
+
 // CheckForUpdates checks if a newer version of the connector application is available on the backend.
 func (a *App) CheckForUpdates() map[string]interface{} {
 	res, err := a.api.CheckForUpdates(AppVersion)
@@ -562,6 +572,10 @@ func (a *App) CheckForUpdates() map[string]interface{} {
 			"error":   err.Error(),
 		}
 	}
+	osType := res.OSType
+	if osType == "" {
+		osType = runtime.GOOS
+	}
 	return map[string]interface{}{
 		"success":         true,
 		"updateAvailable": res.UpdateAvailable,
@@ -569,7 +583,8 @@ func (a *App) CheckForUpdates() map[string]interface{} {
 		"latestVersion":   res.LatestVersion,
 		"releaseNotes":    res.ReleaseNotes,
 		"downloadUrl":     res.DownloadURL,
-		"osType":          res.OSType,
+		"osType":          osType,
+		"storeUrl":        windowsStoreURL,
 		"packageType":     res.PackageType,
 		"checksumSha256":  res.ChecksumSHA256,
 		"mandatory":       res.Mandatory,

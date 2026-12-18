@@ -53,8 +53,17 @@ export const uploadTaskFile = async (req, res) => {
       return res.status(400).json({ success: false, message: 'File and tempPath required' });
     }
     
-    // Move uploaded file to the requested temp path
-    fs.renameSync(req.file.path, tempPath);
+    // Move uploaded file to the requested temp path (handle cross-device EXDEV safely)
+    try {
+      fs.renameSync(req.file.path, tempPath);
+    } catch (renameErr) {
+      if (renameErr.code === 'EXDEV') {
+        fs.copyFileSync(req.file.path, tempPath);
+        fs.unlinkSync(req.file.path);
+      } else {
+        throw renameErr;
+      }
+    }
 
     // Mark task as completed
     await TaskModel.updateStatus(req.params.id, req.device.id, 'COMPLETED').catch(() => {});
