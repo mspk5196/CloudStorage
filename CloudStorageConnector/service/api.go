@@ -22,9 +22,10 @@ import (
 
 // APIClient handles all HTTP communication with the MSPK Cloud backend.
 type APIClient struct {
-	baseURL   string
-	userToken string
-	client    *http.Client
+	baseURL        string
+	userToken      string
+	client         *http.Client
+	transferClient *http.Client
 }
 
 // NewAPIClient creates a new API client for the given backend URL.
@@ -33,6 +34,9 @@ func NewAPIClient(baseURL string) *APIClient {
 		baseURL: baseURL,
 		client: &http.Client{
 			Timeout: 15 * time.Second,
+		},
+		transferClient: &http.Client{
+			Timeout: 10 * time.Minute,
 		},
 	}
 }
@@ -602,7 +606,7 @@ func (c *APIClient) DownloadTaskFile(deviceToken string, taskID int, tempPath st
 	}
 	req.Header.Set("Authorization", "Device "+deviceToken)
 
-	resp, err := c.client.Do(req)
+	resp, err := c.transferClient.Do(req)
 	if err != nil {
 		return err
 	}
@@ -744,7 +748,7 @@ func (c *APIClient) UploadTaskFile(deviceToken string, taskID int, localPath str
 	req.Header.Set("Authorization", "Device "+deviceToken)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 
-	resp, err := c.client.Do(req)
+	resp, err := c.transferClient.Do(req)
 	if err != nil {
 		return err
 	}

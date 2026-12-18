@@ -25,6 +25,14 @@ export const TaskModel = {
     return rows.map(r => ({ ...r, id: Number(r.id), payload: typeof r.payload === 'string' ? JSON.parse(r.payload) : r.payload }));
   },
 
+  async getById(taskId) {
+    const { rows: [row] } = await pool.query(
+      'SELECT id, status, error_message FROM device_tasks WHERE id = $1',
+      [taskId]
+    );
+    return row || null;
+  },
+
   async updateStatus(taskId, deviceId, status, errorMessage = null) {
     const isCompleted = status === 'COMPLETED' || status === 'FAILED';
     const result = await pool.query(`

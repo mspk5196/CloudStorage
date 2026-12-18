@@ -396,7 +396,7 @@ export const downloadFile = async (req, res) => {
 
     let attempts = 0;
     let settled = false;
-    const interval = setInterval(() => {
+    const interval = setInterval(async () => {
       if (settled) return;
       if (fs.existsSync(tempPath)) {
         settled = true;
@@ -409,7 +409,24 @@ export const downloadFile = async (req, res) => {
         sendDecryptedOrRawFile(tempPath, downloadName, file.mime_type, res, isInline);
       } else {
         attempts++;
-        if (attempts > 240) {
+        if (attempts % 4 === 0 && taskId) {
+          try {
+            const taskRow = await TaskModel.getById(taskId);
+            if (taskRow && taskRow.status === 'FAILED') {
+              settled = true;
+              clearInterval(interval);
+              if (!res.headersSent) {
+                res.status(502).json({
+                  success: false,
+                  message: taskRow.error_message || 'Host storage device failed to supply the requested file',
+                });
+              }
+              return;
+            }
+          } catch (_) {}
+        }
+        // Stay under Cloudflare's 100s timeout (160 * 500ms = 80s) so Express sends CORS headers
+        if (attempts > 160) {
           settled = true;
           clearInterval(interval);
           if (taskId && fileDeviceId) {
