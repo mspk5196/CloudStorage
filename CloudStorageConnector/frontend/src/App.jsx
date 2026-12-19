@@ -390,6 +390,12 @@ export default function App() {
             <h2 className="screen-title">Connected</h2>
             <p className="screen-sub">Your device is online and sending heartbeats.</p>
 
+            {connState?.storageError && (
+              <div style={{ margin: '8px 0 12px', padding: '10px 12px', background: 'rgba(239,68,68,0.14)', border: '1px solid rgba(239,68,68,0.35)', borderRadius: 10, textAlign: 'left', width: '100%', fontSize: '0.78rem', color: '#fca5a5' }}>
+                <strong>Storage write error:</strong> {connState.storageError}. Uploads to this drive will fail until Windows write permission is granted or you Disconnect and choose another writable drive.
+              </div>
+            )}
+
             {updateInfo?.updateAvailable && (
               <div style={{ margin: '12px 0 16px', padding: '12px 14px', background: 'rgba(59,130,246,0.12)', border: '1px solid rgba(59,130,246,0.3)', borderRadius: 10, textAlign: 'left', width: '100%' }}>
                 <div style={{ fontWeight: 700, fontSize: '0.85rem', color: '#60a5fa', marginBottom: 4 }}>

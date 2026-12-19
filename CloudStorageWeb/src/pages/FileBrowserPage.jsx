@@ -10,6 +10,7 @@ import { devicesApi } from '../api/devices.js';
 import FolderPickerModal from '../components/FolderPickerModal.jsx';
 import FileViewerModal, { isViewableFile, getMimeTypeFromExt } from '../components/FileViewerModal.jsx';
 import ShareAccessModal from '../components/ShareAccessModal.jsx';
+import { WINDOWS_STORE_URL, detectClientOs } from '../utils/connectorLinks.js';
 import {
   Card,
   Button,
@@ -1303,14 +1304,31 @@ export default function FileBrowserPage() {
               >
                 <RefreshIcon /> Refresh
               </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => navigate('/releases')}
-              >
-                Download Connector
-              </Button>
+              {detectClientOs() === 'windows' ? (
+                <a
+                  href={WINDOWS_STORE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="no-underline"
+                >
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                  >
+                    Download Connector
+                  </Button>
+                </a>
+              ) : (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => navigate('/releases')}
+                >
+                  Download Connector
+                </Button>
+              )}
               <IconButton
                 label="Dismiss notice"
                 size="sm"

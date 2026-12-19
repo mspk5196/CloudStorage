@@ -82,8 +82,8 @@ func (s *IndexerService) scanAndPush() {
 		}
 		nameUpper := strings.ToUpper(info.Name())
 		if info.IsDir() {
-			// Skip entering system/recycle bin/hidden directories
-			if strings.HasPrefix(nameUpper, "$") || nameUpper == "SYSTEM VOLUME INFORMATION" || info.Name() == ".git" {
+			// Skip entering system/recycle bin/hidden/internal vault directories
+			if strings.HasPrefix(nameUpper, "$") || nameUpper == "SYSTEM VOLUME INFORMATION" || info.Name() == ".git" || info.Name() == "MyStorData" {
 				return filepath.SkipDir
 			}
 			return nil
@@ -105,7 +105,7 @@ func (s *IndexerService) scanAndPush() {
 		relPath = strings.ReplaceAll(relPath, "\\", "/")
 
 		// Target obfuscated encrypted file location on disk
-		targetDiskPath := GetEncryptedDiskPath(s.storageRoot, relPath)
+		targetDiskPath := GetWritableEncryptedDiskPath(s.storageRoot, relPath)
 
 		// If this is a new unencrypted file dropped directly into storageRoot by the user,
 		// encrypt it into targetDiskPath (enc_*.dat) and remove the plain unencrypted file.

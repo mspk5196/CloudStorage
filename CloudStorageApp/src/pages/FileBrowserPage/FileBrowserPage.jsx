@@ -21,6 +21,7 @@ import { getAuthToken } from '../../services/api';
 import { nativeFileService } from '../../services/nativeFileService';
 import { API_URL } from '../../utils/env';
 import { useTheme } from '../../context/ThemeContext';
+import { useTransfers } from '../../context/TransferContext';
 import { hasCapability, isWorkspaceOwner } from '../../utils/permissions';
 import { getStyles } from './FileBrowserPage.styles';
 import FolderPickerModal from '../../components/FolderPickerModal';
@@ -99,8 +100,7 @@ export default function FileBrowserPage({ route, navigation }) {
     const [createFolderVisible, setCreateFolderVisible] = useState(false);
     const [uploadFileVisible, setUploadFileVisible] = useState(false);
     const [renameTarget, setRenameTarget] = useState(null);
-    const [activeDownload, setActiveDownload] = useState(null); // { downloadId, name }
-    const downloadTimerRef = useRef(null);
+    const { trackNativeDownload } = useTransfers();
 
     const { themeColors } = useTheme();
     const styles = getStyles(themeColors);
@@ -241,26 +241,6 @@ export default function FileBrowserPage({ route, navigation }) {
         performDownload(file);
     };
 
-    const trackActiveDownload = (downloadId, name) => {
-        if (!downloadId) return;
-        if (downloadTimerRef.current) clearTimeout(downloadTimerRef.current);
-        setActiveDownload({ downloadId, name });
-        // Auto-dismiss floating banner after 30s as Android notification manages background progress
-        downloadTimerRef.current = setTimeout(() => {
-            setActiveDownload(null);
-            downloadTimerRef.current = null;
-        }, 30000);
-    };
-
-    const handleCancelActiveDownload = async () => {
-        if (!activeDownload) return;
-        const { downloadId, name } = activeDownload;
-        if (downloadTimerRef.current) clearTimeout(downloadTimerRef.current);
-        setActiveDownload(null);
-        await nativeFileService.cancelDownload(downloadId);
-        Alert.alert('Download Cancelled', `Download of "${name}" was cancelled.`);
-    };
-
     const performDownload = async (file) => {
         try {
             const token = await getAuthToken();
@@ -270,7 +250,11 @@ export default function FileBrowserPage({ route, navigation }) {
                 workspaceName: selectedWorkspace?.name,
             });
             if (res?.downloadId) {
-                trackActiveDownload(res.downloadId, file.name);
+                trackNativeDownload({
+                    downloadId: res.downloadId,
+                    name: file.name,
+                    totalBytes: file.rawSize || 0,
+                });
             }
         } catch (e) {
             Alert.alert('Download Error', e.message || 'Could not start download');
@@ -290,7 +274,11 @@ export default function FileBrowserPage({ route, navigation }) {
         try {
             const res = await fileService.downloadFolder(selectedWorkspace.id, folder.id, folder.name);
             if (res?.downloadId) {
-                trackActiveDownload(res.downloadId, `${folder.name}.zip`);
+                trackNativeDownload({
+                    downloadId: res.downloadId,
+                    name: `${folder.name}.zip`,
+                    totalBytes: 0,
+                });
             }
         } catch (e) {
             Alert.alert('Download Error', e.message || 'Could not download folder as zip');
@@ -313,19 +301,28 @@ export default function FileBrowserPage({ route, navigation }) {
 
         try {
             let res;
+            let zipName = 'Archive.zip';
             if (selectedItems.length === 1 && selectedItems[0].isFolder) {
+                zipName = `${selectedItems[0].name}.zip`;
                 res = await fileService.downloadFolder(selectedWorkspace.id, selectedItems[0].id, selectedItems[0].name);
             } else if (selectedItems.length === 1 && !selectedItems[0].isFolder) {
-                res = await performDownload(selectedItems[0]);
+                await performDownload(selectedItems[0]);
+                setSelectionMode(false);
+                setSelectedIds(new Set());
+                return;
             } else {
                 const fileIds = selectedItems.filter(i => !i.isFolder).map(i => i.id);
                 const folderIds = selectedItems.filter(i => i.isFolder).map(i => i.id);
                 const currentName = currentFolder?.name || selectedWorkspace.name || 'files';
-                const zipName = `${currentName.replace(/[^a-zA-Z0-9_-]/g, '_')}_archive.zip`;
+                zipName = `${currentName.replace(/[^a-zA-Z0-9_-]/g, '_')}_archive.zip`;
                 res = await fileService.downloadBatch(selectedWorkspace.id, fileIds, folderIds, zipName);
             }
             if (res?.downloadId) {
-                trackActiveDownload(res.downloadId, 'Archive.zip');
+                trackNativeDownload({
+                    downloadId: res.downloadId,
+                    name: zipName,
+                    totalBytes: 0,
+                });
             }
             setSelectionMode(false);
             setSelectedIds(new Set());
@@ -390,15 +387,16 @@ export default function FileBrowserPage({ route, navigation }) {
         setUploadFileVisible(true);
     }, [selectedWorkspace, canUpload, hasOnlineDevice]);
 
-    const handleConfirmUploadFile = async (uploadList, abortSignal) => {
+    const handleConfirmUploadFile = async (uploadList, onProgress, abortSignal) => {
         if (!selectedWorkspace?.id) return;
         const hasRelativeFolders = uploadList.some((f) => f.relativePath && f.relativePath.includes('/'));
         if (!hasRelativeFolders) {
-            await fileService.uploadFiles(selectedWorkspace.id, uploadList, currentFolderId, null, abortSignal);
+            await fileService.uploadFiles(selectedWorkspace.id, uploadList, currentFolderId, null, abortSignal, onProgress);
             loadFiles();
             return;
         }
 
+        const totalUploadBytes = uploadList.reduce((acc, f) => acc + (f.size || 0), 0);
         const folderIdMap = { '': currentFolderId || null };
         const dirSet = new Set();
         for (const f of uploadList) {
@@ -434,17 +432,31 @@ export default function FileBrowserPage({ route, navigation }) {
             grouped.get(dirPath).push(f);
         }
 
+        let completedBytes = 0;
         for (const [dirPath, dirFiles] of grouped.entries()) {
             const targetFolderId = folderIdMap[dirPath] ?? currentFolderId ?? null;
             for (let i = 0; i < dirFiles.length; i += 50) {
                 if (abortSignal?.aborted) throw new Error('AbortError');
+                const chunk = dirFiles.slice(i, i + 50);
+                const chunkSize = chunk.reduce((acc, f) => acc + (f.size || 0), 0);
                 await fileService.uploadFiles(
                     selectedWorkspace.id,
-                    dirFiles.slice(i, i + 50),
+                    chunk,
                     targetFolderId,
                     null,
-                    abortSignal
+                    abortSignal,
+                    (loaded, total) => {
+                        if (onProgress) {
+                            const chunkTarget = chunkSize > 0 ? chunkSize : (total || 0);
+                            const clampedLoaded = chunkTarget > 0 ? Math.min(loaded, chunkTarget) : loaded;
+                            onProgress(completedBytes + clampedLoaded, totalUploadBytes);
+                        }
+                    }
                 );
+                completedBytes += chunkSize;
+                if (onProgress) {
+                    onProgress(completedBytes, totalUploadBytes);
+                }
             }
         }
         loadFiles();
@@ -1200,59 +1212,6 @@ export default function FileBrowserPage({ route, navigation }) {
                 onConfirm={handleConfirmUploadFile}
                 themeColors={themeColors}
             />
-
-            {/* Active In-Progress Download Banner with Cancel Option */}
-            {activeDownload && (
-                <View style={{
-                    position: 'absolute',
-                    bottom: 24,
-                    left: 16,
-                    right: 16,
-                    backgroundColor: themeColors.card || '#1e293b',
-                    borderColor: themeColors.primary || '#3b82f6',
-                    borderWidth: 1,
-                    borderRadius: 14,
-                    paddingHorizontal: 16,
-                    paddingVertical: 12,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    elevation: 10,
-                    shadowColor: '#000',
-                    shadowOffset: { width: 0, height: 4 },
-                    shadowOpacity: 0.35,
-                    shadowRadius: 6,
-                    zIndex: 99,
-                }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: 10 }}>
-                        <ActivityIndicator size="small" color={themeColors.primary || '#3b82f6'} style={{ marginRight: 10 }} />
-                        <View style={{ flex: 1 }}>
-                            <Text style={{ color: themeColors.text || '#fff', fontSize: 13, fontWeight: '600' }} numberOfLines={1}>
-                                Downloading {activeDownload.name}
-                            </Text>
-                            <Text style={{ color: themeColors.textMuted || '#94a3b8', fontSize: 11, marginTop: 1 }}>
-                                Saving to Downloads directory
-                            </Text>
-                        </View>
-                    </View>
-                    <TouchableOpacity
-                        onPress={handleCancelActiveDownload}
-                        style={{
-                            paddingVertical: 6,
-                            paddingHorizontal: 12,
-                            borderRadius: 8,
-                            backgroundColor: 'rgba(239, 68, 68, 0.15)',
-                            borderWidth: 1,
-                            borderColor: 'rgba(239, 68, 68, 0.3)',
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                        }}
-                    >
-                        <Icon name="close" size={14} color="#ef4444" style={{ marginRight: 4 }} />
-                        <Text style={{ color: '#ef4444', fontSize: 12, fontWeight: '700' }}>Cancel</Text>
-                    </TouchableOpacity>
-                </View>
-            )}
 
             {/* Opening File Full-Screen Loading Modal */}
             <Modal

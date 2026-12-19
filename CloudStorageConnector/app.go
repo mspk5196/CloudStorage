@@ -141,6 +141,13 @@ func (a *App) onHeartbeatStatus(online bool, devId, devUuid string) {
 // GetConnectionState returns the current connection state for the UI.
 func (a *App) GetConnectionState() map[string]interface{} {
 	connected := a.cfg != nil && a.cfg.DeviceToken != ""
+	storagePath := a.safeStr(a.cfg, func(c *service.Config) string { return c.StoragePath })
+	storageError := ""
+	if connected && storagePath != "" {
+		if wErr := service.CheckStorageWritable(storagePath); wErr != nil {
+			storageError = wErr.Error()
+		}
+	}
 	return map[string]interface{}{
 		"connected":     connected,
 		"deviceId":      a.safeStr(a.cfg, func(c *service.Config) string { return c.DeviceID }),
@@ -148,7 +155,8 @@ func (a *App) GetConnectionState() map[string]interface{} {
 		"userEmail":     a.safeStr(a.cfg, func(c *service.Config) string { return c.UserEmail }),
 		"deviceName":    a.safeStr(a.cfg, func(c *service.Config) string { return c.DeviceName }),
 		"workspaceName": a.safeStr(a.cfg, func(c *service.Config) string { return c.WorkspaceName }),
-		"storagePath":   a.safeStr(a.cfg, func(c *service.Config) string { return c.StoragePath }),
+		"storagePath":   storagePath,
+		"storageError":  storageError,
 		"backendURL":    a.safeStr(a.cfg, func(c *service.Config) string { return c.BackendURL }),
 	}
 }
@@ -352,6 +360,9 @@ func (a *App) SetStoragePath(path string) map[string]interface{} {
 
 	if err := os.MkdirAll(cleanPath, 0755); err != nil {
 		return map[string]interface{}{"success": false, "error": fmt.Sprintf("Cannot create directory: %v", err)}
+	}
+	if err := service.CheckStorageWritable(cleanPath); err != nil {
+		return map[string]interface{}{"success": false, "error": fmt.Sprintf("Selected drive is not writable (%v). Grant Modify/Write permission to %s or select another writable drive.", err, cleanPath)}
 	}
 	a.cfg.StoragePath = cleanPath
 

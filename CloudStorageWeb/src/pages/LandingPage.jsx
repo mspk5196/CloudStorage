@@ -5,6 +5,7 @@ import { useAuthModal } from '../context/AuthModalContext.jsx';
 import { PublicLayout } from '../components/layout/PublicLayout.jsx';
 import { Card, Button, StatusPill, ProgressBar } from '../components/ui/index.js';
 import { API_BASE_URL } from '../api/auth.js';
+import { WINDOWS_STORE_URL, detectClientOs } from '../utils/connectorLinks.js';
 
 // ── Icons (1.5px stroke) ───────────────────────────────────────────────────
 const ServerIcon = () => (
@@ -62,23 +63,13 @@ export default function LandingPage({ initialAuthTab = null, redirectTo = null }
   const { openAuthModal } = useAuthModal();
   const navigate = useNavigate();
 
-  const [detectedOs, setDetectedOs] = useState('windows');
+  const [detectedOs] = useState(() => detectClientOs());
 
   useEffect(() => {
     if (initialAuthTab && !token) {
       openAuthModal({ tab: initialAuthTab, redirectTo });
     }
   }, [initialAuthTab, redirectTo, token, openAuthModal]);
-
-  useEffect(() => {
-    const ua = navigator.userAgent || '';
-    const platform = navigator.platform || '';
-    if (/linux/i.test(ua) || /linux/i.test(platform)) {
-      setDetectedOs('linux');
-    } else {
-      setDetectedOs('windows');
-    }
-  }, []);
 
   return (
     <PublicLayout title="Private Distributed Storage">
@@ -123,12 +114,28 @@ export default function LandingPage({ initialAuthTab = null, redirectTo = null }
               {token ? 'Go to Dashboard →' : 'Create Workspace Free →'}
             </Button>
 
-            <a href={`${API_BASE_URL}/connector/download/latest?os=${detectedOs}`} download className="no-underline">
-              <Button variant="secondary" size="xl">
-                <DownloadIcon />
-                <span>Download for {detectedOs === 'linux' ? 'Linux (.AppImage)' : 'Windows (.exe)'}</span>
-              </Button>
-            </a>
+            {detectedOs === 'windows' ? (
+              <a href={WINDOWS_STORE_URL} target="_blank" rel="noopener noreferrer" className="no-underline">
+                <Button variant="secondary" size="xl">
+                  <DownloadIcon />
+                  <span>Get for Windows (Microsoft Store)</span>
+                </Button>
+              </a>
+            ) : detectedOs === 'linux' ? (
+              <a href={`${API_BASE_URL}/connector/download/latest?os=linux`} download className="no-underline">
+                <Button variant="secondary" size="xl">
+                  <DownloadIcon />
+                  <span>Download for Linux (.AppImage)</span>
+                </Button>
+              </a>
+            ) : (
+              <Link to="/releases" className="no-underline">
+                <Button variant="secondary" size="xl">
+                  <DownloadIcon />
+                  <span>Download Connector & App</span>
+                </Button>
+              </Link>
+            )}
 
             <Link
               to="/releases"
@@ -284,7 +291,7 @@ export default function LandingPage({ initialAuthTab = null, redirectTo = null }
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {[
               { num: '1', title: 'Create Workspace', desc: 'Sign up for free and create your first workspace. Invite team members with custom storage quotas and permission boundaries.' },
-              { num: '2', title: 'Link Local Partitions', desc: 'Download the Windows Connector, sign in, and select any whole drive partition (e.g. D:\\). It registers automatically as a storage node.' },
+              { num: '2', title: 'Link Local Partitions', desc: 'Install the MyStor Connector from the Microsoft Store (or Linux package), sign in, and select any whole drive partition (e.g. D:\\). It registers automatically as a storage node.' },
               { num: '3', title: 'Store & Stream Anywhere', desc: 'Upload and organize files from any browser. Files are encrypted on your PC while streaming seamlessly across all your devices.' },
             ].map(step => (
               <Card key={step.num} hover className="space-y-4">
@@ -353,12 +360,21 @@ export default function LandingPage({ initialAuthTab = null, redirectTo = null }
             <Link to="/register" className="no-underline">
               <Button size="lg">Get Started for Free →</Button>
             </Link>
-            <a href={`${API_BASE_URL}/connector/download/latest?os=${detectedOs}`} download className="no-underline">
-              <Button variant="secondary" size="lg">
-                <DownloadIcon />
-                <span>Download Connector ({detectedOs === 'linux' ? 'Linux' : 'Windows'})</span>
-              </Button>
-            </a>
+            {detectedOs === 'windows' ? (
+              <a href={WINDOWS_STORE_URL} target="_blank" rel="noopener noreferrer" className="no-underline">
+                <Button variant="secondary" size="lg">
+                  <DownloadIcon />
+                  <span>Download Connector (Microsoft Store)</span>
+                </Button>
+              </a>
+            ) : detectedOs === 'linux' ? (
+              <a href={`${API_BASE_URL}/connector/download/latest?os=linux`} download className="no-underline">
+                <Button variant="secondary" size="lg">
+                  <DownloadIcon />
+                  <span>Download Connector (Linux)</span>
+                </Button>
+              </a>
+            ) : null}
             <Link to="/releases" className="no-underline">
               <Button variant="ghost" size="lg">All Platforms & Distros →</Button>
             </Link>

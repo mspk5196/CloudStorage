@@ -1,4 +1,4 @@
-import { fetchWithAuth, getAuthToken } from './api';
+import { fetchWithAuth, getAuthToken, setAuthToken } from './api';
 import { API_URL } from '../utils/env';
 import { nativeFileService } from './nativeFileService';
 
@@ -71,8 +71,8 @@ export const fileService = {
         return res.data || res;
     },
 
-    // Upload file(s) to PostgreSQL DB / Workspace Storage
-    uploadFiles: async (workspaceId, fileOrFiles, folderId = null, deviceId = null, abortSignal = null) => {
+    // Upload file(s) to PostgreSQL DB / Workspace Storage with real-time progress
+    uploadFiles: async (workspaceId, fileOrFiles, folderId = null, deviceId = null, abortSignal = null, onProgress = null) => {
         const files = Array.isArray(fileOrFiles) ? fileOrFiles : [fileOrFiles];
         const formData = new FormData();
         files.forEach((fileObj) => {
@@ -85,21 +85,77 @@ export const fileService = {
         if (folderId) formData.append('folderId', folderId);
         if (deviceId) formData.append('deviceId', deviceId);
 
-        const response = await fetchWithAuth(`${API_URL}/files/workspace/${workspaceId}/upload`, {
-            method: 'POST',
-            body: formData,
-            signal: abortSignal,
-        });
+        const token = await getAuthToken();
+        const url = `${API_URL}/files/workspace/${workspaceId}/upload`;
 
-        const res = await response.json();
-        if (!response.ok || res.success === false) {
-            throw new Error(res.message || 'Upload failed');
-        }
-        return res;
+        return new Promise((resolve, reject) => {
+            if (abortSignal?.aborted) {
+                const err = new Error('Upload cancelled');
+                err.name = 'AbortError';
+                reject(err);
+                return;
+            }
+
+            const xhr = new XMLHttpRequest();
+            xhr.open('POST', url);
+            if (token) {
+                xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+            }
+
+            const onAbort = () => {
+                xhr.abort();
+            };
+            if (abortSignal) {
+                abortSignal.addEventListener('abort', onAbort, { once: true });
+            }
+
+            const cleanup = () => {
+                if (abortSignal) {
+                    abortSignal.removeEventListener('abort', onAbort);
+                }
+            };
+
+            xhr.upload.onprogress = (event) => {
+                if (onProgress && event.lengthComputable) {
+                    onProgress(event.loaded, event.total);
+                }
+            };
+
+            xhr.onload = async () => {
+                cleanup();
+                if (xhr.status === 401) {
+                    await setAuthToken(null);
+                }
+                let parsed = {};
+                try {
+                    parsed = xhr.responseText ? JSON.parse(xhr.responseText) : {};
+                } catch (_) {}
+
+                if (xhr.status >= 200 && xhr.status < 300 && parsed.success !== false) {
+                    resolve(parsed);
+                } else {
+                    reject(new Error(parsed.message || `Upload failed (${xhr.status})`));
+                }
+            };
+
+            xhr.onerror = () => {
+                cleanup();
+                reject(new Error('Network error while uploading'));
+            };
+
+            xhr.onabort = () => {
+                cleanup();
+                const err = new Error('Upload cancelled');
+                err.name = 'AbortError';
+                reject(err);
+            };
+
+            xhr.send(formData);
+        });
     },
 
-    uploadFile: async (workspaceId, fileObj, folderId = null, deviceId = null, abortSignal = null) => {
-        return fileService.uploadFiles(workspaceId, [fileObj], folderId, deviceId, abortSignal);
+    uploadFile: async (workspaceId, fileObj, folderId = null, deviceId = null, abortSignal = null, onProgress = null) => {
+        return fileService.uploadFiles(workspaceId, [fileObj], folderId, deviceId, abortSignal, onProgress);
     },
 
     // Rename a folder or file

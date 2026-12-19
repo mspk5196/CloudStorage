@@ -56,6 +56,18 @@ export const nativeFileService = {
     },
 
     /**
+     * Query current download progress/status from Android DownloadManager.
+     */
+    getDownloadStatus: async (downloadId) => {
+        if (!downloadId || !FileHandler?.getDownloadStatus) return null;
+        try {
+            return await FileHandler.getDownloadStatus(String(downloadId));
+        } catch (_) {
+            return null;
+        }
+    },
+
+    /**
      * Download to cache and launch Android's native app selection chooser (Open with...).
      */
     openInDefaultApp: async (url, fileName, mimeType = null) => {

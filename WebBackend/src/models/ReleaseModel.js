@@ -4,6 +4,24 @@ import path from 'path';
 import crypto from 'crypto';
 
 class ReleaseModel {
+  static getDefaultPackageType(osType = 'windows') {
+    return (osType || 'windows').toLowerCase().trim() === 'linux' ? 'appimage' : 'msix';
+  }
+
+  static getDefaultExtension(osType = 'windows', packageType = '') {
+    const cleanOs = (osType || 'windows').toLowerCase().trim();
+    const cleanPkg = (packageType || '').toLowerCase().trim();
+    if (cleanOs === 'linux') {
+      if (cleanPkg === 'deb') return '.deb';
+      if (cleanPkg === 'rpm') return '.rpm';
+      if (cleanPkg === 'tar.gz' || cleanPkg === 'targz') return '.tar.gz';
+      return '.AppImage';
+    }
+    if (cleanPkg === 'msixbundle') return '.msixbundle';
+    if (cleanPkg === 'exe') return '.exe';
+    return '.msix';
+  }
+
   static computeChecksum(filePath) {
     try {
       if (fs.existsSync(filePath)) {
@@ -28,7 +46,7 @@ class ReleaseModel {
           is_latest BOOLEAN DEFAULT true,
           created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
           os_type VARCHAR(50) DEFAULT 'windows',
-          package_type VARCHAR(50) DEFAULT 'exe',
+          package_type VARCHAR(50) DEFAULT 'msix',
           architecture VARCHAR(50) DEFAULT 'amd64',
           checksum_sha256 VARCHAR(64),
           min_supported_version VARCHAR(50),
@@ -41,7 +59,7 @@ class ReleaseModel {
 
         ALTER TABLE connector_releases
           ADD COLUMN IF NOT EXISTS os_type VARCHAR(50) DEFAULT 'windows',
-          ADD COLUMN IF NOT EXISTS package_type VARCHAR(50) DEFAULT 'exe',
+          ADD COLUMN IF NOT EXISTS package_type VARCHAR(50) DEFAULT 'msix',
           ADD COLUMN IF NOT EXISTS architecture VARCHAR(50) DEFAULT 'amd64',
           ADD COLUMN IF NOT EXISTS checksum_sha256 VARCHAR(64),
           ADD COLUMN IF NOT EXISTS min_supported_version VARCHAR(50),
@@ -189,7 +207,7 @@ class ReleaseModel {
     filePath,
     fileSize,
     osType = 'windows',
-    packageType = 'exe',
+    packageType,
     architecture = 'amd64',
     checksumSha256 = null,
     minSupportedVersion = null,
@@ -199,7 +217,7 @@ class ReleaseModel {
   }) {
     await this.initTable();
     const cleanOs = (osType || 'windows').toLowerCase().trim();
-    const cleanPkg = (packageType || (cleanOs === 'windows' ? 'exe' : 'appimage')).toLowerCase().trim();
+    const cleanPkg = (packageType || this.getDefaultPackageType(cleanOs)).toLowerCase().trim();
     const cleanArch = (architecture || 'amd64').toLowerCase().trim();
     const checksum = checksumSha256 || this.computeChecksum(filePath);
     const resolvedUrl = downloadUrl || `/api/connector/download/latest?os=${cleanOs}&pkg=${cleanPkg}`;

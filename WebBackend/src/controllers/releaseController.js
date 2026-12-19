@@ -91,14 +91,7 @@ export const downloadLatestRelease = async (req, res) => {
     // Determine download filename and appropriate extension
     let extension = resolvedPath ? path.extname(resolvedPath) : path.extname(release.file_path || '');
     if (!extension) {
-      if (release.os_type === 'linux') {
-        extension = release.package_type === 'deb' ? '.deb'
-          : release.package_type === 'rpm' ? '.rpm'
-          : release.package_type === 'tar.gz' ? '.tar.gz'
-          : '.AppImage';
-      } else {
-        extension = '.exe';
-      }
+      extension = ReleaseModel.getDefaultExtension(release.os_type, release.package_type);
     }
 
     const downloadFileName = `MSPK-MyStorConnector-v${release.version}-${release.os_type}-${release.architecture || 'amd64'}${extension}`;
@@ -163,7 +156,7 @@ export const uploadRelease = async (req, res) => {
       version,
       releaseNotes,
       osType = 'windows',
-      packageType = 'exe',
+      packageType,
       architecture = 'amd64',
       minSupportedVersion,
       channel = 'stable',

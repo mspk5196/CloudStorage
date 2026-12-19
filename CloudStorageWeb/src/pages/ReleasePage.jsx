@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { PublicLayout } from '../components/layout/PublicLayout.jsx';
 import api, { API_BASE_URL } from '../api/auth.js';
+import { WINDOWS_STORE_URL, detectClientOs, openMicrosoftStore } from '../utils/connectorLinks.js';
 import {
   Card,
   Button,
@@ -69,12 +70,11 @@ const TerminalIcon = () => (
   </svg>
 );
 
-const WINDOWS_STORE_URL = 'https://apps.microsoft.com/store/detail/9NPLKSMV3M6V?cid=DevShareMCLPCS';
-
 export default function ReleasePage() {
   // Platform selection state
-  const [detectedOs, setDetectedOs] = useState('windows');
-  const [selectedPlatform, setSelectedPlatform] = useState('windows'); // 'windows' | 'linux' | 'android'
+  const initialOs = detectClientOs();
+  const [detectedOs] = useState(initialOs);
+  const [selectedPlatform, setSelectedPlatform] = useState(initialOs); // 'windows' | 'linux' | 'android'
   const [linuxPackageTab, setLinuxPackageTab] = useState('appimage'); // 'appimage' | 'deb' | 'rpm' | 'script'
 
   const [latestRelease, setLatestRelease] = useState(null);
@@ -86,22 +86,6 @@ export default function ReleasePage() {
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState('');
   const installScriptUrl = new URL(`${API_BASE_URL}/connector/install.sh`, window.location.origin).toString();
-
-  // Auto-detect client operating system
-  useEffect(() => {
-    const ua = navigator.userAgent || '';
-    const platform = navigator.platform || '';
-    if (/android/i.test(ua)) {
-      setDetectedOs('android');
-      setSelectedPlatform('android');
-    } else if (/linux/i.test(ua) || /linux/i.test(platform)) {
-      setDetectedOs('linux');
-      setSelectedPlatform('linux');
-    } else {
-      setDetectedOs('windows');
-      setSelectedPlatform('windows');
-    }
-  }, []);
 
   useEffect(() => {
     fetchReleases(selectedPlatform, linuxPackageTab);
@@ -150,6 +134,10 @@ export default function ReleasePage() {
   };
 
   const handleDownload = async (os, pkg) => {
+    if ((os || '').toLowerCase() === 'windows') {
+      openMicrosoftStore();
+      return;
+    }
     setDownloading(true);
     setDownloadError('');
     try {
@@ -165,7 +153,7 @@ export default function ReleasePage() {
       }
       const disp = res.headers?.['content-disposition'] || '';
       const match = disp.match(/filename="?([^"]+)"?/i);
-      const fallbackExt = os === 'windows' ? '.exe' : pkg === 'deb' ? '.deb' : pkg === 'rpm' ? '.rpm' : pkg === 'tar.gz' ? '.tar.gz' : '.AppImage';
+      const fallbackExt = os === 'windows' ? '.msix' : pkg === 'deb' ? '.deb' : pkg === 'rpm' ? '.rpm' : pkg === 'tar.gz' ? '.tar.gz' : '.AppImage';
       const fileName = match ? decodeURIComponent(match[1]) : `MSPK-MyStorConnector-${os}${fallbackExt}`;
       const blobUrl = window.URL.createObjectURL(res.data);
       const a = document.createElement('a');
@@ -600,7 +588,7 @@ sudo dpkg -i MyStorConnector.deb&#10;sudo apt-get install -f
                           </>
                         ) : (
                           <StatusPill variant="neutral">
-                            {rel.os_type || 'windows'} · {rel.package_type || 'exe'}
+                            {rel.os_type || 'windows'} · {rel.package_type || ((rel.os_type || '').toLowerCase() === 'linux' ? 'appimage' : 'msix')}
                           </StatusPill>
                         )}
                         {isLatest && <StatusPill variant="success" dot>Latest</StatusPill>}

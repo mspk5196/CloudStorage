@@ -497,34 +497,94 @@ func (c *APIClient) CompleteTask(deviceToken string, taskID int, status string, 
 	return nil
 }
 
-// GetEncryptedDiskPath returns the obfuscated/encrypted disk path for a given logical relative path.
-func GetEncryptedDiskPath(storageRoot string, relPath string) string {
-	storageRoot = NormalizeStoragePath(storageRoot)
+const encryptedSubdir = "MyStorData"
+
+func encryptedFileName(relPath string) string {
 	cleanRel := strings.ReplaceAll(relPath, "\\", "/")
 	cleanRel = strings.TrimPrefix(cleanRel, "/")
 
 	h := sha256.Sum256([]byte(cleanRel))
 	hashHex := hex.EncodeToString(h[:])
+	return fmt.Sprintf("enc_%s.dat", hashHex[:32])
+}
 
-	obfuscatedName := fmt.Sprintf("enc_%s.dat", hashHex[:32])
-	return filepath.Join(storageRoot, obfuscatedName)
+func isDirWritable(dir string) error {
+	f, err := os.CreateTemp(dir, ".mystor_probe_*")
+	if err != nil {
+		return err
+	}
+	name := f.Name()
+	_ = f.Close()
+	_ = os.Remove(name)
+	return nil
+}
+
+// CheckStorageWritable verifies that the Connector can create files in storageRoot
+// (either directly at root or in its MyStorData subdirectory when NTFS root ACLs restrict root files).
+func CheckStorageWritable(storageRoot string) error {
+	root := NormalizeStoragePath(storageRoot)
+	if err := isDirWritable(root); err == nil {
+		return nil
+	} else if !os.IsPermission(err) {
+		return err
+	}
+
+	subDir := filepath.Join(root, encryptedSubdir)
+	if err := os.MkdirAll(subDir, 0755); err != nil {
+		return fmt.Errorf("cannot write to %s or create %s: %w", root, subDir, err)
+	}
+	if err := isDirWritable(subDir); err != nil {
+		return fmt.Errorf("permission denied writing to %s and %s: %w", root, subDir, err)
+	}
+	return nil
+}
+
+// GetEncryptedDiskPath returns the obfuscated/encrypted disk path for reading/default lookups.
+func GetEncryptedDiskPath(storageRoot string, relPath string) string {
+	storageRoot = NormalizeStoragePath(storageRoot)
+	return filepath.Join(storageRoot, encryptedFileName(relPath))
+}
+
+// GetWritableEncryptedDiskPath returns the writable target path for new encrypted files.
+// Uses storageRoot directly if writable; falls back to storageRoot/MyStorData if the drive root blocks file creation.
+func GetWritableEncryptedDiskPath(storageRoot string, relPath string) string {
+	storageRoot = NormalizeStoragePath(storageRoot)
+	name := encryptedFileName(relPath)
+	rootPath := filepath.Join(storageRoot, name)
+	if _, err := os.Stat(rootPath); err == nil {
+		return rootPath
+	}
+	if err := isDirWritable(storageRoot); err == nil {
+		return rootPath
+	}
+	subDir := filepath.Join(storageRoot, encryptedSubdir)
+	_ = os.MkdirAll(subDir, 0755)
+	return filepath.Join(subDir, name)
 }
 
 // GetDiskPath returns the physical file path for a logical relative path.
-// It checks for obfuscated path first; if not found, checks raw path (and migrates it).
+// It checks root encrypted path, then MyStorData fallback path, then raw unencrypted path.
 func GetDiskPath(storageRoot string, relPath string) string {
 	storageRoot = NormalizeStoragePath(storageRoot)
-	encPath := GetEncryptedDiskPath(storageRoot, relPath)
+	name := encryptedFileName(relPath)
+
+	encPath := filepath.Join(storageRoot, name)
 	if _, err := os.Stat(encPath); err == nil {
 		return encPath
+	}
+
+	subEncPath := filepath.Join(storageRoot, encryptedSubdir, name)
+	if _, err := os.Stat(subEncPath); err == nil {
+		return subEncPath
 	}
 
 	rawPath := filepath.Join(storageRoot, filepath.FromSlash(relPath))
 	if _, err := os.Stat(rawPath); err == nil {
 		_ = EncryptFileInPlace(rawPath)
-		_ = os.MkdirAll(filepath.Dir(encPath), 0755)
-		if err := os.Rename(rawPath, encPath); err == nil {
-			return encPath
+		target := GetWritableEncryptedDiskPath(storageRoot, relPath)
+		_ = os.MkdirAll(filepath.Dir(target), 0755)
+		if err := os.Rename(rawPath, target); err == nil {
+			return target
 		}
 		return rawPath
 	}

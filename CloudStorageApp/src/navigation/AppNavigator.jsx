@@ -5,8 +5,10 @@ import { View, ActivityIndicator } from 'react-native';
 
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { TransferProvider } from '../context/TransferContext';
 import { versionService } from '../services/versionService';
 import AppUpdateModal from '../components/AppUpdateModal';
+import TransferBanner from '../components/TransferBanner';
 
 import LoginPage from '../pages/LoginPage/LoginPage';
 import RegisterPage from '../pages/RegisterPage/RegisterPage';
@@ -43,29 +45,33 @@ export default function AppNavigator() {
     }
 
     return (
-        <NavigationContainer>
-            <Stack.Navigator screenOptions={{ headerShown: false }}>
-                {!isAuthenticated ? (
-                    <>
-                        <Stack.Screen name="Login" component={LoginPage} />
-                        <Stack.Screen name="Register" component={RegisterPage} />
-                        <Stack.Screen name="ForgotPassword" component={ForgotPasswordPage} />
-                    </>
-                ) : (
-                    <>
-                        <Stack.Screen name="MainApp" component={BottomTabNavigator} />
-                        <Stack.Screen name="Trash" component={TrashPage} />
-                        <Stack.Screen name="Downloads" component={DownloadsPage} />
-                        <Stack.Screen name="Shared" component={SharedPage} />
-                    </>
-                )}
-            </Stack.Navigator>
+        <TransferProvider>
+            <NavigationContainer>
+                <Stack.Navigator screenOptions={{ headerShown: false }}>
+                    {!isAuthenticated ? (
+                        <>
+                            <Stack.Screen name="Login" component={LoginPage} />
+                            <Stack.Screen name="Register" component={RegisterPage} />
+                            <Stack.Screen name="ForgotPassword" component={ForgotPasswordPage} />
+                        </>
+                    ) : (
+                        <>
+                            <Stack.Screen name="MainApp" component={BottomTabNavigator} />
+                            <Stack.Screen name="Trash" component={TrashPage} />
+                            <Stack.Screen name="Downloads" component={DownloadsPage} />
+                            <Stack.Screen name="Shared" component={SharedPage} />
+                        </>
+                    )}
+                </Stack.Navigator>
 
-            <AppUpdateModal
-                visible={updateModalVisible}
-                updateInfo={updateInfo}
-                onClose={() => setUpdateModalVisible(false)}
-            />
-        </NavigationContainer>
+                {isAuthenticated && <TransferBanner />}
+
+                <AppUpdateModal
+                    visible={updateModalVisible}
+                    updateInfo={updateInfo}
+                    onClose={() => setUpdateModalVisible(false)}
+                />
+            </NavigationContainer>
+        </TransferProvider>
     );
 }

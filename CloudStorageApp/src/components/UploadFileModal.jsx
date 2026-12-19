@@ -1,26 +1,20 @@
-import React, { useState, useRef } from 'react';
+import React, { useState } from 'react';
 import {
     Modal,
     View,
     Text,
     TouchableOpacity,
     StyleSheet,
-    ActivityIndicator,
     ScrollView,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { pick, pickDirectory, types, errorCodes, isErrorWithCode } from '@react-native-documents/picker';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { nativeFileService } from '../services/nativeFileService';
+import { useTransfers } from '../context/TransferContext';
+import { formatBytes } from '../services/fileService';
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024 * 1024; // 5 GB limit
-
-function formatBytes(b = 0) {
-    if (!b || b <= 0) return '0 B';
-    const k = 1024, s = ['B', 'KB', 'MB', 'GB'];
-    const i = Math.floor(Math.log(b) / Math.log(k));
-    return `${parseFloat((b / Math.pow(k, i)).toFixed(1))} ${s[i]}`;
-}
 
 export default function UploadFileModal({
     visible,
@@ -29,12 +23,21 @@ export default function UploadFileModal({
     themeColors = { card: '#1e293b', text: '#f8fafc', textMuted: '#94a3b8', border: '#334155', primary: '#3b82f6', accent: '#334155', bg: '#0f172a' }
 }) {
     const insets = useSafeAreaInsets();
-    const [selectedFiles, setSelectedFiles] = useState([]);
-    const [submitting, setSubmitting] = useState(false);
+    const { transfers, startUploadTransfer, setTransferBackgrounded, cancelTransfer } = useTransfers();
+    // Each entry is either { kind: 'file', key, uri, name, type, size }
+    // or { kind: 'folder', key, name, files, fileCount, size }
+    const [selectedItems, setSelectedItems] = useState([]);
+    const [activeTransferId, setActiveTransferId] = useState(null);
     const [error, setError] = useState('');
-    const abortControllerRef = useRef(null);
 
     if (!visible) return null;
+
+    const activeTransfer = activeTransferId
+        ? transfers.find((t) => t.id === activeTransferId)
+        : null;
+    const submitting = Boolean(
+        activeTransfer && (activeTransfer.status === 'IN_PROGRESS' || activeTransfer.status === 'PENDING')
+    );
 
     const handlePickFiles = async () => {
         try {
@@ -46,7 +49,6 @@ export default function UploadFileModal({
             });
 
             if (results && results.length > 0) {
-                // Check 5 GB limit for each file
                 const oversized = results.filter(f => (f.size || 0) > MAX_FILE_SIZE);
                 if (oversized.length > 0) {
                     setError(`"${oversized[0].name}" exceeds maximum allowed file size of 5 GB.`);
@@ -54,16 +56,18 @@ export default function UploadFileModal({
                 }
 
                 const formatted = results.map(f => ({
+                    kind: 'file',
+                    key: f.uri,
                     uri: f.uri,
                     name: f.name || 'file',
                     type: f.type || 'application/octet-stream',
                     size: f.size || 0,
                 }));
 
-                setSelectedFiles(prev => {
-                    const existingUris = new Set(prev.map(p => p.uri));
-                    const newFiles = formatted.filter(f => !existingUris.has(f.uri));
-                    return [...prev, ...newFiles];
+                setSelectedItems(prev => {
+                    const existingKeys = new Set(prev.map(p => p.key));
+                    const newItems = formatted.filter(f => !existingKeys.has(f.key));
+                    return [...prev, ...newItems];
                 });
             }
         } catch (e) {
@@ -101,10 +105,21 @@ export default function UploadFileModal({
                 relativePath: f.relativePath || f.name,
             }));
 
-            setSelectedFiles(prev => {
-                const existingUris = new Set(prev.map(p => p.uri));
-                const newFiles = formatted.filter(f => !existingUris.has(f.uri));
-                return [...prev, ...newFiles];
+            const folderName = listed?.rootName || 'Folder';
+            const folderSize = formatted.reduce((acc, f) => acc + (f.size || 0), 0);
+            const folderItem = {
+                kind: 'folder',
+                key: dir.uri,
+                name: folderName,
+                files: formatted,
+                fileCount: formatted.length,
+                size: folderSize,
+            };
+
+            setSelectedItems(prev => {
+                const existingKeys = new Set(prev.map(p => p.key));
+                if (existingKeys.has(folderItem.key)) return prev;
+                return [...prev, folderItem];
             });
         } catch (e) {
             if (isErrorWithCode(e) && e.code === errorCodes.OPERATION_CANCELED) {
@@ -114,56 +129,96 @@ export default function UploadFileModal({
         }
     };
 
-    const handleRemoveFile = (index) => {
-        setSelectedFiles(prev => prev.filter((_, i) => i !== index));
+    const handleRemoveItem = (index) => {
+        setSelectedItems(prev => prev.filter((_, i) => i !== index));
     };
 
-    const handleCancelUpload = () => {
-        if (abortControllerRef.current) {
-            abortControllerRef.current.abort();
-            abortControllerRef.current = null;
+    const flattenedFiles = selectedItems.flatMap((item) =>
+        item.kind === 'folder' ? item.files : [item]
+    );
+    const totalBytes = selectedItems.reduce((acc, item) => acc + (item.size || 0), 0);
+    const hasFolders = selectedItems.some((item) => item.kind === 'folder');
+
+    const handleCancelUpload = async () => {
+        if (activeTransferId) {
+            await cancelTransfer(activeTransferId);
+            setActiveTransferId(null);
         }
-        setSubmitting(false);
         setError('Upload cancelled.');
     };
 
+    const handleRunInBackground = () => {
+        if (activeTransferId) {
+            setTransferBackgrounded(activeTransferId, true);
+        }
+        setActiveTransferId(null);
+        setSelectedItems([]);
+        setError('');
+        onClose();
+    };
+
     const handleUpload = async () => {
-        if (!selectedFiles || selectedFiles.length === 0) {
-            setError('Please select at least one file to upload');
+        if (flattenedFiles.length === 0) {
+            setError('Please select at least one file or folder to upload');
             return;
         }
 
-        const controller = new AbortController();
-        abortControllerRef.current = controller;
-        setSubmitting(true);
         setError('');
+        const label =
+            selectedItems.length === 1
+                ? selectedItems[0].kind === 'folder'
+                    ? `${selectedItems[0].name} (${selectedItems[0].fileCount} files)`
+                    : selectedItems[0].name
+                : `${selectedItems.length} items (${flattenedFiles.length} files)`;
+
+        const { id, promise } = startUploadTransfer({
+            name: label,
+            totalBytes,
+            isFolder: hasFolders,
+            fileCount: flattenedFiles.length,
+            runner: ({ signal, onProgress }) => onConfirm(flattenedFiles, onProgress, signal),
+        });
+
+        setActiveTransferId(id);
+
         try {
-            await onConfirm(selectedFiles, controller.signal);
-            setSelectedFiles([]);
-            onClose();
+            await promise;
+            setActiveTransferId((curr) => {
+                if (curr === id) {
+                    setSelectedItems([]);
+                    onClose();
+                    return null;
+                }
+                return curr;
+            });
         } catch (e) {
-            if (e.name === 'AbortError' || controller.signal.aborted) {
-                setError('Upload cancelled.');
-            } else {
-                setError(e.message || 'Upload failed');
-            }
-        } finally {
-            setSubmitting(false);
-            abortControllerRef.current = null;
+            setActiveTransferId((curr) => {
+                if (curr !== id) return curr; // already backgrounded
+                if (e?.name === 'AbortError') {
+                    setError('Upload cancelled.');
+                } else {
+                    setError(e?.message || 'Upload failed');
+                }
+                return null;
+            });
         }
     };
 
     const handleClose = () => {
         if (submitting) {
-            handleCancelUpload();
+            handleRunInBackground();
         } else {
-            setSelectedFiles([]);
+            setSelectedItems([]);
+            setActiveTransferId(null);
             setError('');
             onClose();
         }
     };
 
-    const totalBytes = selectedFiles.reduce((acc, f) => acc + (f.size || 0), 0);
+    const progressPct = activeTransfer ? Math.min(100, Math.max(0, activeTransfer.progress || 0)) : 0;
+    const transferred = activeTransfer?.transferredBytes || 0;
+    const transferTotal = activeTransfer?.totalBytes || totalBytes;
+    const remaining = Math.max(0, transferTotal - transferred);
 
     return (
         <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
@@ -179,46 +234,48 @@ export default function UploadFileModal({
                     <View style={styles.header}>
                         <View style={styles.headerLeft}>
                             <Icon name="cloud-upload-outline" size={24} color={themeColors.primary || '#3b82f6'} style={styles.headerIcon} />
-                            <Text style={[styles.title, { color: themeColors.text || '#fff' }]}>Upload Files</Text>
+                            <Text style={[styles.title, { color: themeColors.text || '#fff' }]}>
+                                {submitting ? 'Uploading' : 'Upload Files'}
+                            </Text>
                         </View>
-                        <TouchableOpacity onPress={handleClose} disabled={submitting}>
-                            <Icon name="close" size={22} color={themeColors.textMuted || '#94a3b8'} />
+                        <TouchableOpacity onPress={handleClose}>
+                            <Icon name={submitting ? 'arrow-collapse-down' : 'close'} size={22} color={themeColors.textMuted || '#94a3b8'} />
                         </TouchableOpacity>
                     </View>
 
                     {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
-                    {/* Selected Files List or Initial Drop Area */}
-                    {selectedFiles.length > 0 ? (
+                    {/* Selected Items List or Initial Drop Area */}
+                    {selectedItems.length > 0 ? (
                         <View style={styles.filesContainer}>
                             <View style={styles.summaryBar}>
                                 <Text style={[styles.summaryText, { color: themeColors.text }]}>
-                                    {selectedFiles.length} {selectedFiles.length === 1 ? 'file' : 'files'} selected ({formatBytes(totalBytes)})
+                                    {selectedItems.length} {selectedItems.length === 1 ? 'item' : 'items'} ({formatBytes(totalBytes)})
                                 </Text>
-                                <View style={{ flexDirection: 'row', gap: 10 }}>
-                                    <TouchableOpacity
-                                        style={styles.addMoreBtn}
-                                        onPress={handlePickFiles}
-                                        disabled={submitting}
-                                    >
-                                        <Icon name="plus" size={14} color={themeColors.primaryLight || '#60a5fa'} />
-                                        <Text style={[styles.addMoreText, { color: themeColors.primaryLight || '#60a5fa' }]}>Files</Text>
-                                    </TouchableOpacity>
-                                    <TouchableOpacity
-                                        style={styles.addMoreBtn}
-                                        onPress={handlePickFolder}
-                                        disabled={submitting}
-                                    >
-                                        <Icon name="folder-plus-outline" size={14} color={themeColors.primaryLight || '#60a5fa'} />
-                                        <Text style={[styles.addMoreText, { color: themeColors.primaryLight || '#60a5fa' }]}>Folder</Text>
-                                    </TouchableOpacity>
-                                </View>
+                                {!submitting && (
+                                    <View style={{ flexDirection: 'row', gap: 10 }}>
+                                        <TouchableOpacity
+                                            style={styles.addMoreBtn}
+                                            onPress={handlePickFiles}
+                                        >
+                                            <Icon name="plus" size={14} color={themeColors.primaryLight || '#60a5fa'} />
+                                            <Text style={[styles.addMoreText, { color: themeColors.primaryLight || '#60a5fa' }]}>Files</Text>
+                                        </TouchableOpacity>
+                                        <TouchableOpacity
+                                            style={styles.addMoreBtn}
+                                            onPress={handlePickFolder}
+                                        >
+                                            <Icon name="folder-plus-outline" size={14} color={themeColors.primaryLight || '#60a5fa'} />
+                                            <Text style={[styles.addMoreText, { color: themeColors.primaryLight || '#60a5fa' }]}>Folder</Text>
+                                        </TouchableOpacity>
+                                    </View>
+                                )}
                             </View>
 
                             <ScrollView style={styles.filesScroll} bounces={false}>
-                                {selectedFiles.map((f, idx) => (
+                                {selectedItems.map((item, idx) => (
                                     <View
-                                        key={f.uri + idx}
+                                        key={item.key + idx}
                                         style={[
                                             styles.fileRow,
                                             {
@@ -227,22 +284,30 @@ export default function UploadFileModal({
                                             }
                                         ]}
                                     >
-                                        <Icon name="file-document-outline" size={20} color={themeColors.primary || '#3b82f6'} style={{ marginRight: 10 }} />
+                                        <Icon
+                                            name={item.kind === 'folder' ? 'folder-outline' : 'file-document-outline'}
+                                            size={20}
+                                            color={item.kind === 'folder' ? '#f59e0b' : (themeColors.primary || '#3b82f6')}
+                                            style={{ marginRight: 10 }}
+                                        />
                                         <View style={{ flex: 1, marginRight: 8 }}>
                                             <Text style={[styles.fileNameText, { color: themeColors.text }]} numberOfLines={1}>
-                                                {f.relativePath || f.name}
+                                                {item.name}
                                             </Text>
                                             <Text style={[styles.fileMetaText, { color: themeColors.textMuted }]}>
-                                                {formatBytes(f.size)}
+                                                {item.kind === 'folder'
+                                                    ? `${item.fileCount} ${item.fileCount === 1 ? 'file' : 'files'} · ${formatBytes(item.size)}`
+                                                    : formatBytes(item.size)}
                                             </Text>
                                         </View>
-                                        <TouchableOpacity
-                                            onPress={() => handleRemoveFile(idx)}
-                                            disabled={submitting}
-                                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                                        >
-                                            <Icon name="close-circle-outline" size={18} color="#ef4444" />
-                                        </TouchableOpacity>
+                                        {!submitting && (
+                                            <TouchableOpacity
+                                                onPress={() => handleRemoveItem(idx)}
+                                                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                            >
+                                                <Icon name="close-circle-outline" size={18} color="#ef4444" />
+                                            </TouchableOpacity>
+                                        )}
                                     </View>
                                 ))}
                             </ScrollView>
@@ -277,6 +342,7 @@ export default function UploadFileModal({
                                     styles.dropZone,
                                     {
                                         paddingVertical: 14,
+                                        minHeight: 54,
                                         borderColor: themeColors.border || '#334155',
                                         backgroundColor: themeColors.bg || '#0f172a',
                                     }
@@ -296,10 +362,29 @@ export default function UploadFileModal({
                     )}
 
                     {submitting && (
-                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 12, gap: 10 }}>
-                            <ActivityIndicator size="small" color={themeColors.primary || '#3b82f6'} />
-                            <Text style={{ color: themeColors.text || '#fff', fontSize: 13, fontWeight: '600' }}>
-                                Uploading {selectedFiles.length} {selectedFiles.length === 1 ? 'file' : 'files'}...
+                        <View style={{ marginBottom: 16, gap: 6 }}>
+                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <Text style={{ color: themeColors.text || '#fff', fontSize: 12.5, fontWeight: '600' }}>
+                                    Uploading {flattenedFiles.length} {flattenedFiles.length === 1 ? 'file' : 'files'}...
+                                </Text>
+                                <Text style={{ color: themeColors.primary || '#3b82f6', fontSize: 12.5, fontWeight: '700' }}>
+                                    {progressPct}%
+                                </Text>
+                            </View>
+                            <View style={{ height: 7, borderRadius: 99, overflow: 'hidden', backgroundColor: themeColors.bg || '#0f172a' }}>
+                                <View
+                                    style={{
+                                        height: '100%',
+                                        width: `${progressPct}%`,
+                                        backgroundColor: themeColors.primary || '#3b82f6',
+                                        borderRadius: 99,
+                                    }}
+                                />
+                            </View>
+                            <Text style={{ color: themeColors.textMuted || '#94a3b8', fontSize: 11.5 }}>
+                                {transferTotal > 0
+                                    ? `${formatBytes(transferred)} / ${formatBytes(transferTotal)} · ${formatBytes(remaining)} remaining`
+                                    : `${formatBytes(transferred)} uploaded...`}
                             </Text>
                         </View>
                     )}
@@ -314,30 +399,44 @@ export default function UploadFileModal({
                                     backgroundColor: submitting ? 'rgba(239, 68, 68, 0.12)' : 'transparent',
                                 }
                             ]}
-                            onPress={handleClose}
+                            onPress={submitting ? handleCancelUpload : handleClose}
                         >
                             <Text style={[styles.btnText, { color: submitting ? '#ef4444' : (themeColors.textMuted || '#94a3b8'), fontWeight: submitting ? '700' : '600' }]}>
                                 {submitting ? 'Cancel Upload' : 'Cancel'}
                             </Text>
                         </TouchableOpacity>
 
-                        {!submitting && (
+                        {submitting ? (
+                            <TouchableOpacity
+                                style={[
+                                    styles.btn,
+                                    styles.uploadBtn,
+                                    { backgroundColor: themeColors.primary || '#3b82f6' }
+                                ]}
+                                onPress={handleRunInBackground}
+                            >
+                                <View style={styles.btnContent}>
+                                    <Icon name="arrow-collapse-down" size={16} color="#fff" style={styles.btnIcon} />
+                                    <Text style={styles.uploadBtnText}>Background</Text>
+                                </View>
+                            </TouchableOpacity>
+                        ) : (
                             <TouchableOpacity
                                 style={[
                                     styles.btn,
                                     styles.uploadBtn,
                                     {
-                                        backgroundColor: selectedFiles.length > 0 ? (themeColors.primary || '#3b82f6') : (themeColors.accent || '#334155'),
-                                        opacity: selectedFiles.length > 0 ? 1 : 0.6,
+                                        backgroundColor: selectedItems.length > 0 ? (themeColors.primary || '#3b82f6') : (themeColors.accent || '#334155'),
+                                        opacity: selectedItems.length > 0 ? 1 : 0.6,
                                     }
                                 ]}
                                 onPress={handleUpload}
-                                disabled={selectedFiles.length === 0}
+                                disabled={selectedItems.length === 0}
                             >
                                 <View style={styles.btnContent}>
                                     <Icon name="upload" size={16} color="#fff" style={styles.btnIcon} />
                                     <Text style={styles.uploadBtnText}>
-                                        {selectedFiles.length > 1 ? `Upload (${selectedFiles.length})` : 'Upload'}
+                                        {flattenedFiles.length > 1 ? `Upload (${flattenedFiles.length})` : 'Upload'}
                                     </Text>
                                 </View>
                             </TouchableOpacity>

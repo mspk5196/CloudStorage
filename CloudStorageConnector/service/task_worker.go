@@ -108,7 +108,7 @@ func (w *TaskWorker) processTask(task DeviceTask) error {
 		dir := filepath.Dir(oldPath)
 		newPath := filepath.Join(dir, newName)
 		oldDisk := GetDiskPath(w.storageRoot, oldPath)
-		newDisk := GetEncryptedDiskPath(w.storageRoot, newPath)
+		newDisk := GetWritableEncryptedDiskPath(w.storageRoot, newPath)
 		if oldDisk == newDisk {
 			return nil
 		}
@@ -121,7 +121,7 @@ func (w *TaskWorker) processTask(task DeviceTask) error {
 			return fmt.Errorf("missing oldPath or newPath")
 		}
 		oldDisk := GetDiskPath(w.storageRoot, oldPath)
-		newDisk := GetEncryptedDiskPath(w.storageRoot, newPath)
+		newDisk := GetWritableEncryptedDiskPath(w.storageRoot, newPath)
 		if oldDisk == newDisk {
 			return nil
 		}
@@ -137,7 +137,7 @@ func (w *TaskWorker) processTask(task DeviceTask) error {
 			return fmt.Errorf("missing oldPath or newPath")
 		}
 		oldDisk := GetDiskPath(w.storageRoot, oldPath)
-		newDisk := GetEncryptedDiskPath(w.storageRoot, newPath)
+		newDisk := GetWritableEncryptedDiskPath(w.storageRoot, newPath)
 		if oldDisk == newDisk {
 			return nil
 		}
@@ -163,7 +163,7 @@ func (w *TaskWorker) processTask(task DeviceTask) error {
 		if tempPath == "" || targetPath == "" {
 			return fmt.Errorf("missing tempPath or targetPath")
 		}
-		localPath := GetEncryptedDiskPath(w.storageRoot, targetPath)
+		localPath := GetWritableEncryptedDiskPath(w.storageRoot, targetPath)
 		if err := w.api.DownloadTaskFile(w.deviceToken, task.ID, tempPath, localPath); err != nil {
 			return fmt.Errorf("DOWNLOAD_FILE %q: %w", targetPath, err)
 		}
