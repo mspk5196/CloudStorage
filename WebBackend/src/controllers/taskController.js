@@ -19,6 +19,11 @@ export const completeTask = async (req, res) => {
     await TaskModel.updateStatus(req.params.id, req.device.id, status, errorMessage);
     if (status === 'FAILED') {
       console.warn(`[Tasks] Task #${req.params.id} FAILED on device #${req.device.id}: ${errorMessage || 'No error message provided'}`);
+    } else if (status === 'COMPLETED') {
+      const task = await TaskModel.getById(req.params.id).catch(() => null);
+      if (task?.action === 'DOWNLOAD_FILE' && task.payload?.tempPath) {
+        fs.unlink(task.payload.tempPath, () => {});
+      }
     }
     return res.json({ success: true });
   } catch (err) {
@@ -49,7 +54,19 @@ export const downloadTaskFile = async (req, res) => {
       console.warn(`[Tasks] Download task #${req.params.id} file not found: ${tempPath}`);
       return res.status(404).send('File not found');
     }
-    return res.download(tempPath);
+    const stat = fs.statSync(tempPath);
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Length', stat.size);
+    const stream = fs.createReadStream(tempPath);
+    stream.on('error', (err) => {
+      console.error(`[Tasks] Stream error for task #${req.params.id}:`, err.message);
+      if (!res.headersSent) res.status(500).send('Download failed');
+      else res.destroy();
+    });
+    req.on('close', () => {
+      if (!res.writableEnded) stream.destroy();
+    });
+    return stream.pipe(res);
   } catch (err) {
     console.error('[Tasks] Download error:', err);
     return res.status(500).send('Download failed');

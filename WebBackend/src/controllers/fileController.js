@@ -281,17 +281,21 @@ export const uploadFiles = async (req, res) => {
       }
     }
 
-    if (!deviceId) {
-      if (targetFolderId) {
-        const parent = await FolderModel.getById(targetFolderId, req.params.workspaceId);
-        if (parent) deviceId = parent.device_id;
-      }
-      if (!deviceId) {
-        const devices = await DeviceModel.getByWorkspace(req.params.workspaceId);
-        const onlineDevice = devices.find(d => d.status === 'ONLINE');
-        deviceId = (onlineDevice || devices[0])?.id;
-      }
+    const devices = await DeviceModel.getByWorkspace(req.params.workspaceId);
+    const onlineDevice = devices.find(d => d.status === 'ONLINE');
+
+    let resolvedDeviceId = (deviceId && deviceId !== 'undefined' && deviceId !== 'null') ? parseInt(deviceId) : null;
+    if (!resolvedDeviceId && targetFolderId) {
+      const parent = await FolderModel.getById(targetFolderId, req.params.workspaceId);
+      if (parent?.device_id) resolvedDeviceId = parseInt(parent.device_id);
     }
+
+    const matchedDevice = resolvedDeviceId ? devices.find(d => Number(d.id) === Number(resolvedDeviceId)) : null;
+    if (!matchedDevice || (matchedDevice.status !== 'ONLINE' && onlineDevice)) {
+      resolvedDeviceId = (onlineDevice || devices[0])?.id || null;
+    }
+
+    deviceId = resolvedDeviceId;
 
     if (!deviceId) {
       return res.status(400).json({ success: false, message: 'No active device found for this workspace' });
@@ -302,7 +306,7 @@ export const uploadFiles = async (req, res) => {
       folderPath = await FolderModel.getRelativePath(targetFolderId);
     }
 
-    const fileRecords = [];
+    const pendingItems = [];
     for (const file of req.files) {
       let relPath = file.originalname;
       if (targetFolderId) {
@@ -310,7 +314,7 @@ export const uploadFiles = async (req, res) => {
       }
 
       const fileExt = path.extname(file.originalname) || null;
-      fileRecords.push({
+      const record = {
         fileName: file.originalname,
         fileExtension: fileExt,
         mimeType: file.mimetype || 'application/octet-stream',
@@ -320,22 +324,83 @@ export const uploadFiles = async (req, res) => {
         folderId: targetFolderId,
         lastModifiedAt: new Date().toISOString(),
         createdByAuthUserId: authUserId,
-      });
-      
-      await TaskModel.create({
+      };
+
+      const downloadTaskId = await TaskModel.create({
         deviceId: parseInt(deviceId),
         action: 'DOWNLOAD_FILE',
-        payload: { 
-          tempPath: file.path, 
-          targetPath: relPath, 
-          size: file.size 
+        payload: {
+          tempPath: file.path,
+          targetPath: relPath,
+          size: file.size
         }
+      });
+      console.log(`[Upload] Queued DOWNLOAD_FILE #${downloadTaskId} (${relPath}, ${file.size}B) -> device #${deviceId}`);
+      pendingItems.push({ taskId: downloadTaskId, file, record, state: 'PENDING', error: null });
+    }
+
+    // Wait briefly (up to 45s) for the Connector to confirm saving files to physical storage
+    // so failed/offline transfers fail loudly instead of creating broken ghost entries in DB.
+    const maxWaitMs = 45000;
+    const startWait = Date.now();
+    while (Date.now() - startWait < maxWaitMs) {
+      const unresolved = pendingItems.filter(it => it.state === 'PENDING' || it.state === 'IN_PROGRESS');
+      if (unresolved.length === 0) break;
+
+      await new Promise(r => setTimeout(r, 400));
+      for (const item of unresolved) {
+        const taskRow = await TaskModel.getById(item.taskId).catch(() => null);
+        if (!taskRow) continue;
+        if (taskRow.status === 'COMPLETED') {
+          item.state = 'COMPLETED';
+        } else if (taskRow.status === 'FAILED') {
+          item.state = 'FAILED';
+          item.error = taskRow.error_message || 'Host storage device failed to save the uploaded file';
+          fs.unlink(item.file.path, () => {});
+        } else if (taskRow.status === 'IN_PROGRESS') {
+          item.state = 'IN_PROGRESS';
+        }
+      }
+    }
+
+    const succeededRecords = [];
+    const failedErrors = [];
+    for (const item of pendingItems) {
+      if (item.state === 'COMPLETED' || item.state === 'IN_PROGRESS') {
+        succeededRecords.push(item.record);
+      } else if (item.state === 'FAILED') {
+        failedErrors.push(item.error);
+      } else {
+        // Still PENDING after 45s — connector did not pick up the upload
+        await TaskModel.updateStatus(item.taskId, parseInt(deviceId), 'FAILED', 'Storage connector did not pick up upload in time').catch(() => {});
+        fs.unlink(item.file.path, () => {});
+        failedErrors.push(`Storage connector did not pick up "${item.record.fileName}" in time`);
+      }
+    }
+
+    if (succeededRecords.length > 0) {
+      await FileModel.upsertBatch(req.params.workspaceId, parseInt(deviceId), succeededRecords);
+    }
+
+    if (succeededRecords.length === 0 && failedErrors.length > 0) {
+      console.error(`[Upload] All files failed for device #${deviceId}: ${failedErrors[0]}`);
+      return res.status(424).json({
+        success: false,
+        code: 'DEVICE_UPLOAD_FAILED',
+        message: failedErrors[0],
       });
     }
 
-    await FileModel.upsertBatch(req.params.workspaceId, parseInt(deviceId), fileRecords);
+    if (failedErrors.length > 0) {
+      return res.json({
+        success: true,
+        message: `${succeededRecords.length} file(s) uploaded, ${failedErrors.length} failed (${failedErrors[0]})`,
+        failedCount: failedErrors.length,
+        errors: failedErrors,
+      });
+    }
 
-    return res.json({ success: true, message: 'Upload queued' });
+    return res.json({ success: true, message: 'Upload completed' });
   } catch (err) {
     console.error('Upload error:', err);
     return res.status(500).json({ success: false, message: 'Failed to queue upload' });

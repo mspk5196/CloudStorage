@@ -608,7 +608,7 @@ func EncryptFileInPlace(filePath string) error {
 
 // DownloadTaskFile downloads a file from the backend temp storage and ENCRYPTS it onto the local physical drive.
 func (c *APIClient) DownloadTaskFile(deviceToken string, taskID int, tempPath string, localPath string) error {
-	reqURL := fmt.Sprintf("%s/api/devices/tasks/%d/download?tempPath=%s", c.baseURL, taskID, url.QueryEscape(tempPath))
+	reqURL := fmt.Sprintf("%s/api/devices/tasks/%d/download", c.baseURL, taskID)
 	req, err := http.NewRequest("GET", reqURL, nil)
 	if err != nil {
 		return err
@@ -631,11 +631,21 @@ func (c *APIClient) DownloadTaskFile(deviceToken string, taskID int, tempPath st
 		return err
 	}
 
-	outFile, err := os.Create(localPath)
+	// Write atomically via .dl_tmp so a failed/interrupted download never leaves a corrupt partial enc_*.dat
+	tmpLocalPath := localPath + ".dl_tmp"
+	outFile, err := os.Create(tmpLocalPath)
 	if err != nil {
 		return err
 	}
-	defer outFile.Close()
+	cleanupTmp := true
+	defer func() {
+		if outFile != nil {
+			_ = outFile.Close()
+		}
+		if cleanupTmp {
+			_ = os.Remove(tmpLocalPath)
+		}
+	}()
 
 	// Write magic header (4 bytes)
 	if _, err := outFile.Write(mspkMagicHeader); err != nil {
@@ -663,21 +673,42 @@ func (c *APIClient) DownloadTaskFile(deviceToken string, taskID int, tempPath st
 	totalBytes := resp.ContentLength
 
 	if totalBytes <= 0 {
-		_, err = io.Copy(encWriter, resp.Body)
+		if _, err = io.Copy(encWriter, resp.Body); err != nil {
+			return err
+		}
+	} else {
+		lastPct := -1
+		lastReport := time.Time{}
+		reader := &ProgressReader{
+			Reader: resp.Body,
+			Total:  totalBytes,
+			OnProgress: func(transferred int64) {
+				pct := int((float64(transferred) / float64(totalBytes)) * 100)
+				if pct >= 100 || (pct-lastPct >= 10 && time.Since(lastReport) >= time.Second) {
+					lastPct = pct
+					lastReport = time.Now()
+					go func(p int64, t int64) {
+						_ = c.UpdateTaskProgress(deviceToken, taskID, p, t, totalBytes)
+					}(int64(pct), transferred)
+				}
+			},
+		}
+
+		if _, err = io.Copy(encWriter, reader); err != nil {
+			return err
+		}
+	}
+
+	if err := outFile.Close(); err != nil {
+		outFile = nil
 		return err
 	}
-
-	reader := &ProgressReader{
-		Reader: resp.Body,
-		Total:  totalBytes,
-		OnProgress: func(transferred int64) {
-			pct := int((float64(transferred) / float64(totalBytes)) * 100)
-			_ = c.UpdateTaskProgress(deviceToken, taskID, int64(pct), transferred, totalBytes)
-		},
+	outFile = nil
+	if err := os.Rename(tmpLocalPath, localPath); err != nil {
+		return err
 	}
-
-	_, err = io.Copy(encWriter, reader)
-	return err
+	cleanupTmp = false
+	return nil
 }
 
 // UploadTaskFile reads an ENCRYPTED local file from physical disk, DECRYPTS it on the fly, and uploads plain-text to backend.
@@ -717,8 +748,7 @@ func (c *APIClient) UploadTaskFile(deviceToken string, taskID int, localPath str
 
 	body := &bytes.Buffer{}
 	writer := multipart.NewWriter(body)
-	_ = writer.WriteField("tempPath", tempPath)
-	
+
 	part, err := writer.CreateFormFile("file", filepath.Base(localPath))
 	if err != nil {
 		return err

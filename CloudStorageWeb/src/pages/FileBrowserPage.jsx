@@ -744,16 +744,20 @@ export default function FileBrowserPage() {
       }));
 
       try {
-        await filesApi.upload(workspaceId, selectedFilesList, selectedFolder?.id, deviceId, (progressEvent) => {
+        const uploadRes = await filesApi.upload(workspaceId, selectedFilesList, selectedFolder?.id, deviceId, (progressEvent) => {
           const percentCompleted = Math.round((progressEvent.loaded * 100) / progressEvent.total);
           window.dispatchEvent(new CustomEvent('local-upload', {
             detail: { id: localTaskId, name: batchName, size: totalSize, progress: percentCompleted, status: 'IN_PROGRESS', type: 'upload' }
           }));
         }, controller.signal);
-        
+
         window.dispatchEvent(new CustomEvent('local-upload', {
           detail: { id: localTaskId, name: batchName, size: totalSize, progress: 100, status: 'COMPLETED', type: 'upload' }
         }));
+
+        if (uploadRes?.data?.failedCount > 0) {
+          alert(uploadRes.data.message);
+        }
       } catch (err) {
         if (controller.signal.aborted || err.name === 'CanceledError') {
           window.dispatchEvent(new CustomEvent('local-upload', {
@@ -853,19 +857,23 @@ export default function FileBrowserPage() {
       }
 
       let uploadedBytes = 0;
+      const folderErrors = [];
       for (const [dirPath, dirFiles] of grouped.entries()) {
         const targetFolderId = folderIdMap[dirPath] ?? selectedFolder?.id ?? null;
         for (let i = 0; i < dirFiles.length; i += 50) {
           if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
           const chunk = dirFiles.slice(i, i + 50);
           const chunkTotal = chunk.reduce((s, f) => s + (f.size || 0), 0);
-          await filesApi.upload(workspaceId, chunk, targetFolderId, deviceId, (prog) => {
+          const uploadRes = await filesApi.upload(workspaceId, chunk, targetFolderId, deviceId, (prog) => {
             const loaded = uploadedBytes + (prog.loaded || 0);
             const pct = totalSize > 0 ? Math.min(99, Math.round((loaded * 100) / totalSize)) : 0;
             window.dispatchEvent(new CustomEvent('local-upload', {
               detail: { id: localTaskId, name: `${rootFolderName} (${selectedFilesList.length} files)`, size: totalSize, progress: pct, status: 'IN_PROGRESS', type: 'upload' }
             }));
           }, controller.signal);
+          if (uploadRes?.data?.failedCount > 0 && uploadRes.data?.message) {
+            folderErrors.push(uploadRes.data.message);
+          }
           uploadedBytes += chunkTotal;
         }
       }
@@ -873,6 +881,10 @@ export default function FileBrowserPage() {
       window.dispatchEvent(new CustomEvent('local-upload', {
         detail: { id: localTaskId, name: `${rootFolderName} (${selectedFilesList.length} files)`, size: totalSize, progress: 100, status: 'COMPLETED', type: 'upload' }
       }));
+
+      if (folderErrors.length > 0) {
+        alert(folderErrors[0]);
+      }
 
       await loadFolders();
       const r = await filesApi.getByWorkspace(workspaceId, { folderId: selectedFolder?.id || 'root' });

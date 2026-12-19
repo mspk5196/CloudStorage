@@ -112,7 +112,8 @@ export const createFolder = async (req, res) => {
         if (parent) resolvedDeviceId = parent.device_id;
       } else {
         const devices = await DeviceModel.getByWorkspace(req.params.workspaceId);
-        if (devices.length > 0) resolvedDeviceId = devices[0].id;
+        const onlineDevice = devices.find(d => d.status === 'ONLINE');
+        if (onlineDevice || devices[0]) resolvedDeviceId = (onlineDevice || devices[0]).id;
       }
     }
 

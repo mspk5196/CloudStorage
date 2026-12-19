@@ -27,7 +27,7 @@ export const TaskModel = {
 
   async getById(taskId) {
     const { rows: [row] } = await pool.query(
-      'SELECT id, device_id, action, payload, status, error_message FROM device_tasks WHERE id = $1',
+      'SELECT id, device_id, action, payload, status, error_message, progress_percent, transferred_bytes FROM device_tasks WHERE id = $1',
       [taskId]
     );
     if (!row) return null;
@@ -61,7 +61,8 @@ export const TaskModel = {
   async updateProgress(taskId, deviceId, progressPercent, transferred, total) {
     await pool.query(`
       UPDATE device_tasks
-      SET progress_percent = $1, transferred_bytes = $2, total_bytes = $3, updated_at = CURRENT_TIMESTAMP
+      SET status = CASE WHEN status = 'PENDING' THEN 'IN_PROGRESS' ELSE status END,
+          progress_percent = $1, transferred_bytes = $2, total_bytes = $3, updated_at = CURRENT_TIMESTAMP
       WHERE id = $4 AND device_id = $5
     `, [progressPercent, transferred, total, taskId, deviceId]);
   },

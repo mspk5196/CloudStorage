@@ -69,6 +69,7 @@ func (a *App) startup(ctx context.Context) {
 
 	// If we already have a device token, start heartbeat immediately
 	if cfg.DeviceToken != "" {
+		service.AppendConnectorLog("[Connector] Starting workers (deviceId=%s workspaceId=%s storageRoot=%q backend=%s)", cfg.DeviceID, cfg.WorkspaceID, cfg.StoragePath, cfg.BackendURL)
 		a.startHeartbeat()
 		if a.tray != nil {
 			a.tray.SetStatus(true)

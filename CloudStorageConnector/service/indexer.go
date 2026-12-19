@@ -93,7 +93,7 @@ func (s *IndexerService) scanAndPush() {
 		if strings.HasPrefix(info.Name(), "enc_") && strings.HasSuffix(info.Name(), ".dat") {
 			return nil
 		}
-		if strings.HasPrefix(nameUpper, "$") || nameUpper == "DESKTOP.INI" || nameUpper == "THUMBS.DB" || strings.HasSuffix(info.Name(), ".enc_tmp") {
+		if strings.HasPrefix(nameUpper, "$") || nameUpper == "DESKTOP.INI" || nameUpper == "THUMBS.DB" || strings.HasSuffix(info.Name(), ".enc_tmp") || strings.HasSuffix(info.Name(), ".dl_tmp") {
 			return nil
 		}
 
