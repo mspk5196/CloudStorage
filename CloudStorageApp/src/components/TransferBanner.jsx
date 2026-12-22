@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, DeviceEventEmitter } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme } from '../context/ThemeContext';
@@ -20,6 +20,10 @@ export default function TransferBanner() {
     if (visibleTransfers.length === 0) return null;
 
     const activeCount = visibleTransfers.filter((t) => t.status === 'IN_PROGRESS' || t.status === 'PENDING').length;
+    const primaryActive = visibleTransfers.find((t) => t.status === 'IN_PROGRESS' || t.status === 'PENDING');
+    const primaryRemaining = primaryActive && primaryActive.totalBytes > 0
+        ? Math.max(0, primaryActive.totalBytes - (primaryActive.transferredBytes || 0))
+        : 0;
 
     return (
         <View
@@ -51,11 +55,22 @@ export default function TransferBanner() {
                             size={18}
                             color={activeCount > 0 ? (themeColors.primary || '#3b82f6') : '#10b981'}
                         />
-                        <Text style={[styles.headerTitle, { color: themeColors.text || '#fff' }]}>
-                            {activeCount > 0
-                                ? `Transferring ${activeCount} ${activeCount === 1 ? 'item' : 'items'}...`
-                                : 'Transfers complete'}
-                        </Text>
+                        <View style={{ flexShrink: 1 }}>
+                            <Text style={[styles.headerTitle, { color: themeColors.text || '#fff' }]} numberOfLines={1}>
+                                {activeCount > 0
+                                    ? collapsed && primaryActive
+                                        ? `${primaryActive.progress || 0}% · ${primaryActive.name}`
+                                        : `Transferring ${activeCount} ${activeCount === 1 ? 'item' : 'items'}...`
+                                    : 'Transfers complete'}
+                            </Text>
+                            {collapsed && primaryActive && (
+                                <Text style={{ color: themeColors.textMuted || '#94a3b8', fontSize: 11 }}>
+                                    {primaryActive.totalBytes > 0
+                                        ? `${formatBytes(primaryRemaining)} remaining · Tap to view`
+                                        : 'Tap to view progress'}
+                                </Text>
+                            )}
+                        </View>
                     </View>
                     <Icon
                         name={collapsed ? 'chevron-up' : 'chevron-down'}
@@ -74,8 +89,14 @@ export default function TransferBanner() {
                             const pct = Math.min(100, Math.max(0, item.progress || 0));
 
                             return (
-                                <View
+                                <TouchableOpacity
                                     key={item.id}
+                                    activeOpacity={item.type === 'upload' && isActive ? 0.75 : 1}
+                                    onPress={() => {
+                                        if (item.type === 'upload' && isActive) {
+                                            DeviceEventEmitter.emit('TRIGGER_UPLOAD_FILE');
+                                        }
+                                    }}
                                     style={[
                                         styles.itemRow,
                                         { borderTopColor: themeColors.border || '#334155' },
@@ -147,7 +168,7 @@ export default function TransferBanner() {
                                             />
                                         </View>
                                     )}
-                                </View>
+                                </TouchableOpacity>
                             );
                         })}
                     </View>

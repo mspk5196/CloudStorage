@@ -32,9 +32,12 @@ export default function UploadFileModal({
 
     if (!visible) return null;
 
+    const backgroundActiveUpload = transfers.find(
+        (t) => t.type === 'upload' && (t.status === 'IN_PROGRESS' || t.status === 'PENDING')
+    );
     const activeTransfer = activeTransferId
         ? transfers.find((t) => t.id === activeTransferId)
-        : null;
+        : backgroundActiveUpload || null;
     const submitting = Boolean(
         activeTransfer && (activeTransfer.status === 'IN_PROGRESS' || activeTransfer.status === 'PENDING')
     );
@@ -140,16 +143,18 @@ export default function UploadFileModal({
     const hasFolders = selectedItems.some((item) => item.kind === 'folder');
 
     const handleCancelUpload = async () => {
-        if (activeTransferId) {
-            await cancelTransfer(activeTransferId);
+        const targetId = activeTransfer?.id || activeTransferId;
+        if (targetId) {
+            await cancelTransfer(targetId);
             setActiveTransferId(null);
         }
         setError('Upload cancelled.');
     };
 
     const handleRunInBackground = () => {
-        if (activeTransferId) {
-            setTransferBackgrounded(activeTransferId, true);
+        const targetId = activeTransfer?.id || activeTransferId;
+        if (targetId) {
+            setTransferBackgrounded(targetId, true);
         }
         setActiveTransferId(null);
         setSelectedItems([]);
@@ -364,8 +369,8 @@ export default function UploadFileModal({
                     {submitting && (
                         <View style={{ marginBottom: 16, gap: 6 }}>
                             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                                <Text style={{ color: themeColors.text || '#fff', fontSize: 12.5, fontWeight: '600' }}>
-                                    Uploading {flattenedFiles.length} {flattenedFiles.length === 1 ? 'file' : 'files'}...
+                                <Text style={{ color: themeColors.text || '#fff', fontSize: 12.5, fontWeight: '600', flex: 1, marginRight: 8 }} numberOfLines={1}>
+                                    {activeTransfer?.name || `Uploading ${flattenedFiles.length} ${flattenedFiles.length === 1 ? 'file' : 'files'}...`}
                                 </Text>
                                 <Text style={{ color: themeColors.primary || '#3b82f6', fontSize: 12.5, fontWeight: '700' }}>
                                     {progressPct}%

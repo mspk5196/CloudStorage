@@ -224,7 +224,7 @@ export const uploadFiles = async (req, res) => {
     const authUserId = getAuthUserId(req);
     await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
 
-    let { folderId, deviceId } = req.body;
+    let { folderId, deviceId, batchId } = req.body;
     const targetFolderId = (folderId && folderId !== 'null' && folderId !== 'undefined' && folderId !== 'root')
       ? parseInt(folderId)
       : null;
@@ -332,7 +332,8 @@ export const uploadFiles = async (req, res) => {
         payload: {
           tempPath: file.path,
           targetPath: relPath,
-          size: file.size
+          size: file.size,
+          ...(batchId ? { batchId } : {}),
         }
       });
       console.log(`[Upload] Queued DOWNLOAD_FILE #${downloadTaskId} (${relPath}, ${file.size}B) -> device #${deviceId}`);
@@ -363,6 +364,9 @@ export const uploadFiles = async (req, res) => {
       }
     }
 
+    const anyProgressed = pendingItems.some(
+      it => it.state === 'COMPLETED' || it.state === 'IN_PROGRESS'
+    );
     const succeededRecords = [];
     const failedErrors = [];
     for (const item of pendingItems) {
@@ -370,8 +374,11 @@ export const uploadFiles = async (req, res) => {
         succeededRecords.push(item.record);
       } else if (item.state === 'FAILED') {
         failedErrors.push(item.error);
+      } else if (anyProgressed) {
+        // Connector is actively draining this batch; keep remaining PENDING tasks queued
+        succeededRecords.push(item.record);
       } else {
-        // Still PENDING after 45s — connector did not pick up the upload
+        // Still PENDING after 45s with zero progress — connector did not pick up the upload
         await TaskModel.updateStatus(item.taskId, parseInt(deviceId), 'FAILED', 'Storage connector did not pick up upload in time').catch(() => {});
         fs.unlink(item.file.path, () => {});
         failedErrors.push(`Storage connector did not pick up "${item.record.fileName}" in time`);

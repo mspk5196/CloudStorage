@@ -435,24 +435,34 @@ export default function FileBrowserPage({ route, navigation }) {
         let completedBytes = 0;
         for (const [dirPath, dirFiles] of grouped.entries()) {
             const targetFolderId = folderIdMap[dirPath] ?? currentFolderId ?? null;
-            for (let i = 0; i < dirFiles.length; i += 50) {
+            for (let i = 0; i < dirFiles.length; i += 5) {
                 if (abortSignal?.aborted) throw new Error('AbortError');
-                const chunk = dirFiles.slice(i, i + 50);
+                const chunk = dirFiles.slice(i, i + 5);
                 const chunkSize = chunk.reduce((acc, f) => acc + (f.size || 0), 0);
-                await fileService.uploadFiles(
-                    selectedWorkspace.id,
-                    chunk,
-                    targetFolderId,
-                    null,
-                    abortSignal,
-                    (loaded, total) => {
-                        if (onProgress) {
-                            const chunkTarget = chunkSize > 0 ? chunkSize : (total || 0);
-                            const clampedLoaded = chunkTarget > 0 ? Math.min(loaded, chunkTarget) : loaded;
-                            onProgress(completedBytes + clampedLoaded, totalUploadBytes);
+                for (let attempt = 1; attempt <= 3; attempt++) {
+                    try {
+                        await fileService.uploadFiles(
+                            selectedWorkspace.id,
+                            chunk,
+                            targetFolderId,
+                            null,
+                            abortSignal,
+                            (loaded, total) => {
+                                if (onProgress) {
+                                    const chunkTarget = chunkSize > 0 ? chunkSize : (total || 0);
+                                    const clampedLoaded = chunkTarget > 0 ? Math.min(loaded, chunkTarget) : loaded;
+                                    onProgress(completedBytes + clampedLoaded, totalUploadBytes);
+                                }
+                            }
+                        );
+                        break;
+                    } catch (chunkErr) {
+                        if (abortSignal?.aborted || chunkErr?.name === 'AbortError' || attempt === 3) {
+                            throw chunkErr;
                         }
+                        await new Promise((r) => setTimeout(r, 1500 * attempt));
                     }
-                );
+                }
                 completedBytes += chunkSize;
                 if (onProgress) {
                     onProgress(completedBytes, totalUploadBytes);

@@ -11,21 +11,40 @@ export default function TransferWidget() {
   const [localTasks, setLocalTasks] = useState([]);
   const [isOpen, setIsOpen]         = useState(false);
   const [isVisible, setIsVisible]   = useState(false);
+  const [isMinimized, setIsMinimized] = useState(false);
   const hideTimerRef                = useRef(null);
   const prevTaskIdsRef              = useRef(new Set());
+  const seenBatchIdsRef             = useRef(new Set());
+  const userMinimizedRef            = useRef(false);
   const sessionStartTimeRef         = useRef(Date.now() - 30000);
 
   const workspaceMatch = location.pathname.match(/\/workspaces\/([^/]+)/);
   const workspaceId    = workspaceMatch ? workspaceMatch[1] : null;
 
-  const handleDismiss = () => {
+  const handleMinimizeOrDismiss = (hasActive) => {
+    if (hasActive) {
+      // Minimize to compact pill so user can always reopen and view progress
+      userMinimizedRef.current = true;
+      setIsMinimized(true);
+      setIsOpen(false);
+      return;
+    }
     if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
     hideTimerRef.current = null;
+    userMinimizedRef.current = false;
     setIsVisible(false);
+    setIsMinimized(false);
     setIsOpen(false);
     setTasks([]);
     setLocalTasks([]);
     prevTaskIdsRef.current.clear();
+  };
+
+  const handleRestore = () => {
+    userMinimizedRef.current = false;
+    setIsMinimized(false);
+    setIsVisible(true);
+    setIsOpen(true);
   };
 
   useEffect(() => {
@@ -69,15 +88,15 @@ export default function TransferWidget() {
             hideTimerRef.current = null;
           }
           setIsVisible(true);
-          setIsOpen(true);
+          if (!userMinimizedRef.current) {
+            setIsOpen(true);
+          }
           setTasks(merged);
         } else if (knownCompleted.length > 0) {
           setTasks(merged);
           setIsVisible(true);
           if (!hideTimerRef.current) {
             hideTimerRef.current = setTimeout(() => {
-              setIsVisible(false);
-              setIsOpen(false);
               setTasks([]);
               prevTaskIdsRef.current.clear();
               hideTimerRef.current = null;
@@ -103,6 +122,17 @@ export default function TransferWidget() {
 
     const handleLocalUpload = (e) => {
       const data = e.detail;
+      const batchKey = data.batchId || data.id;
+      if (batchKey) {
+        seenBatchIdsRef.current.add(batchKey);
+      }
+
+      const isNewStart = data.status === 'PENDING';
+      if (isNewStart) {
+        userMinimizedRef.current = false;
+        setIsMinimized(false);
+      }
+
       setLocalTasks(prev => {
         const existing = prev.find(t => t.id === data.id);
         let next;
@@ -114,21 +144,16 @@ export default function TransferWidget() {
 
         if (data.status === 'COMPLETED' || data.status === 'FAILED' || data.status === 'CANCELLED') {
           setTimeout(() => {
-            setLocalTasks(curr => {
-              const updated = curr.filter(t => t.id !== data.id);
-              if (updated.length === 0 && tasks.length === 0) {
-                setIsVisible(false);
-                setIsOpen(false);
-              }
-              return updated;
-            });
+            setLocalTasks(curr => curr.filter(t => t.id !== data.id));
           }, HIDE_DELAY_MS);
         }
         return next;
       });
 
       setIsVisible(true);
-      setIsOpen(true);
+      if (!userMinimizedRef.current) {
+        setIsOpen(true);
+      }
       if (hideTimerRef.current) {
         clearTimeout(hideTimerRef.current);
         hideTimerRef.current = null;
@@ -147,7 +172,17 @@ export default function TransferWidget() {
   useEffect(() => () => { if (hideTimerRef.current) clearTimeout(hideTimerRef.current); }, []);
 
   const localNames = new Set(localTasks.map(lt => lt.name));
+  const hasActiveLocalFolderUpload = localTasks.some(
+    lt => (lt.isFolder || lt.id?.endsWith('-folder')) && (lt.status === 'PENDING' || lt.status === 'IN_PROGRESS')
+  );
   const filteredBackendTasks = tasks.filter(t => {
+    const taskBatchId = t.payload?.batchId;
+    if (taskBatchId && seenBatchIdsRef.current.has(taskBatchId)) {
+      return false;
+    }
+    if (hasActiveLocalFolderUpload && t.action === 'DOWNLOAD_FILE') {
+      return false;
+    }
     const fn = (t.payload?.targetPath || t.payload?.sourcePath || t.payload?.fileName || '').split('/').pop();
     return !localNames.has(fn);
   });
@@ -185,6 +220,22 @@ export default function TransferWidget() {
     const i = Math.floor(Math.log(bytes) / Math.log(k));
     return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
   };
+
+  if (isMinimized && activeCount > 0) {
+    const primaryTask = allMergedTasks.find(t => t.status === 'IN_PROGRESS' || t.status === 'PENDING') || allMergedTasks[0];
+    const pct = primaryTask?.progress !== undefined ? primaryTask.progress : (primaryTask?.progress_percent || 0);
+    return (
+      <button
+        type="button"
+        onClick={handleRestore}
+        className="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-surface border border-border-default shadow-card hover:shadow-card-hover text-primary text-[13px] font-semibold cursor-pointer ui-transition"
+      >
+        <span className="btn-spinner text-accent-text" />
+        <span>{activeCount === 1 ? `${pct}%` : `${activeCount} transfers`}</span>
+        <span className="text-muted font-normal">• View</span>
+      </button>
+    );
+  }
 
   return (
     <div className="fixed bottom-6 right-6 w-[340px] max-w-[calc(100vw-2rem)] bg-surface border border-border-default rounded-card shadow-card z-50 flex flex-col overflow-hidden">
@@ -226,11 +277,11 @@ export default function TransferWidget() {
         </svg>
 
         <IconButton
-          label="Close transfer widget"
+          label={allDone ? 'Close transfer widget' : 'Minimize to background'}
           size="sm"
           onClick={(e) => {
             e.stopPropagation();
-            handleDismiss();
+            handleMinimizeOrDismiss(!allDone);
           }}
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -243,11 +294,14 @@ export default function TransferWidget() {
       {isOpen && (
         <div className="max-h-[280px] overflow-y-auto divide-y divide-border-row">
           {allMergedTasks.map(task => {
-            const isUpload     = task.type ? task.type === 'upload' : task.action === 'UPLOAD_FILE';
+            const isUpload     = task.type ? task.type === 'upload' : task.action === 'DOWNLOAD_FILE';
             const fileName     = (task.name || task.payload?.fileName || task.payload?.targetPath || task.payload?.sourcePath || task.payload?.path || 'File').split('/').pop();
             const pct          = task.progress !== undefined ? task.progress : (task.progress_percent || 0);
             const totalBytes   = task.size !== undefined ? task.size : task.total_bytes;
-            const transferred  = totalBytes ? Math.round((pct / 100) * totalBytes) : task.transferred_bytes;
+            const transferred  = task.transferredBytes !== undefined
+              ? task.transferredBytes
+              : (totalBytes ? Math.round((pct / 100) * totalBytes) : task.transferred_bytes);
+            const remaining    = totalBytes > 0 ? Math.max(0, totalBytes - (transferred || 0)) : 0;
             const isDone       = task.status === 'COMPLETED';
             const isFailed     = task.status === 'FAILED';
             const isCancelled  = task.status === 'CANCELLED';
@@ -288,7 +342,10 @@ export default function TransferWidget() {
                       {(isInProgress || isDone) && totalBytes > 0 && (
                         <>
                           <span>•</span>
-                          <span>{formatBytes(transferred)} / {formatBytes(totalBytes)}</span>
+                          <span>
+                            {formatBytes(transferred)} / {formatBytes(totalBytes)}
+                            {isInProgress && remaining > 0 ? ` (${formatBytes(remaining)} left)` : ''}
+                          </span>
                         </>
                       )}
                       {isDone && <span className="text-pill-success-text font-medium">• Done</span>}
