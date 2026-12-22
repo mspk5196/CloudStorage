@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"time"
 )
 
 const configFileName = "connector.json"
@@ -84,6 +86,10 @@ func LoadConfig() (*Config, error) {
 		return nil, fmt.Errorf("cannot parse config file: %w", err)
 	}
 
+	if cfg.StoragePath != "" {
+		cfg.StoragePath = NormalizeStoragePath(cfg.StoragePath)
+	}
+
 	// Always prefer MSPK_BACKEND_URL from env/.env so rebuilt or reconfigured
 	// connectors never stay stuck on a stale backendURL cached in connector.json.
 	if envURL := strings.TrimSpace(os.Getenv("MSPK_BACKEND_URL")); envURL != "" {
@@ -115,6 +121,40 @@ func SaveConfig(cfg *Config) error {
 
 func defaultConfig() *Config {
 	return &Config{BackendURL: defaultBackendURL()}
+}
+
+func NormalizeStoragePath(raw string) string {
+	cleaned := filepath.Clean(strings.TrimSpace(raw))
+	if cleaned == "." || cleaned == "" {
+		return ""
+	}
+	if runtime.GOOS == "windows" {
+		vol := filepath.VolumeName(cleaned)
+		if vol != "" && cleaned == vol {
+			return vol + string(filepath.Separator)
+		}
+	}
+	return cleaned
+}
+
+// AppendConnectorLog writes diagnostic lines to %APPDATA%/MSPK/connector.log.
+func AppendConnectorLog(format string, args ...interface{}) {
+	msg := fmt.Sprintf(format, args...)
+	fmt.Println(msg)
+	dir, err := configDir()
+	if err != nil {
+		return
+	}
+	logPath := filepath.Join(dir, "connector.log")
+	if fi, err := os.Stat(logPath); err == nil && fi.Size() > 1024*1024 {
+		_ = os.Rename(logPath, logPath+".1")
+	}
+	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	_, _ = fmt.Fprintf(f, "%s %s\n", time.Now().Format(time.RFC3339), msg)
 }
 
 func defaultBackendURL() string {

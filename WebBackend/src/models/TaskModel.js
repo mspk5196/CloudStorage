@@ -25,6 +25,19 @@ export const TaskModel = {
     return rows.map(r => ({ ...r, id: Number(r.id), payload: typeof r.payload === 'string' ? JSON.parse(r.payload) : r.payload }));
   },
 
+  async getById(taskId) {
+    const { rows: [row] } = await pool.query(
+      'SELECT id, device_id, action, payload, status, error_message, progress_percent, transferred_bytes FROM device_tasks WHERE id = $1',
+      [taskId]
+    );
+    if (!row) return null;
+    return {
+      ...row,
+      id: Number(row.id),
+      payload: typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload,
+    };
+  },
+
   async updateStatus(taskId, deviceId, status, errorMessage = null) {
     const isCompleted = status === 'COMPLETED' || status === 'FAILED';
     const result = await pool.query(`
@@ -48,7 +61,8 @@ export const TaskModel = {
   async updateProgress(taskId, deviceId, progressPercent, transferred, total) {
     await pool.query(`
       UPDATE device_tasks
-      SET progress_percent = $1, transferred_bytes = $2, total_bytes = $3, updated_at = CURRENT_TIMESTAMP
+      SET status = CASE WHEN status = 'PENDING' THEN 'IN_PROGRESS' ELSE status END,
+          progress_percent = $1, transferred_bytes = $2, total_bytes = $3, updated_at = CURRENT_TIMESTAMP
       WHERE id = $4 AND device_id = $5
     `, [progressPercent, transferred, total, taskId, deviceId]);
   },

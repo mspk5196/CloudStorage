@@ -3,6 +3,7 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import * as releaseController from '../controllers/releaseController.js';
+import ReleaseModel from '../models/ReleaseModel.js';
 
 const router = express.Router();
 
@@ -20,11 +21,7 @@ const storage = multer.diskStorage({
     const pkgType = (req.body.packageType || '').toLowerCase().replace(/[^a-z0-9]/g, '');
     let ext = path.extname(file.originalname);
     if (!ext) {
-      if (pkgType === 'appimage' || osType === 'linux') ext = '.AppImage';
-      else if (pkgType === 'deb') ext = '.deb';
-      else if (pkgType === 'rpm') ext = '.rpm';
-      else if (pkgType === 'targz' || pkgType === 'tar.gz') ext = '.tar.gz';
-      else ext = '.exe';
+      ext = ReleaseModel.getDefaultExtension(osType, pkgType);
     }
     cb(null, `MyStorConnector_v${ver}_${osType}_${Date.now()}${ext}`);
   }

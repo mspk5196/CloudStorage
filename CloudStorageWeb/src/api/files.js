@@ -35,11 +35,18 @@ export const filesApi = {
   },
 
   /** Upload multiple files */
-  upload(workspaceId, filesArray, folderId, deviceId, onUploadProgress, signal) {
+  upload(workspaceId, filesArray, folderId, deviceId, onUploadProgress, signal, batchId = null) {
     const formData = new FormData();
     filesArray.forEach(f => formData.append('files', f));
-    formData.append('folderId', folderId || '');
-    formData.append('deviceId', deviceId);
+    if (folderId != null && folderId !== '' && folderId !== 'undefined') {
+      formData.append('folderId', folderId);
+    }
+    if (deviceId != null && deviceId !== '' && deviceId !== 'undefined') {
+      formData.append('deviceId', deviceId);
+    }
+    if (batchId) {
+      formData.append('batchId', batchId);
+    }
     return api.post(`/files/workspace/${workspaceId}/upload`, formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
       onUploadProgress,

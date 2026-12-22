@@ -2,16 +2,9 @@ import express from 'express';
 import { requireDeviceToken } from '../middleware/requireDeviceToken.js';
 import * as taskController from '../controllers/taskController.js';
 import multer from 'multer';
-import path from 'path';
-import os from 'os';
-import fs from 'fs';
+import { getTempTransferDir } from '../utils/tempPaths.js';
 
-const uploadDir = path.join(os.tmpdir(), 'cloudstorage_uploads');
-if (!fs.existsSync(uploadDir)) {
-  try {
-    fs.mkdirSync(uploadDir, { recursive: true });
-  } catch (_) {}
-}
+const uploadDir = getTempTransferDir();
 
 const upload = multer({
   dest: uploadDir,

@@ -50,12 +50,48 @@ export const FolderModel = {
     return await FolderModel.getById(result.rows[0].id, workspaceId);
   },
 
+  /** Synchronize relative_path of all descendant active files after a folder rename/move */
+  async syncDescendantFilePaths(folderId, workspaceId) {
+    const newRootRelPath = await this.getRelativePath(folderId);
+    if (!newRootRelPath) return [];
+
+    const { rows } = await pool.query(`
+      WITH RECURSIVE tree AS (
+        SELECT id, CAST($3 AS text) AS new_path
+        FROM folders
+        WHERE id = $1 AND workspace_id = $2
+        UNION ALL
+        SELECT f.id, t.new_path || '/' || f.name AS new_path
+        FROM folders f
+        JOIN tree t ON f.parent_folder_id = t.id
+        WHERE f.workspace_id = $2 AND (f.status IS DISTINCT FROM 'DELETED')
+      )
+      SELECT fi.id, fi.device_id, fi.relative_path AS old_path, t.new_path || '/' || fi.file_name AS new_path
+      FROM files fi
+      JOIN tree t ON fi.folder_id = t.id
+      WHERE fi.workspace_id = $2 AND fi.status != 'DELETED'
+    `, [folderId, workspaceId, newRootRelPath]);
+
+    const moves = [];
+    for (const row of rows) {
+      if (row.old_path !== row.new_path) {
+        await pool.query(
+          `UPDATE files SET relative_path = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2`,
+          [row.new_path, row.id]
+        );
+        moves.push({ deviceId: row.device_id, oldPath: row.old_path, newPath: row.new_path });
+      }
+    }
+    return moves;
+  },
+
   /** Rename a folder */
   async rename(folderId, workspaceId, newName) {
     const result = await pool.query(`
-      UPDATE folders SET name = $1 WHERE id = $2 AND workspace_id = $3
+      UPDATE folders SET name = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND workspace_id = $3
     `, [newName.trim(), folderId, workspaceId]);
-    return result.rowCount > 0;
+    if (result.rowCount === 0) return null;
+    return await this.syncDescendantFilePaths(folderId, workspaceId);
   },
 
   /**
@@ -270,9 +306,10 @@ export const FolderModel = {
       throw new Error('Cannot move a folder into itself or a subfolder of itself.');
     }
     const result = await pool.query(`
-      UPDATE folders SET parent_folder_id = $1 WHERE id = $2 AND workspace_id = $3
+      UPDATE folders SET parent_folder_id = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND workspace_id = $3
     `, [targetFolderId || null, folderId, workspaceId]);
-    return result.rowCount > 0;
+    if (result.rowCount === 0) return null;
+    return await this.syncDescendantFilePaths(folderId, workspaceId);
   },
 
   /** Copy a folder and all its contents recursively into targetFolderId */
@@ -288,7 +325,10 @@ export const FolderModel = {
     );
     if (!srcFolder) throw new Error('Source folder not found.');
 
-    const cloneFolder = async (srcF, parentId) => {
+    const parentRelPath = targetFolderId ? await this.getRelativePath(targetFolderId) : '';
+    const fileCopies = [];
+
+    const cloneFolder = async (srcF, parentId, folderRelPath) => {
       const newFolderRes = await pool.query(`
         INSERT INTO folders (workspace_id, device_id, parent_folder_id, name, created_by_auth_user_id)
         VALUES ($1, $2, $3, $4, $5) RETURNING id
@@ -300,10 +340,14 @@ export const FolderModel = {
         [srcF.id, workspaceId]
       );
       for (const cf of childFiles) {
+        const newRelPath = folderRelPath ? `${folderRelPath}/${cf.file_name}` : cf.file_name;
         await pool.query(`
           INSERT INTO files (workspace_id, device_id, folder_id, file_name, file_extension, mime_type, file_size, file_hash, relative_path, status, created_by_auth_user_id)
           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'ACTIVE', $10)
-        `, [workspaceId, cf.device_id || null, newFolderId, cf.file_name, cf.file_extension, cf.mime_type, cf.file_size, cf.file_hash, cf.relative_path, createdBy]);
+        `, [workspaceId, cf.device_id || null, newFolderId, cf.file_name, cf.file_extension, cf.mime_type, cf.file_size, cf.file_hash, newRelPath, createdBy]);
+        if (cf.device_id && cf.relative_path) {
+          fileCopies.push({ deviceId: cf.device_id, oldPath: cf.relative_path, newPath: newRelPath });
+        }
       }
 
       const { rows: childFolders } = await pool.query(
@@ -311,13 +355,15 @@ export const FolderModel = {
         [srcF.id, workspaceId]
       );
       for (const subF of childFolders) {
-        await cloneFolder(subF, newFolderId);
+        await cloneFolder(subF, newFolderId, `${folderRelPath}/${subF.name}`);
       }
 
       return newFolderId;
     };
 
-    return await cloneFolder(srcFolder, targetFolderId || null);
+    const rootRelPath = parentRelPath ? `${parentRelPath}/${srcFolder.name}` : srcFolder.name;
+    const newFolderId = await cloneFolder(srcFolder, targetFolderId || null, rootRelPath);
+    return { newFolderId, fileCopies };
   },
 
   /** Get folders explicitly shared with a user (inbound: direct ACL + group ACL) */

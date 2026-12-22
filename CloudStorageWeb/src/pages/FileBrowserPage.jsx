@@ -10,6 +10,7 @@ import { devicesApi } from '../api/devices.js';
 import FolderPickerModal from '../components/FolderPickerModal.jsx';
 import FileViewerModal, { isViewableFile, getMimeTypeFromExt } from '../components/FileViewerModal.jsx';
 import ShareAccessModal from '../components/ShareAccessModal.jsx';
+import { WINDOWS_STORE_URL, detectClientOs } from '../utils/connectorLinks.js';
 import {
   Card,
   Button,
@@ -740,20 +741,25 @@ export default function FileBrowserPage() {
       activeTransfersRef.current[localTaskId] = controller;
 
       window.dispatchEvent(new CustomEvent('local-upload', {
-        detail: { id: localTaskId, name: batchName, size: totalSize, progress: 0, status: 'PENDING', type: 'upload' }
+        detail: { id: localTaskId, batchId: localTaskId, name: batchName, size: totalSize, progress: 0, status: 'PENDING', type: 'upload' }
       }));
 
       try {
-        await filesApi.upload(workspaceId, selectedFilesList, selectedFolder?.id, deviceId, (progressEvent) => {
-          const percentCompleted = Math.round((progressEvent.loaded * 100) / progressEvent.total);
+        const uploadRes = await filesApi.upload(workspaceId, selectedFilesList, selectedFolder?.id, deviceId, (progressEvent) => {
+          const loaded = Math.min(totalSize || progressEvent.loaded, progressEvent.loaded || 0);
+          const percentCompleted = progressEvent.total > 0 ? Math.min(99, Math.round((progressEvent.loaded * 100) / progressEvent.total)) : 0;
           window.dispatchEvent(new CustomEvent('local-upload', {
-            detail: { id: localTaskId, name: batchName, size: totalSize, progress: percentCompleted, status: 'IN_PROGRESS', type: 'upload' }
+            detail: { id: localTaskId, batchId: localTaskId, name: batchName, size: totalSize, transferredBytes: loaded, progress: percentCompleted, status: 'IN_PROGRESS', type: 'upload' }
           }));
-        }, controller.signal);
-        
+        }, controller.signal, localTaskId);
+
         window.dispatchEvent(new CustomEvent('local-upload', {
-          detail: { id: localTaskId, name: batchName, size: totalSize, progress: 100, status: 'COMPLETED', type: 'upload' }
+          detail: { id: localTaskId, batchId: localTaskId, name: batchName, size: totalSize, transferredBytes: totalSize, progress: 100, status: 'COMPLETED', type: 'upload' }
         }));
+
+        if (uploadRes?.data?.failedCount > 0) {
+          alert(uploadRes.data.message);
+        }
       } catch (err) {
         if (controller.signal.aborted || err.name === 'CanceledError') {
           window.dispatchEvent(new CustomEvent('local-upload', {
@@ -801,7 +807,7 @@ export default function FileBrowserPage() {
     activeTransfersRef.current[localTaskId] = controller;
 
     window.dispatchEvent(new CustomEvent('local-upload', {
-      detail: { id: localTaskId, name: `${rootFolderName} (${selectedFilesList.length} files)`, size: totalSize, progress: 0, status: 'PENDING', type: 'upload' }
+      detail: { id: localTaskId, batchId: localTaskId, isFolder: true, name: `${rootFolderName} (${selectedFilesList.length} files)`, size: totalSize, transferredBytes: 0, progress: 0, status: 'PENDING', type: 'upload' }
     }));
 
     try {
@@ -841,7 +847,7 @@ export default function FileBrowserPage() {
         }
       }
 
-      // Group files by target directory and upload in batches of up to 50
+      // Group files by target directory and upload in small chunks (5 files) with retry
       const grouped = new Map();
       for (const f of selectedFilesList) {
         const rel = f.webkitRelativePath || f.name;
@@ -852,27 +858,54 @@ export default function FileBrowserPage() {
         grouped.get(dirPath).push(f);
       }
 
+      const uploadChunkWithRetry = async (chunk, targetFolderId, chunkTotal, currentUploaded) => {
+        const maxAttempts = 3;
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+          if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+          try {
+            return await filesApi.upload(workspaceId, chunk, targetFolderId, deviceId, (prog) => {
+              const clamped = Math.min(chunkTotal, prog.loaded || 0);
+              const loaded = currentUploaded + clamped;
+              const pct = totalSize > 0 ? Math.min(99, Math.round((loaded * 100) / totalSize)) : 0;
+              window.dispatchEvent(new CustomEvent('local-upload', {
+                detail: { id: localTaskId, batchId: localTaskId, isFolder: true, name: `${rootFolderName} (${selectedFilesList.length} files)`, size: totalSize, transferredBytes: loaded, progress: pct, status: 'IN_PROGRESS', type: 'upload' }
+              }));
+            }, controller.signal, localTaskId);
+          } catch (chunkErr) {
+            if (controller.signal.aborted || chunkErr?.name === 'CanceledError' || chunkErr?.name === 'AbortError') {
+              throw chunkErr;
+            }
+            const status = chunkErr?.response?.status;
+            const isTransient = !status || status >= 500 || status === 408 || status === 429;
+            if (!isTransient || attempt === maxAttempts) throw chunkErr;
+            await new Promise((r) => setTimeout(r, 1500 * attempt));
+          }
+        }
+      };
+
       let uploadedBytes = 0;
+      const folderErrors = [];
       for (const [dirPath, dirFiles] of grouped.entries()) {
         const targetFolderId = folderIdMap[dirPath] ?? selectedFolder?.id ?? null;
-        for (let i = 0; i < dirFiles.length; i += 50) {
+        for (let i = 0; i < dirFiles.length; i += 5) {
           if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
-          const chunk = dirFiles.slice(i, i + 50);
+          const chunk = dirFiles.slice(i, i + 5);
           const chunkTotal = chunk.reduce((s, f) => s + (f.size || 0), 0);
-          await filesApi.upload(workspaceId, chunk, targetFolderId, deviceId, (prog) => {
-            const loaded = uploadedBytes + (prog.loaded || 0);
-            const pct = totalSize > 0 ? Math.min(99, Math.round((loaded * 100) / totalSize)) : 0;
-            window.dispatchEvent(new CustomEvent('local-upload', {
-              detail: { id: localTaskId, name: `${rootFolderName} (${selectedFilesList.length} files)`, size: totalSize, progress: pct, status: 'IN_PROGRESS', type: 'upload' }
-            }));
-          }, controller.signal);
+          const uploadRes = await uploadChunkWithRetry(chunk, targetFolderId, chunkTotal, uploadedBytes);
+          if (uploadRes?.data?.failedCount > 0 && uploadRes.data?.message) {
+            folderErrors.push(uploadRes.data.message);
+          }
           uploadedBytes += chunkTotal;
         }
       }
 
       window.dispatchEvent(new CustomEvent('local-upload', {
-        detail: { id: localTaskId, name: `${rootFolderName} (${selectedFilesList.length} files)`, size: totalSize, progress: 100, status: 'COMPLETED', type: 'upload' }
+        detail: { id: localTaskId, batchId: localTaskId, isFolder: true, name: `${rootFolderName} (${selectedFilesList.length} files)`, size: totalSize, transferredBytes: totalSize, progress: 100, status: 'COMPLETED', type: 'upload' }
       }));
+
+      if (folderErrors.length > 0) {
+        alert(folderErrors[0]);
+      }
 
       await loadFolders();
       const r = await filesApi.getByWorkspace(workspaceId, { folderId: selectedFolder?.id || 'root' });
@@ -1291,14 +1324,31 @@ export default function FileBrowserPage() {
               >
                 <RefreshIcon /> Refresh
               </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => navigate('/releases')}
-              >
-                Download Connector
-              </Button>
+              {detectClientOs() === 'windows' ? (
+                <a
+                  href={WINDOWS_STORE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="no-underline"
+                >
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                  >
+                    Download Connector
+                  </Button>
+                </a>
+              ) : (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => navigate('/releases')}
+                >
+                  Download Connector
+                </Button>
+              )}
               <IconButton
                 label="Dismiss notice"
                 size="sm"

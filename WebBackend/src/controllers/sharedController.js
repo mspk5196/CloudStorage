@@ -6,9 +6,8 @@ import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const archiver = require('archiver');
 import { TaskModel } from '../models/TaskModel.js';
+import { createTempTransferPath } from '../utils/tempPaths.js';
 import fs from 'fs';
-import os from 'os';
-import path from 'path';
 import { verifyLinkPassword } from '../utils/linkPassword.js';
 
 // Helper to get current user from token (optional auth)
@@ -276,17 +275,20 @@ export const downloadSharedFile = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Source device is offline' });
     }
 
-    const tempPath = path.join(os.tmpdir(), `cloudstorage_shared_dl_${Date.now()}_${file.id}`);
-    
-    await TaskModel.create({
+    const tempPath = createTempTransferPath('shared_dl', file.id);
+
+    const taskId = await TaskModel.create({
       deviceId: file.device_id,
       action: 'UPLOAD_FILE',
       payload: { sourcePath: file.relative_path, tempPath }
     });
 
     let attempts = 0;
-    const interval = setInterval(() => {
+    let settled = false;
+    const interval = setInterval(async () => {
+      if (settled) return;
       if (fs.existsSync(tempPath)) {
+        settled = true;
         clearInterval(interval);
         let downloadName = file.file_name || 'download';
         if (file.file_extension) {
@@ -309,7 +311,19 @@ export const downloadSharedFile = async (req, res) => {
         }
       } else {
         attempts++;
-        if (attempts > 60) {
+        if (attempts % 4 === 0 && taskId) {
+          const tr = await TaskModel.getById(taskId).catch(() => null);
+          if (tr?.status === 'FAILED') {
+            settled = true;
+            clearInterval(interval);
+            if (!res.headersSent) {
+              res.status(424).json({ success: false, message: tr.error_message || 'Host storage device failed to supply file' });
+            }
+            return;
+          }
+        }
+        if (attempts > 160) {
+          settled = true;
           clearInterval(interval);
           if (!res.headersSent) res.status(504).json({ success: false, message: 'Device timed out uploading file' });
         }
@@ -489,17 +503,20 @@ export const downloadSharedFolderFile = async (req, res) => {
     if (!file) return res.status(404).json({ success: false, message: 'File not found in this folder' });
     if (file.device_status !== 'ONLINE') return res.status(400).json({ success: false, message: 'Source device is offline' });
 
-    const tempPath = path.join(os.tmpdir(), `cloudstorage_shared_dl_${Date.now()}_${file.id}`);
-    
-    await TaskModel.create({
+    const tempPath = createTempTransferPath('shared_dl', file.id);
+
+    const taskId = await TaskModel.create({
       deviceId: file.device_id,
       action: 'UPLOAD_FILE',
       payload: { sourcePath: file.relative_path, tempPath }
     });
 
     let attempts = 0;
-    const interval = setInterval(() => {
+    let settled = false;
+    const interval = setInterval(async () => {
+      if (settled) return;
       if (fs.existsSync(tempPath)) {
+        settled = true;
         clearInterval(interval);
         let downloadName = file.file_name || 'download';
         if (file.file_extension) {
@@ -522,7 +539,19 @@ export const downloadSharedFolderFile = async (req, res) => {
         }
       } else {
         attempts++;
-        if (attempts > 60) {
+        if (attempts % 4 === 0 && taskId) {
+          const tr = await TaskModel.getById(taskId).catch(() => null);
+          if (tr?.status === 'FAILED') {
+            settled = true;
+            clearInterval(interval);
+            if (!res.headersSent) {
+              res.status(424).json({ success: false, message: tr.error_message || 'Host storage device failed to supply file' });
+            }
+            return;
+          }
+        }
+        if (attempts > 160) {
+          settled = true;
           clearInterval(interval);
           if (!res.headersSent) res.status(504).json({ success: false, message: 'Device timed out uploading file' });
         }
@@ -584,8 +613,8 @@ export const downloadSharedFolderBatch = async (req, res) => {
 
     for (const file of files) {
       if (file.device_status === 'ONLINE') {
-        const tempPath = path.join(os.tmpdir(), `cloudstorage_shared_zip_${Date.now()}_${file.id}`);
-        await TaskModel.create({
+        const tempPath = createTempTransferPath('shared_zip', file.id);
+        const taskId = await TaskModel.create({
           deviceId: file.device_id,
           action: 'UPLOAD_FILE',
           payload: { sourcePath: file.relative_path, tempPath }
@@ -599,6 +628,10 @@ export const downloadSharedFolderBatch = async (req, res) => {
             archive.append(fs.createReadStream(tempPath), { name: file.file_name });
             downloaded = true;
             break;
+          }
+          if (attempts % 4 === 3 && taskId) {
+            const tr = await TaskModel.getById(taskId).catch(() => null);
+            if (tr?.status === 'FAILED') break;
           }
           await new Promise(r => setTimeout(r, 500));
           attempts++;

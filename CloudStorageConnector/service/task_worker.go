@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -27,7 +28,7 @@ func NewTaskWorker(api *APIClient, deviceToken string, storageRoot string, onTas
 
 func (w *TaskWorker) Start() {
 	go func() {
-		ticker := time.NewTicker(5 * time.Second)
+		ticker := time.NewTicker(2 * time.Second)
 		defer ticker.Stop()
 
 		for {
@@ -55,19 +56,23 @@ func (w *TaskWorker) pollTasks() {
 	}
 
 	for _, task := range tasks {
-		fmt.Printf("[TaskWorker] Processing task %d: %s\n", task.ID, task.Action)
+		AppendConnectorLog("[TaskWorker] Processing task %d: %s", task.ID, task.Action)
 		err := w.processTask(task)
-		
+
 		status := "COMPLETED"
+		errMsg := ""
 		if err != nil {
-			fmt.Printf("[TaskWorker] Task %d failed: %v\n", task.ID, err)
+			errMsg = err.Error()
+			AppendConnectorLog("[TaskWorker] Task %d failed: %v", task.ID, err)
 			status = "FAILED"
 		} else {
-			fmt.Printf("[TaskWorker] Task %d completed\n", task.ID)
+			AppendConnectorLog("[TaskWorker] Task %d completed", task.ID)
 		}
-		
-		// Mark task as completed/failed
-		_ = w.api.CompleteTask(w.deviceToken, task.ID, status)
+
+		// Mark task as completed/failed (and upload failure reason if any)
+		if cErr := w.api.CompleteTask(w.deviceToken, task.ID, status, errMsg); cErr != nil {
+			AppendConnectorLog("[TaskWorker] CompleteTask %d error: %v", task.ID, cErr)
+		}
 	}
 
 	if len(tasks) > 0 && w.onTaskComplete != nil {
@@ -103,8 +108,54 @@ func (w *TaskWorker) processTask(task DeviceTask) error {
 		dir := filepath.Dir(oldPath)
 		newPath := filepath.Join(dir, newName)
 		oldDisk := GetDiskPath(w.storageRoot, oldPath)
-		newDisk := GetEncryptedDiskPath(w.storageRoot, newPath)
+		newDisk := GetWritableEncryptedDiskPath(w.storageRoot, newPath)
+		if oldDisk == newDisk {
+			return nil
+		}
 		return os.Rename(oldDisk, newDisk)
+
+	case "MOVE_FILE":
+		oldPath, _ := task.Payload["oldPath"].(string)
+		newPath, _ := task.Payload["newPath"].(string)
+		if oldPath == "" || newPath == "" {
+			return fmt.Errorf("missing oldPath or newPath")
+		}
+		oldDisk := GetDiskPath(w.storageRoot, oldPath)
+		newDisk := GetWritableEncryptedDiskPath(w.storageRoot, newPath)
+		if oldDisk == newDisk {
+			return nil
+		}
+		if err := os.MkdirAll(filepath.Dir(newDisk), 0755); err != nil {
+			return err
+		}
+		return os.Rename(oldDisk, newDisk)
+
+	case "COPY_FILE":
+		oldPath, _ := task.Payload["oldPath"].(string)
+		newPath, _ := task.Payload["newPath"].(string)
+		if oldPath == "" || newPath == "" {
+			return fmt.Errorf("missing oldPath or newPath")
+		}
+		oldDisk := GetDiskPath(w.storageRoot, oldPath)
+		newDisk := GetWritableEncryptedDiskPath(w.storageRoot, newPath)
+		if oldDisk == newDisk {
+			return nil
+		}
+		src, err := os.Open(oldDisk)
+		if err != nil {
+			return err
+		}
+		defer src.Close()
+		if err := os.MkdirAll(filepath.Dir(newDisk), 0755); err != nil {
+			return err
+		}
+		dst, err := os.Create(newDisk)
+		if err != nil {
+			return err
+		}
+		defer dst.Close()
+		_, err = io.Copy(dst, src)
+		return err
 
 	case "DOWNLOAD_FILE":
 		tempPath, _ := task.Payload["tempPath"].(string)
@@ -112,8 +163,11 @@ func (w *TaskWorker) processTask(task DeviceTask) error {
 		if tempPath == "" || targetPath == "" {
 			return fmt.Errorf("missing tempPath or targetPath")
 		}
-		localPath := GetEncryptedDiskPath(w.storageRoot, targetPath)
-		return w.api.DownloadTaskFile(w.deviceToken, task.ID, tempPath, localPath)
+		localPath := GetWritableEncryptedDiskPath(w.storageRoot, targetPath)
+		if err := w.api.DownloadTaskFile(w.deviceToken, task.ID, tempPath, localPath); err != nil {
+			return fmt.Errorf("DOWNLOAD_FILE %q: %w", targetPath, err)
+		}
+		return nil
 
 	case "UPLOAD_FILE":
 		sourcePath, _ := task.Payload["sourcePath"].(string)
@@ -122,7 +176,10 @@ func (w *TaskWorker) processTask(task DeviceTask) error {
 			return fmt.Errorf("missing sourcePath or tempPath")
 		}
 		localPath := GetDiskPath(w.storageRoot, sourcePath)
-		return w.api.UploadTaskFile(w.deviceToken, task.ID, localPath, tempPath)
+		if err := w.api.UploadTaskFile(w.deviceToken, task.ID, localPath, tempPath); err != nil {
+			return fmt.Errorf("UPLOAD_FILE %q (disk %s): %w", sourcePath, localPath, err)
+		}
+		return nil
 
 	case "WIPE_DEVICE":
 		return w.wipeLocalStorage()

@@ -96,6 +96,72 @@ class FileHandlerModule(reactContext: ReactApplicationContext) : ReactContextBas
     }
 
     /**
+     * Query current progress and status of an active DownloadManager item.
+     */
+    @ReactMethod
+    fun getDownloadStatus(downloadId: String, promise: Promise) {
+        try {
+            val dm = reactApplicationContext.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+            if (dm == null) {
+                promise.reject("ERR_DM_UNAVAILABLE", "DownloadManager service not available on device")
+                return
+            }
+            val id = downloadId.toLongOrNull()
+            if (id == null) {
+                promise.reject("ERR_INVALID_ID", "Invalid download ID: $downloadId")
+                return
+            }
+            val query = DownloadManager.Query().setFilterById(id)
+            dm.query(query)?.use { cursor ->
+                if (!cursor.moveToFirst()) {
+                    val missing = Arguments.createMap().apply {
+                        putString("status", "NOT_FOUND")
+                        putDouble("bytesDownloaded", 0.0)
+                        putDouble("totalBytes", 0.0)
+                    }
+                    promise.resolve(missing)
+                    return
+                }
+                val statusCol = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
+                val downloadedCol = cursor.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+                val totalCol = cursor.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+                val reasonCol = cursor.getColumnIndex(DownloadManager.COLUMN_REASON)
+
+                val rawStatus = if (statusCol >= 0) cursor.getInt(statusCol) else DownloadManager.STATUS_RUNNING
+                val bytesDownloaded = if (downloadedCol >= 0) cursor.getLong(downloadedCol).coerceAtLeast(0L) else 0L
+                val totalBytes = if (totalCol >= 0) cursor.getLong(totalCol).coerceAtLeast(0L) else 0L
+                val reason = if (reasonCol >= 0) cursor.getInt(reasonCol) else 0
+
+                val statusLabel = when (rawStatus) {
+                    DownloadManager.STATUS_PENDING -> "PENDING"
+                    DownloadManager.STATUS_RUNNING -> "RUNNING"
+                    DownloadManager.STATUS_PAUSED -> "PAUSED"
+                    DownloadManager.STATUS_SUCCESSFUL -> "SUCCESSFUL"
+                    DownloadManager.STATUS_FAILED -> "FAILED"
+                    else -> "RUNNING"
+                }
+
+                val result = Arguments.createMap().apply {
+                    putString("status", statusLabel)
+                    putDouble("bytesDownloaded", bytesDownloaded.toDouble())
+                    putDouble("totalBytes", totalBytes.toDouble())
+                    putInt("reason", reason)
+                }
+                promise.resolve(result)
+                return
+            }
+            val empty = Arguments.createMap().apply {
+                putString("status", "NOT_FOUND")
+                putDouble("bytesDownloaded", 0.0)
+                putDouble("totalBytes", 0.0)
+            }
+            promise.resolve(empty)
+        } catch (e: Exception) {
+            promise.reject("ERR_STATUS", e.message, e)
+        }
+    }
+
+    /**
      * Download file to app cache and open using Android's native app selection chooser (Open with...).
      */
     @ReactMethod

@@ -11,6 +11,7 @@ import { filesApi } from '../api/files.js';
 import { WorkspaceAuditPage } from './WorkspaceAuditPage.jsx';
 import WorkspaceGroupsTab from '../components/workspace/WorkspaceGroupsTab.jsx';
 import WorkspaceRolesModal from '../components/workspace/WorkspaceRolesModal.jsx';
+import { WINDOWS_STORE_URL, detectClientOs, openMicrosoftStore } from '../utils/connectorLinks.js';
 import {
   Card,
   StatCard,
@@ -699,11 +700,21 @@ export default function WorkspacePage() {
                   <EmptyState
                     icon={<ServerIcon />}
                     title="No Devices Connected"
-                    description="Install the MyStor Connector on a Windows PC, sign in, and select this workspace to register it as a storage device."
+                    description="Install the MyStor Connector from the Microsoft Store (or Linux package), sign in, and select this workspace to register it as a storage device."
                     action={
-                      <a href={`${API_BASE_URL}/connector/download/latest`} download className="no-underline">
-                        <Button type="button" size="sm">Download Connector</Button>
-                      </a>
+                      detectClientOs() === 'linux' ? (
+                        <a href={`${API_BASE_URL}/connector/download/latest?os=linux`} download className="no-underline">
+                          <Button type="button" size="sm">Download Connector</Button>
+                        </a>
+                      ) : detectClientOs() === 'android' ? (
+                        <Link to="/releases" className="no-underline">
+                          <Button type="button" size="sm">Download Connector</Button>
+                        </Link>
+                      ) : (
+                        <a href={WINDOWS_STORE_URL} target="_blank" rel="noopener noreferrer" className="no-underline">
+                          <Button type="button" size="sm">Download Connector</Button>
+                        </a>
+                      )
                     }
                   />
                 ) : (
@@ -1198,7 +1209,11 @@ export default function WorkspacePage() {
                 size="sm"
                 onClick={() => {
                   setShowDeviceOfflineModal(false);
-                  navigate('/downloads');
+                  if (detectClientOs() === 'windows') {
+                    openMicrosoftStore();
+                  } else {
+                    navigate('/downloads');
+                  }
                 }}
               >
                 Download Connector

@@ -3,18 +3,11 @@ import { requireAuth } from '../middleware/requireAuth.js';
 import { requireDeviceToken } from '../middleware/requireDeviceToken.js';
 import * as fileController from '../controllers/fileController.js';
 import multer from 'multer';
-import path from 'path';
-import os from 'os';
-import fs from 'fs';
+import { getTempTransferDir } from '../utils/tempPaths.js';
 
 const router = express.Router();
 
-const uploadDir = path.join(os.tmpdir(), 'cloudstorage_uploads');
-if (!fs.existsSync(uploadDir)) {
-  try {
-    fs.mkdirSync(uploadDir, { recursive: true });
-  } catch (_) {}
-}
+const uploadDir = getTempTransferDir();
 
 const maxUploadSizeGb = parseFloat(process.env.MAX_UPLOAD_SIZE_GB || '5');
 const maxUploadSizeBytes = Math.round(maxUploadSizeGb * 1024 * 1024 * 1024);

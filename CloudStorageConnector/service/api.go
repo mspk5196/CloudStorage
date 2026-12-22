@@ -22,9 +22,10 @@ import (
 
 // APIClient handles all HTTP communication with the MSPK Cloud backend.
 type APIClient struct {
-	baseURL   string
-	userToken string
-	client    *http.Client
+	baseURL        string
+	userToken      string
+	client         *http.Client
+	transferClient *http.Client
 }
 
 // NewAPIClient creates a new API client for the given backend URL.
@@ -33,6 +34,9 @@ func NewAPIClient(baseURL string) *APIClient {
 		baseURL: baseURL,
 		client: &http.Client{
 			Timeout: 15 * time.Second,
+		},
+		transferClient: &http.Client{
+			Timeout: 10 * time.Minute,
 		},
 	}
 }
@@ -466,9 +470,12 @@ func (c *APIClient) GetTasks(deviceToken string) ([]DeviceTask, error) {
 	return result.Tasks, nil
 }
 
-// CompleteTask marks a task as COMPLETED or FAILED.
-func (c *APIClient) CompleteTask(deviceToken string, taskID int, status string) error {
+// CompleteTask marks a task as COMPLETED or FAILED, optionally including an error reason.
+func (c *APIClient) CompleteTask(deviceToken string, taskID int, status string, errorMsg string) error {
 	payload := map[string]string{"status": status}
+	if errorMsg != "" {
+		payload["errorMessage"] = errorMsg
+	}
 	data, _ := json.Marshal(payload)
 
 	req, err := http.NewRequest("POST", fmt.Sprintf("%s/api/devices/tasks/%d/complete", c.baseURL, taskID), bytes.NewReader(data))
@@ -483,35 +490,101 @@ func (c *APIClient) CompleteTask(deviceToken string, taskID int, status string) 
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return fmt.Errorf("complete task failed (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(b)))
+	}
 	return nil
 }
 
-// GetEncryptedDiskPath returns the obfuscated/encrypted disk path for a given logical relative path.
-func GetEncryptedDiskPath(storageRoot string, relPath string) string {
+const encryptedSubdir = "MyStorData"
+
+func encryptedFileName(relPath string) string {
 	cleanRel := strings.ReplaceAll(relPath, "\\", "/")
 	cleanRel = strings.TrimPrefix(cleanRel, "/")
 
 	h := sha256.Sum256([]byte(cleanRel))
 	hashHex := hex.EncodeToString(h[:])
+	return fmt.Sprintf("enc_%s.dat", hashHex[:32])
+}
 
-	obfuscatedName := fmt.Sprintf("enc_%s.dat", hashHex[:32])
-	return filepath.Join(storageRoot, obfuscatedName)
+func isDirWritable(dir string) error {
+	f, err := os.CreateTemp(dir, ".mystor_probe_*")
+	if err != nil {
+		return err
+	}
+	name := f.Name()
+	_ = f.Close()
+	_ = os.Remove(name)
+	return nil
+}
+
+// CheckStorageWritable verifies that the Connector can create files in storageRoot
+// (either directly at root or in its MyStorData subdirectory when NTFS root ACLs restrict root files).
+func CheckStorageWritable(storageRoot string) error {
+	root := NormalizeStoragePath(storageRoot)
+	if err := isDirWritable(root); err == nil {
+		return nil
+	} else if !os.IsPermission(err) {
+		return err
+	}
+
+	subDir := filepath.Join(root, encryptedSubdir)
+	if err := os.MkdirAll(subDir, 0755); err != nil {
+		return fmt.Errorf("cannot write to %s or create %s: %w", root, subDir, err)
+	}
+	if err := isDirWritable(subDir); err != nil {
+		return fmt.Errorf("permission denied writing to %s and %s: %w", root, subDir, err)
+	}
+	return nil
+}
+
+// GetEncryptedDiskPath returns the obfuscated/encrypted disk path for reading/default lookups.
+func GetEncryptedDiskPath(storageRoot string, relPath string) string {
+	storageRoot = NormalizeStoragePath(storageRoot)
+	return filepath.Join(storageRoot, encryptedFileName(relPath))
+}
+
+// GetWritableEncryptedDiskPath returns the writable target path for new encrypted files.
+// Uses storageRoot directly if writable; falls back to storageRoot/MyStorData if the drive root blocks file creation.
+func GetWritableEncryptedDiskPath(storageRoot string, relPath string) string {
+	storageRoot = NormalizeStoragePath(storageRoot)
+	name := encryptedFileName(relPath)
+	rootPath := filepath.Join(storageRoot, name)
+	if _, err := os.Stat(rootPath); err == nil {
+		return rootPath
+	}
+	if err := isDirWritable(storageRoot); err == nil {
+		return rootPath
+	}
+	subDir := filepath.Join(storageRoot, encryptedSubdir)
+	_ = os.MkdirAll(subDir, 0755)
+	return filepath.Join(subDir, name)
 }
 
 // GetDiskPath returns the physical file path for a logical relative path.
-// It checks for obfuscated path first; if not found, checks raw path (and migrates it).
+// It checks root encrypted path, then MyStorData fallback path, then raw unencrypted path.
 func GetDiskPath(storageRoot string, relPath string) string {
-	encPath := GetEncryptedDiskPath(storageRoot, relPath)
+	storageRoot = NormalizeStoragePath(storageRoot)
+	name := encryptedFileName(relPath)
+
+	encPath := filepath.Join(storageRoot, name)
 	if _, err := os.Stat(encPath); err == nil {
 		return encPath
+	}
+
+	subEncPath := filepath.Join(storageRoot, encryptedSubdir, name)
+	if _, err := os.Stat(subEncPath); err == nil {
+		return subEncPath
 	}
 
 	rawPath := filepath.Join(storageRoot, filepath.FromSlash(relPath))
 	if _, err := os.Stat(rawPath); err == nil {
 		_ = EncryptFileInPlace(rawPath)
-		_ = os.MkdirAll(filepath.Dir(encPath), 0755)
-		if err := os.Rename(rawPath, encPath); err == nil {
-			return encPath
+		target := GetWritableEncryptedDiskPath(storageRoot, relPath)
+		_ = os.MkdirAll(filepath.Dir(target), 0755)
+		if err := os.Rename(rawPath, target); err == nil {
+			return target
 		}
 		return rawPath
 	}
@@ -595,21 +668,22 @@ func EncryptFileInPlace(filePath string) error {
 
 // DownloadTaskFile downloads a file from the backend temp storage and ENCRYPTS it onto the local physical drive.
 func (c *APIClient) DownloadTaskFile(deviceToken string, taskID int, tempPath string, localPath string) error {
-	reqURL := fmt.Sprintf("%s/api/devices/tasks/%d/download?tempPath=%s", c.baseURL, taskID, tempPath)
+	reqURL := fmt.Sprintf("%s/api/devices/tasks/%d/download", c.baseURL, taskID)
 	req, err := http.NewRequest("GET", reqURL, nil)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Authorization", "Device "+deviceToken)
 
-	resp, err := c.client.Do(req)
+	resp, err := c.transferClient.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("download failed with status %d", resp.StatusCode)
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return fmt.Errorf("download failed with status %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
 	}
 
 	// Ensure directory exists
@@ -617,11 +691,21 @@ func (c *APIClient) DownloadTaskFile(deviceToken string, taskID int, tempPath st
 		return err
 	}
 
-	outFile, err := os.Create(localPath)
+	// Write atomically via .dl_tmp so a failed/interrupted download never leaves a corrupt partial enc_*.dat
+	tmpLocalPath := localPath + ".dl_tmp"
+	outFile, err := os.Create(tmpLocalPath)
 	if err != nil {
 		return err
 	}
-	defer outFile.Close()
+	cleanupTmp := true
+	defer func() {
+		if outFile != nil {
+			_ = outFile.Close()
+		}
+		if cleanupTmp {
+			_ = os.Remove(tmpLocalPath)
+		}
+	}()
 
 	// Write magic header (4 bytes)
 	if _, err := outFile.Write(mspkMagicHeader); err != nil {
@@ -649,21 +733,42 @@ func (c *APIClient) DownloadTaskFile(deviceToken string, taskID int, tempPath st
 	totalBytes := resp.ContentLength
 
 	if totalBytes <= 0 {
-		_, err = io.Copy(encWriter, resp.Body)
+		if _, err = io.Copy(encWriter, resp.Body); err != nil {
+			return err
+		}
+	} else {
+		lastPct := -1
+		lastReport := time.Time{}
+		reader := &ProgressReader{
+			Reader: resp.Body,
+			Total:  totalBytes,
+			OnProgress: func(transferred int64) {
+				pct := int((float64(transferred) / float64(totalBytes)) * 100)
+				if pct >= 100 || (pct-lastPct >= 10 && time.Since(lastReport) >= time.Second) {
+					lastPct = pct
+					lastReport = time.Now()
+					go func(p int64, t int64) {
+						_ = c.UpdateTaskProgress(deviceToken, taskID, p, t, totalBytes)
+					}(int64(pct), transferred)
+				}
+			},
+		}
+
+		if _, err = io.Copy(encWriter, reader); err != nil {
+			return err
+		}
+	}
+
+	if err := outFile.Close(); err != nil {
+		outFile = nil
 		return err
 	}
-
-	reader := &ProgressReader{
-		Reader: resp.Body,
-		Total:  totalBytes,
-		OnProgress: func(transferred int64) {
-			pct := int((float64(transferred) / float64(totalBytes)) * 100)
-			_ = c.UpdateTaskProgress(deviceToken, taskID, int64(pct), transferred, totalBytes)
-		},
+	outFile = nil
+	if err := os.Rename(tmpLocalPath, localPath); err != nil {
+		return err
 	}
-
-	_, err = io.Copy(encWriter, reader)
-	return err
+	cleanupTmp = false
+	return nil
 }
 
 // UploadTaskFile reads an ENCRYPTED local file from physical disk, DECRYPTS it on the fly, and uploads plain-text to backend.
@@ -703,20 +808,30 @@ func (c *APIClient) UploadTaskFile(deviceToken string, taskID int, localPath str
 
 	body := &bytes.Buffer{}
 	writer := multipart.NewWriter(body)
-	_ = writer.WriteField("tempPath", tempPath)
-	
+
 	part, err := writer.CreateFormFile("file", filepath.Base(localPath))
 	if err != nil {
 		return err
 	}
 
-	// We wrap decReader to track progress during streaming
+	// Throttle progress updates so we don't fire hundreds of blocking HTTP PATCHes per file
+	lastPct := -1
+	lastReport := time.Time{}
 	reader := &ProgressReader{
 		Reader: decReader,
 		Total:  totalBytes,
 		OnProgress: func(transferred int64) {
+			if totalBytes <= 0 {
+				return
+			}
 			pct := int((float64(transferred) / float64(totalBytes)) * 100)
-			_ = c.UpdateTaskProgress(deviceToken, taskID, int64(pct), transferred, totalBytes)
+			if pct >= 100 || (pct-lastPct >= 10 && time.Since(lastReport) >= time.Second) {
+				lastPct = pct
+				lastReport = time.Now()
+				go func(p int64, t int64) {
+					_ = c.UpdateTaskProgress(deviceToken, taskID, p, t, totalBytes)
+				}(int64(pct), transferred)
+			}
 		},
 	}
 
@@ -733,14 +848,15 @@ func (c *APIClient) UploadTaskFile(deviceToken string, taskID int, localPath str
 	req.Header.Set("Authorization", "Device "+deviceToken)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 
-	resp, err := c.client.Do(req)
+	resp, err := c.transferClient.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 400 {
-		return fmt.Errorf("upload failed with status %d", resp.StatusCode)
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return fmt.Errorf("upload failed with status %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
 	}
 	return nil
 }

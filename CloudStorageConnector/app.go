@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 
@@ -68,6 +69,7 @@ func (a *App) startup(ctx context.Context) {
 
 	// If we already have a device token, start heartbeat immediately
 	if cfg.DeviceToken != "" {
+		service.AppendConnectorLog("[Connector] Starting workers (deviceId=%s workspaceId=%s storageRoot=%q backend=%s)", cfg.DeviceID, cfg.WorkspaceID, cfg.StoragePath, cfg.BackendURL)
 		a.startHeartbeat()
 		if a.tray != nil {
 			a.tray.SetStatus(true)
@@ -139,6 +141,13 @@ func (a *App) onHeartbeatStatus(online bool, devId, devUuid string) {
 // GetConnectionState returns the current connection state for the UI.
 func (a *App) GetConnectionState() map[string]interface{} {
 	connected := a.cfg != nil && a.cfg.DeviceToken != ""
+	storagePath := a.safeStr(a.cfg, func(c *service.Config) string { return c.StoragePath })
+	storageError := ""
+	if connected && storagePath != "" {
+		if wErr := service.CheckStorageWritable(storagePath); wErr != nil {
+			storageError = wErr.Error()
+		}
+	}
 	return map[string]interface{}{
 		"connected":     connected,
 		"deviceId":      a.safeStr(a.cfg, func(c *service.Config) string { return c.DeviceID }),
@@ -146,7 +155,8 @@ func (a *App) GetConnectionState() map[string]interface{} {
 		"userEmail":     a.safeStr(a.cfg, func(c *service.Config) string { return c.UserEmail }),
 		"deviceName":    a.safeStr(a.cfg, func(c *service.Config) string { return c.DeviceName }),
 		"workspaceName": a.safeStr(a.cfg, func(c *service.Config) string { return c.WorkspaceName }),
-		"storagePath":   a.safeStr(a.cfg, func(c *service.Config) string { return c.StoragePath }),
+		"storagePath":   storagePath,
+		"storageError":  storageError,
 		"backendURL":    a.safeStr(a.cfg, func(c *service.Config) string { return c.BackendURL }),
 	}
 }
@@ -342,22 +352,25 @@ func (a *App) GetWorkspaces() map[string]interface{} {
 
 // SetStoragePath validates and saves the storage path, then returns disk info.
 func (a *App) SetStoragePath(path string) map[string]interface{} {
-	cleanPath := filepath.Clean(path)
+	cleanPath := service.NormalizeStoragePath(path)
 	vol := filepath.VolumeName(cleanPath)
 	if cleanPath != vol && cleanPath != vol+string(filepath.Separator) {
 		return map[string]interface{}{"success": false, "error": "Only whole disk partitions (e.g., C:\\, D:\\) can be selected. Selecting sub-folders inside a partition is blocked."}
 	}
 
-	if err := os.MkdirAll(path, 0755); err != nil {
+	if err := os.MkdirAll(cleanPath, 0755); err != nil {
 		return map[string]interface{}{"success": false, "error": fmt.Sprintf("Cannot create directory: %v", err)}
 	}
-	a.cfg.StoragePath = path
+	if err := service.CheckStorageWritable(cleanPath); err != nil {
+		return map[string]interface{}{"success": false, "error": fmt.Sprintf("Selected drive is not writable (%v). Grant Modify/Write permission to %s or select another writable drive.", err, cleanPath)}
+	}
+	a.cfg.StoragePath = cleanPath
 
 	// Return disk info immediately so the UI can show a storage bar.
-	info := service.GetDiskInfo(path)
+	info := service.GetDiskInfo(cleanPath)
 	return map[string]interface{}{
 		"success":    true,
-		"path":       path,
+		"path":       cleanPath,
 		"totalBytes": info.Total,
 		"freeBytes":  info.Free,
 		"usedBytes":  info.Used,
@@ -553,6 +566,29 @@ func (a *App) GetAppVersion() string {
 	return AppVersion
 }
 
+const windowsStoreURL = "https://apps.microsoft.com/store/detail/9NPLKSMV3M6V?cid=DevShareMCLPCS"
+const windowsStoreAppURI = "ms-windows-store://pdp/?productid=9NPLKSMV3M6V"
+
+// OpenExternalURL opens a URL in the user's default system browser.
+func (a *App) OpenExternalURL(targetURL string) {
+	if a.ctx != nil && targetURL != "" {
+		wailsRuntime.BrowserOpenURL(a.ctx, targetURL)
+	}
+}
+
+// OpenStoreAndCloseForUpdate opens the Microsoft Store product page and cleanly exits
+// the connector so the Store can update the running MSIX package without file locks.
+func (a *App) OpenStoreAndCloseForUpdate() {
+	if a.ctx != nil {
+		wailsRuntime.BrowserOpenURL(a.ctx, windowsStoreAppURI)
+	}
+	go func() {
+		time.Sleep(800 * time.Millisecond)
+		a.shutdown(a.ctx)
+		os.Exit(0)
+	}()
+}
+
 // CheckForUpdates checks if a newer version of the connector application is available on the backend.
 func (a *App) CheckForUpdates() map[string]interface{} {
 	res, err := a.api.CheckForUpdates(AppVersion)
@@ -562,6 +598,10 @@ func (a *App) CheckForUpdates() map[string]interface{} {
 			"error":   err.Error(),
 		}
 	}
+	osType := res.OSType
+	if osType == "" {
+		osType = runtime.GOOS
+	}
 	return map[string]interface{}{
 		"success":         true,
 		"updateAvailable": res.UpdateAvailable,
@@ -569,7 +609,8 @@ func (a *App) CheckForUpdates() map[string]interface{} {
 		"latestVersion":   res.LatestVersion,
 		"releaseNotes":    res.ReleaseNotes,
 		"downloadUrl":     res.DownloadURL,
-		"osType":          res.OSType,
+		"osType":          osType,
+		"storeUrl":        windowsStoreURL,
 		"packageType":     res.PackageType,
 		"checksumSha256":  res.ChecksumSHA256,
 		"mandatory":       res.Mandatory,

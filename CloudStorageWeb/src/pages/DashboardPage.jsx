@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { workspacesApi } from '../api/workspaces.js';
 import { devicesApi } from '../api/devices.js';
+import { WINDOWS_STORE_URL, detectClientOs } from '../utils/connectorLinks.js';
 import AppLayout, { Sidebar } from '../components/layout/AppLayout.jsx';
 import CreateWorkspaceModal from '../components/ui/CreateWorkspaceModal.jsx';
 import {
@@ -242,11 +243,31 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        <Link to="/releases" className="no-underline shrink-0">
-          <Button type="button" size="sm">
-            <DownloadIcon /> Download Connector
-          </Button>
-        </Link>
+        {detectClientOs() === 'windows' ? (
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            <a
+              href={WINDOWS_STORE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="no-underline shrink-0"
+            >
+              <Button type="button" size="sm">
+                <DownloadIcon /> Download Connector
+              </Button>
+            </a>
+            <Link to="/releases" className="no-underline shrink-0">
+              <Button type="button" variant="ghost" size="sm">
+                All Platforms
+              </Button>
+            </Link>
+          </div>
+        ) : (
+          <Link to="/releases" className="no-underline shrink-0">
+            <Button type="button" size="sm">
+              <DownloadIcon /> Download Connector
+            </Button>
+          </Link>
+        )}
       </Card>
 
       <CreateWorkspaceModal
