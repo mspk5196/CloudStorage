@@ -1,6 +1,9 @@
 export const WINDOWS_STORE_URL =
   'https://apps.microsoft.com/store/detail/9NPLKSMV3M6V?cid=DevShareMCLPCS';
 
+export const PLAY_STORE_URL =
+  'https://play.google.com/store/apps/details?id=in.mspkapps.mystor';
+
 /**
  * Detect the visitor's client OS ('android' | 'linux' | 'windows').
  */
@@ -19,5 +22,14 @@ export function detectClientOs() {
 export function openMicrosoftStore() {
   if (typeof window !== 'undefined') {
     window.open(WINDOWS_STORE_URL, '_blank', 'noopener,noreferrer');
+  }
+}
+
+/**
+ * Open the Google Play Store listing for MyStor Mobile App in a new tab.
+ */
+export function openPlayStore() {
+  if (typeof window !== 'undefined') {
+    window.open(PLAY_STORE_URL, '_blank', 'noopener,noreferrer');
   }
 }
