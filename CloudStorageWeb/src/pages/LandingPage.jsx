@@ -5,7 +5,7 @@ import { useAuthModal } from '../context/AuthModalContext.jsx';
 import { PublicLayout } from '../components/layout/PublicLayout.jsx';
 import { Card, Button, StatusPill, ProgressBar } from '../components/ui/index.js';
 import { API_BASE_URL } from '../api/auth.js';
-import { WINDOWS_STORE_URL, detectClientOs } from '../utils/connectorLinks.js';
+import { WINDOWS_STORE_URL, PLAY_STORE_URL, detectClientOs } from '../utils/connectorLinks.js';
 
 // ── Icons (1.5px stroke) ───────────────────────────────────────────────────
 const ServerIcon = () => (
@@ -129,12 +129,12 @@ export default function LandingPage({ initialAuthTab = null, redirectTo = null }
                 </Button>
               </a>
             ) : (
-              <Link to="/releases" className="no-underline">
+              <a href={PLAY_STORE_URL} target="_blank" rel="noopener noreferrer" className="no-underline">
                 <Button variant="secondary" size="xl">
                   <DownloadIcon />
-                  <span>Download Connector & App</span>
+                  <span>Get Android App (Google Play)</span>
                 </Button>
-              </Link>
+              </a>
             )}
 
             <Link
@@ -374,7 +374,14 @@ export default function LandingPage({ initialAuthTab = null, redirectTo = null }
                   <span>Download Connector (Linux)</span>
                 </Button>
               </a>
-            ) : null}
+            ) : (
+              <a href={PLAY_STORE_URL} target="_blank" rel="noopener noreferrer" className="no-underline">
+                <Button variant="secondary" size="lg">
+                  <DownloadIcon />
+                  <span>Get Android App (Google Play)</span>
+                </Button>
+              </a>
+            )}
             <Link to="/releases" className="no-underline">
               <Button variant="ghost" size="lg">All Platforms & Distros →</Button>
             </Link>

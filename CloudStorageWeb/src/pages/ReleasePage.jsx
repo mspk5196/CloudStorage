@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { PublicLayout } from '../components/layout/PublicLayout.jsx';
 import api, { API_BASE_URL } from '../api/auth.js';
-import { WINDOWS_STORE_URL, detectClientOs, openMicrosoftStore } from '../utils/connectorLinks.js';
+import { WINDOWS_STORE_URL, PLAY_STORE_URL, detectClientOs, openMicrosoftStore } from '../utils/connectorLinks.js';
 import {
   Card,
   Button,
@@ -297,14 +297,14 @@ export default function ReleasePage() {
                 </a>
               ) : selectedPlatform === 'android' ? (
                 <a
-                  href={latestRelease?.download_url || '#'}
+                  href={PLAY_STORE_URL}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="no-underline"
                 >
                   <Button size="xl">
-                    <DownloadIcon />
-                    <span>Download APK (v{latestRelease?.version || '1.0.0'})</span>
+                    <AndroidIcon />
+                    <span>Get it on Google Play</span>
                   </Button>
                 </a>
               ) : (
@@ -623,6 +623,17 @@ sudo dpkg -i MyStorConnector.deb&#10;sudo apt-get install -f
                               className="text-[0.875rem] font-semibold text-accent-text hover:underline inline-flex items-center gap-1 no-underline"
                             >
                               Get on Microsoft Store →
+                            </a>
+                          </div>
+                        ) : isAndroid ? (
+                          <div>
+                            <a
+                              href={PLAY_STORE_URL}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-[0.875rem] font-semibold text-accent-text hover:underline inline-flex items-center gap-1 no-underline"
+                            >
+                              Get on Google Play →
                             </a>
                           </div>
                         ) : rel.download_url ? (
