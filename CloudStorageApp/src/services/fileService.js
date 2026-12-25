@@ -97,6 +97,7 @@ export const fileService = {
             }
 
             const xhr = new XMLHttpRequest();
+            xhr.timeout = 0;
             xhr.open('POST', url);
             if (token) {
                 xhr.setRequestHeader('Authorization', `Bearer ${token}`);

@@ -340,9 +340,9 @@ export const uploadFiles = async (req, res) => {
       pendingItems.push({ taskId: downloadTaskId, file, record, state: 'PENDING', error: null });
     }
 
-    // Wait briefly (up to 45s) for the Connector to confirm saving files to physical storage
-    // so failed/offline transfers fail loudly instead of creating broken ghost entries in DB.
-    const maxWaitMs = 45000;
+    // Wait briefly (up to 6s) for the Connector to pick up/confirm saving files to physical storage
+    // so immediate disk/permission failures fail fast without triggering Cloudflare's 100s timeout on large files.
+    const maxWaitMs = 6000;
     const startWait = Date.now();
     while (Date.now() - startWait < maxWaitMs) {
       const unresolved = pendingItems.filter(it => it.state === 'PENDING' || it.state === 'IN_PROGRESS');
@@ -364,6 +364,7 @@ export const uploadFiles = async (req, res) => {
       }
     }
 
+    const deviceIsOnline = onlineDevice && Number(onlineDevice.id) === Number(deviceId);
     const anyProgressed = pendingItems.some(
       it => it.state === 'COMPLETED' || it.state === 'IN_PROGRESS'
     );
@@ -374,11 +375,11 @@ export const uploadFiles = async (req, res) => {
         succeededRecords.push(item.record);
       } else if (item.state === 'FAILED') {
         failedErrors.push(item.error);
-      } else if (anyProgressed) {
-        // Connector is actively draining this batch; keep remaining PENDING tasks queued
+      } else if (anyProgressed || deviceIsOnline) {
+        // Connector is online / actively draining tasks; keep remaining PENDING tasks queued
         succeededRecords.push(item.record);
       } else {
-        // Still PENDING after 45s with zero progress — connector did not pick up the upload
+        // Still PENDING with offline device — connector did not pick up the upload
         await TaskModel.updateStatus(item.taskId, parseInt(deviceId), 'FAILED', 'Storage connector did not pick up upload in time').catch(() => {});
         fs.unlink(item.file.path, () => {});
         failedErrors.push(`Storage connector did not pick up "${item.record.fileName}" in time`);

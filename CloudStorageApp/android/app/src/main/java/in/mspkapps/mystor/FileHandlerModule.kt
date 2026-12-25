@@ -359,4 +359,36 @@ class FileHandlerModule(reactContext: ReactApplicationContext) : ReactContextBas
             }
         }
     }
+
+    /**
+     * Return the actual installed Android app versionName and versionCode from PackageManager.
+     */
+    @ReactMethod
+    fun getAppVersion(promise: Promise) {
+        try {
+            val pm = reactApplicationContext.packageManager
+            val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(
+                    reactApplicationContext.packageName,
+                    android.content.pm.PackageManager.PackageInfoFlags.of(0)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(reactApplicationContext.packageName, 0)
+            }
+            val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pkgInfo.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                pkgInfo.versionCode.toLong()
+            }
+            val result = Arguments.createMap().apply {
+                putString("versionName", pkgInfo.versionName ?: "1.0.0")
+                putDouble("versionCode", code.toDouble())
+            }
+            promise.resolve(result)
+        } catch (e: Exception) {
+            promise.reject("ERR_VERSION", e.message, e)
+        }
+    }
 }

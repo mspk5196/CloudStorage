@@ -100,6 +100,9 @@ export default function SharedPage({ navigation }) {
                     workspaceId: item.workspace_id,
                     folderId: item.id,
                     folderName: title,
+                    sharedMode: true,
+                    accessLevel: item.access_level || 'READ',
+                    workspaceName: item.workspace_name || 'Shared',
                 },
             });
             return;

@@ -50,9 +50,11 @@ async function verifyWorkspaceAccess(workspaceId, authUserId) {
 export const getFolders = async (req, res) => {
   try {
     const authUserId = getAuthUserId(req);
-    // Strict membership check for listing all folders
-    const ws = await WorkspaceModel.getById(req.params.workspaceId, authUserId);
-    if (!ws) return res.status(403).json({ success: false, message: 'Workspace not found or access denied' });
+    const wsMember = await WorkspaceModel.getById(req.params.workspaceId, authUserId);
+    if (!wsMember) {
+      const exists = await WorkspaceModel.checkExists(req.params.workspaceId);
+      if (!exists) return res.status(404).json({ success: false, message: 'Workspace not found' });
+    }
     const folders = await FolderModel.getByWorkspace(req.params.workspaceId);
 
     // Enrich folders with effective access levels and strictly filter out inaccessible folders

@@ -1,3 +1,4 @@
+import pool from '../config/db.js';
 import { DeviceModel } from '../models/DeviceModel.js';
 import { WorkspaceModel } from '../models/WorkspaceModel.js';
 import { TaskModel } from '../models/TaskModel.js';
@@ -61,14 +62,41 @@ export const registerDevice = async (req, res) => {
   }
 };
 
+async function hasWorkspaceOrSharedAccess(workspaceId, authUserId, userEmail) {
+  const ws = await WorkspaceModel.getById(workspaceId, authUserId);
+  if (ws) return true;
+  const uid = authUserId ? String(authUserId) : '';
+  const email = userEmail ? String(userEmail).toLowerCase().trim() : '';
+  const { rows } = await pool.query(`
+    SELECT 1 FROM folder_acl
+    WHERE workspace_id = $1 AND access_level <> 'DENY'
+      AND (auth_user_id = $2 OR ($3 <> '' AND LOWER(email) = $3))
+    UNION ALL
+    SELECT 1 FROM file_acl
+    WHERE workspace_id = $1 AND access_level <> 'DENY'
+      AND (auth_user_id = $2 OR ($3 <> '' AND LOWER(email) = $3))
+    UNION ALL
+    SELECT 1 FROM workspace_group_acl wga
+    JOIN workspace_group_members wgm ON wgm.group_id = wga.group_id
+    WHERE wga.workspace_id = $1 AND wgm.auth_user_id = $2
+      AND (wgm.expires_at IS NULL OR wgm.expires_at > NOW())
+    LIMIT 1
+  `, [workspaceId, uid, email]);
+  return rows.length > 0;
+}
+
 export const getWorkspaceDevices = async (req, res) => {
   try {
     const authUserId = getAuthUserId(req);
+    const userEmail = req.user?.email || req.user?.user?.email || '';
     let devices;
     if (req.params.workspaceId === 'all') {
       devices = await DeviceModel.getByUser(authUserId);
     } else {
-      await verifyWorkspaceAccess(req.params.workspaceId, authUserId);
+      const allowed = await hasWorkspaceOrSharedAccess(req.params.workspaceId, authUserId, userEmail);
+      if (!allowed) {
+        return res.status(403).json({ success: false, message: 'Not authorized to access this workspace' });
+      }
       devices = await DeviceModel.getByWorkspace(req.params.workspaceId);
     }
     return res.json({ success: true, data: devices });
