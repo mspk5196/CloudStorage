@@ -181,6 +181,9 @@ export default function SharedLinkPage() {
   }, [type, shareId, activePassword]);
 
   useEffect(() => {
+    setBreadcrumbs([]);
+    setActionError('');
+    setSelectedFiles([]);
     loadContent('', null);
   }, [type, shareId]);
 
@@ -221,11 +224,11 @@ export default function SharedLinkPage() {
   };
 
   const handleOpenSubfolder = async (folder) => {
-    const nextCrumbs = [...breadcrumbs, { id: folder.id, name: folder.name }];
-    setBreadcrumbs(nextCrumbs);
-    setSelectedFiles([]);
+    setActionError('');
     try {
       const res = await api.get(`/shared/folder/${shareId}/children?subFolderId=${folder.id}`, { headers: pwHeaders });
+      setBreadcrumbs(prev => [...prev, { id: folder.id, name: folder.name }]);
+      setSelectedFiles([]);
       setChildren(res.data.data);
     } catch (err) {
       setActionError(err.response?.data?.message || 'Failed to open subfolder');
@@ -233,13 +236,14 @@ export default function SharedLinkPage() {
   };
 
   const handleBreadcrumbClick = async (idx) => {
+    setActionError('');
     const nextCrumbs = idx < 0 ? [] : breadcrumbs.slice(0, idx + 1);
-    setBreadcrumbs(nextCrumbs);
-    setSelectedFiles([]);
     const targetId = nextCrumbs.length > 0 ? nextCrumbs[nextCrumbs.length - 1].id : null;
     try {
       const q = targetId ? `?subFolderId=${targetId}` : '';
       const res = await api.get(`/shared/folder/${shareId}/children${q}`, { headers: pwHeaders });
+      setBreadcrumbs(nextCrumbs);
+      setSelectedFiles([]);
       setChildren(res.data.data);
     } catch (err) {
       setActionError(err.response?.data?.message || 'Failed to load folder');

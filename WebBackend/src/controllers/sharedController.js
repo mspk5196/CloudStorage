@@ -72,17 +72,19 @@ function linkCapReached(item) {
 async function isFolderDescendant(targetFolderId, rootFolderId, workspaceId) {
   const target = parseInt(targetFolderId, 10);
   const root = parseInt(rootFolderId, 10);
-  if (!target || target === root) return target === root;
+  if (!Number.isFinite(target) || !Number.isFinite(root)) return false;
+  if (target === root) return true;
   let currentId = target;
   let depth = 0;
   while (currentId && depth < 50) {
     const { rows: [row] } = await pool.query(
-      'SELECT id, parent_folder_id FROM folders WHERE id = $1 AND workspace_id = $2',
+      'SELECT id, parent_folder_id FROM folders WHERE id = $1 AND workspace_id = $2 AND status != \'DELETED\'',
       [currentId, workspaceId]
     );
     if (!row) return false;
-    if (row.parent_folder_id === root) return true;
-    currentId = row.parent_folder_id;
+    const parentId = row.parent_folder_id != null ? parseInt(row.parent_folder_id, 10) : null;
+    if (parentId === root) return true;
+    currentId = parentId;
     depth++;
   }
   return false;
@@ -435,12 +437,13 @@ export const getSharedFolderChildren = async (req, res) => {
     }
 
     let targetFolderId = folder.id;
-    if (req.query.subFolderId) {
-      const valid = await isFolderDescendant(req.query.subFolderId, folder.id, folder.workspace_id);
+    const rawSubFolderId = req.query.subFolderId;
+    if (rawSubFolderId && rawSubFolderId !== 'null' && rawSubFolderId !== 'undefined') {
+      const valid = await isFolderDescendant(rawSubFolderId, folder.id, folder.workspace_id);
       if (!valid) {
         return res.status(403).json({ success: false, message: 'Subfolder is outside shared root' });
       }
-      targetFolderId = parseInt(req.query.subFolderId, 10);
+      targetFolderId = parseInt(rawSubFolderId, 10);
     }
 
     const { rows: folders } = await pool.query(`
@@ -487,10 +490,11 @@ export const downloadSharedFolderFile = async (req, res) => {
     }
 
     let targetFolderId = folder.id;
-    if (req.query.subFolderId) {
-      const valid = await isFolderDescendant(req.query.subFolderId, folder.id, folder.workspace_id);
+    const rawSubFolderId = req.query.subFolderId;
+    if (rawSubFolderId && rawSubFolderId !== 'null' && rawSubFolderId !== 'undefined') {
+      const valid = await isFolderDescendant(rawSubFolderId, folder.id, folder.workspace_id);
       if (!valid) return res.status(403).json({ success: false, message: 'Subfolder is outside shared root' });
-      targetFolderId = parseInt(req.query.subFolderId, 10);
+      targetFolderId = parseInt(rawSubFolderId, 10);
     }
 
     const { rows: [file] } = await pool.query(`

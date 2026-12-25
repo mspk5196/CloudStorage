@@ -61,8 +61,12 @@ export default function FileBrowserPage({ route, navigation }) {
     const routeWorkspaceId = route?.params?.workspaceId;
     const routeFolderId = route?.params?.folderId;
     const routeFolderName = route?.params?.folderName;
+    const routeSharedMode = route?.params?.sharedMode;
+    const routeAccessLevel = route?.params?.accessLevel;
+    const routeWorkspaceName = route?.params?.workspaceName;
     const [workspaces, setWorkspaces] = useState([]);
     const [selectedWorkspace, setSelectedWorkspace] = useState(null);
+    const [sharedContext, setSharedContext] = useState(null);
     const [workspaceDetails, setWorkspaceDetails] = useState(null);
     const [workspaceModalVisible, setWorkspaceModalVisible] = useState(false);
 
@@ -105,12 +109,25 @@ export default function FileBrowserPage({ route, navigation }) {
     const { themeColors } = useTheme();
     const styles = getStyles(themeColors);
 
+    const activeWorkspaceId = sharedContext ? sharedContext.workspaceId : selectedWorkspace?.id;
+    const activeWorkspaceName = sharedContext ? sharedContext.workspaceName : selectedWorkspace?.name;
     const activeWsCtx = workspaceDetails || selectedWorkspace;
-    const canUpload = hasCapability(activeWsCtx, 'FILES_UPLOAD');
-    const canCreateFolder = hasCapability(activeWsCtx, 'FOLDERS_CREATE');
-    const canDelete = hasCapability(activeWsCtx, 'FILES_DELETE');
-    const canShare = hasCapability(activeWsCtx, 'FILES_SHARE_EXTERNAL');
-    const canModify = isWorkspaceOwner(activeWsCtx) || canUpload || canCreateFolder;
+    const sharedLevel = sharedContext ? String(sharedContext.accessLevel || 'READ').toUpperCase() : null;
+    const canUpload = sharedContext
+        ? (sharedLevel === 'WRITE' || sharedLevel === 'FULL')
+        : hasCapability(activeWsCtx, 'FILES_UPLOAD');
+    const canCreateFolder = sharedContext
+        ? (sharedLevel === 'WRITE' || sharedLevel === 'FULL')
+        : hasCapability(activeWsCtx, 'FOLDERS_CREATE');
+    const canDelete = sharedContext
+        ? (sharedLevel === 'WRITE' || sharedLevel === 'FULL')
+        : hasCapability(activeWsCtx, 'FILES_DELETE');
+    const canShare = sharedContext
+        ? (sharedLevel === 'FULL')
+        : hasCapability(activeWsCtx, 'FILES_SHARE_EXTERNAL');
+    const canModify = sharedContext
+        ? (sharedLevel === 'WRITE' || sharedLevel === 'FULL')
+        : (isWorkspaceOwner(activeWsCtx) || canUpload || canCreateFolder);
 
     // Check device online
     const isDeviceOnline = (d) => d.status === 'ONLINE';
@@ -121,20 +138,18 @@ export default function FileBrowserPage({ route, navigation }) {
         try {
             const data = await workspaceService.getWorkspaces();
             const list = Array.isArray(data) ? data : data.workspaces || [];
+            setWorkspaces(list);
             if (list.length > 0) {
-                setWorkspaces(list);
-                const initialWs = list.find((w) => w.id === routeWorkspaceId) || list[0];
-                setSelectedWorkspace(initialWs);
+                const matched = routeWorkspaceId
+                    ? list.find((w) => String(w.id) === String(routeWorkspaceId))
+                    : null;
+                setSelectedWorkspace((prev) => matched || (prev && list.find((w) => String(w.id) === String(prev.id))) || list[0]);
             } else {
-                const defaultWs = { id: 'ws-1', name: 'Personal Vault', role: 'OWNER' };
-                setWorkspaces([defaultWs, { id: 'ws-2', name: 'MSPK Team Workspace', role: 'ADMIN' }]);
-                setSelectedWorkspace(defaultWs);
+                setSelectedWorkspace(null);
             }
         } catch (e) {
             console.log('Error fetching workspaces:', e.message);
-            const defaultWs = { id: 'ws-1', name: 'Personal Vault', role: 'OWNER' };
-            setWorkspaces([defaultWs, { id: 'ws-2', name: 'MSPK Team Workspace', role: 'ADMIN' }]);
-            setSelectedWorkspace(defaultWs);
+            setWorkspaces([]);
         }
     }, [routeWorkspaceId]);
 
@@ -152,10 +167,15 @@ export default function FileBrowserPage({ route, navigation }) {
     }, []);
 
     const loadFiles = useCallback(async () => {
-        if (!selectedWorkspace) return;
+        if (!activeWorkspaceId) {
+            setFiles([]);
+            setLoading(false);
+            setRefreshing(false);
+            return;
+        }
         try {
             setLoading(true);
-            const data = await fileService.getFiles(selectedWorkspace.id, currentFolderId);
+            const data = await fileService.getFiles(activeWorkspaceId, currentFolderId);
             setFiles(Array.isArray(data) ? data : data.files || []);
         } catch (error) {
             console.log('Error loading files:', error.message);
@@ -164,35 +184,51 @@ export default function FileBrowserPage({ route, navigation }) {
             setLoading(false);
             setRefreshing(false);
         }
-    }, [selectedWorkspace, currentFolderId]);
+    }, [activeWorkspaceId, currentFolderId]);
 
     useEffect(() => {
         loadWorkspaces();
     }, [loadWorkspaces]);
 
     useEffect(() => {
-        if (routeFolderId) {
+        if (routeFolderId && routeWorkspaceId) {
+            const hasWorkspaceMembership = workspaces.some((w) => String(w.id) === String(routeWorkspaceId));
+            if (routeSharedMode || !hasWorkspaceMembership) {
+                setSharedContext({
+                    workspaceId: routeWorkspaceId,
+                    folderId: String(routeFolderId),
+                    folderName: routeFolderName || 'Shared Folder',
+                    accessLevel: routeAccessLevel || 'READ',
+                    workspaceName: routeWorkspaceName || 'Shared',
+                });
+            } else {
+                setSharedContext(null);
+            }
             setFolderStack([{ id: String(routeFolderId), name: routeFolderName || 'Shared Folder' }]);
         }
-    }, [routeFolderId, routeFolderName]);
+    }, [routeWorkspaceId, routeFolderId, routeFolderName, routeSharedMode, routeAccessLevel, routeWorkspaceName, workspaces]);
 
     useEffect(() => {
-        if (selectedWorkspace?.id) {
+        if (activeWorkspaceId) {
             loadFiles();
-            loadDevices(selectedWorkspace.id);
-            workspaceService.getWorkspaceById(selectedWorkspace.id)
-                .then((details) => setWorkspaceDetails(details || selectedWorkspace))
-                .catch(() => setWorkspaceDetails(selectedWorkspace));
+            loadDevices(activeWorkspaceId);
+            if (!sharedContext) {
+                workspaceService.getWorkspaceById(activeWorkspaceId)
+                    .then((details) => setWorkspaceDetails(details || selectedWorkspace))
+                    .catch(() => setWorkspaceDetails(selectedWorkspace));
+            } else {
+                setWorkspaceDetails(null);
+            }
             setSelectedIds(new Set());
             setSelectionMode(false);
         }
-    }, [selectedWorkspace, folderStack, loadFiles, loadDevices]);
+    }, [activeWorkspaceId, sharedContext, selectedWorkspace, folderStack, loadFiles, loadDevices]);
 
     const handleRefresh = () => {
         setRefreshing(true);
         loadFiles();
-        if (selectedWorkspace?.id) {
-            loadDevices(selectedWorkspace.id);
+        if (activeWorkspaceId) {
+            loadDevices(activeWorkspaceId);
         }
     };
 
@@ -216,7 +252,7 @@ export default function FileBrowserPage({ route, navigation }) {
         try {
             setOpeningFile(file);
             const token = await getAuthToken();
-            const inlineUrl = `${API_URL}/files/workspace/${selectedWorkspace.id}/${file.id}/download?inline=true&token=${token}`;
+            const inlineUrl = `${API_URL}/files/workspace/${activeWorkspaceId}/${file.id}/download?inline=true&token=${token}`;
             await nativeFileService.openInDefaultApp(inlineUrl, file.name, file.mimeType);
         } catch (e) {
             Alert.alert('Open Failed', e.message || 'Could not open file in device selection tool');
@@ -244,10 +280,10 @@ export default function FileBrowserPage({ route, navigation }) {
     const performDownload = async (file) => {
         try {
             const token = await getAuthToken();
-            const downloadUrl = `${API_URL}/files/workspace/${selectedWorkspace.id}/${file.id}/download?token=${token}`;
+            const downloadUrl = `${API_URL}/files/workspace/${activeWorkspaceId}/${file.id}/download?token=${token}`;
             const res = await nativeFileService.downloadFile(downloadUrl, file.name, file.mimeType, {
                 size: file.size,
-                workspaceName: selectedWorkspace?.name,
+                workspaceName: activeWorkspaceName,
             });
             if (res?.downloadId) {
                 trackNativeDownload({
@@ -263,7 +299,7 @@ export default function FileBrowserPage({ route, navigation }) {
 
     // ── Download Folder as ZIP ──
     const handleDownloadFolder = async (folder) => {
-        if (!selectedWorkspace?.id || !folder?.id) return;
+        if (!activeWorkspaceId || !folder?.id) return;
         if (!hasOnlineDevice) {
             Alert.alert(
                 'Storage Device Offline',
@@ -272,7 +308,7 @@ export default function FileBrowserPage({ route, navigation }) {
             return;
         }
         try {
-            const res = await fileService.downloadFolder(selectedWorkspace.id, folder.id, folder.name);
+            const res = await fileService.downloadFolder(activeWorkspaceId, folder.id, folder.name);
             if (res?.downloadId) {
                 trackNativeDownload({
                     downloadId: res.downloadId,
@@ -287,7 +323,7 @@ export default function FileBrowserPage({ route, navigation }) {
 
     // ── Download Multi-Selected Items (Zipped) ──
     const handleDownloadSelected = async () => {
-        if (!selectedWorkspace?.id || selectedIds.size === 0) return;
+        if (!activeWorkspaceId || selectedIds.size === 0) return;
         if (!hasOnlineDevice) {
             Alert.alert(
                 'Storage Device Offline',
@@ -304,7 +340,7 @@ export default function FileBrowserPage({ route, navigation }) {
             let zipName = 'Archive.zip';
             if (selectedItems.length === 1 && selectedItems[0].isFolder) {
                 zipName = `${selectedItems[0].name}.zip`;
-                res = await fileService.downloadFolder(selectedWorkspace.id, selectedItems[0].id, selectedItems[0].name);
+                res = await fileService.downloadFolder(activeWorkspaceId, selectedItems[0].id, selectedItems[0].name);
             } else if (selectedItems.length === 1 && !selectedItems[0].isFolder) {
                 await performDownload(selectedItems[0]);
                 setSelectionMode(false);
@@ -313,9 +349,9 @@ export default function FileBrowserPage({ route, navigation }) {
             } else {
                 const fileIds = selectedItems.filter(i => !i.isFolder).map(i => i.id);
                 const folderIds = selectedItems.filter(i => i.isFolder).map(i => i.id);
-                const currentName = currentFolder?.name || selectedWorkspace.name || 'files';
+                const currentName = currentFolder?.name || activeWorkspaceName || 'files';
                 zipName = `${currentName.replace(/[^a-zA-Z0-9_-]/g, '_')}_archive.zip`;
-                res = await fileService.downloadBatch(selectedWorkspace.id, fileIds, folderIds, zipName);
+                res = await fileService.downloadBatch(activeWorkspaceId, fileIds, folderIds, zipName);
             }
             if (res?.downloadId) {
                 trackNativeDownload({
@@ -341,9 +377,9 @@ export default function FileBrowserPage({ route, navigation }) {
                 onPress: async () => {
                     try {
                         if (item.isFolder) {
-                            await fileService.deleteFolder(selectedWorkspace.id, item.id);
+                            await fileService.deleteFolder(activeWorkspaceId, item.id);
                         } else {
-                            await fileService.deleteFile(selectedWorkspace.id, item.id);
+                            await fileService.deleteFile(activeWorkspaceId, item.id);
                         }
                         loadFiles();
                     } catch (e) {
@@ -356,23 +392,23 @@ export default function FileBrowserPage({ route, navigation }) {
 
     // ── Create Folder ──
     const handleCreateFolder = useCallback(() => {
-        if (!selectedWorkspace) return;
+        if (!activeWorkspaceId) return;
         if (!canCreateFolder) {
             Alert.alert('Permission Denied', 'Your role does not have permission to create folders in this workspace.');
             return;
         }
         setCreateFolderVisible(true);
-    }, [selectedWorkspace, canCreateFolder]);
+    }, [activeWorkspaceId, canCreateFolder]);
 
     const handleConfirmCreateFolder = async (folderName) => {
-        if (!selectedWorkspace?.id) return;
-        await fileService.createFolder(selectedWorkspace.id, folderName, currentFolderId);
+        if (!activeWorkspaceId) return;
+        await fileService.createFolder(activeWorkspaceId, folderName, currentFolderId);
         loadFiles();
     };
 
     // ── Upload File ──
     const handleUploadFile = useCallback(() => {
-        if (!selectedWorkspace) return;
+        if (!activeWorkspaceId) return;
         if (!canUpload) {
             Alert.alert('Permission Denied', 'Your role does not have permission to upload files in this workspace.');
             return;
@@ -385,18 +421,72 @@ export default function FileBrowserPage({ route, navigation }) {
             return;
         }
         setUploadFileVisible(true);
-    }, [selectedWorkspace, canUpload, hasOnlineDevice]);
+    }, [activeWorkspaceId, canUpload, hasOnlineDevice]);
 
     const handleConfirmUploadFile = async (uploadList, onProgress, abortSignal) => {
-        if (!selectedWorkspace?.id) return;
+        if (!activeWorkspaceId) return;
+        const totalUploadBytes = uploadList.reduce((acc, f) => acc + (f.size || 0), 0);
+
+        // Split files into size-bounded batches (<= 5 files, <= 25 MB) to stay safely under proxy limits
+        const buildUploadBatches = (items, maxFiles = 5, maxBytes = 25 * 1024 * 1024) => {
+            const batches = [];
+            let current = [];
+            let currentBytes = 0;
+            for (const item of items) {
+                const sz = Number(item.size || 0);
+                if (current.length > 0 && (current.length >= maxFiles || currentBytes + sz > maxBytes)) {
+                    batches.push(current);
+                    current = [];
+                    currentBytes = 0;
+                }
+                current.push(item);
+                currentBytes += sz;
+            }
+            if (current.length > 0) batches.push(current);
+            return batches;
+        };
+
+        const uploadBatchWithRetry = async (batch, targetFolderId, completedBytes) => {
+            const batchSize = batch.reduce((acc, f) => acc + (f.size || 0), 0);
+            for (let attempt = 1; attempt <= 3; attempt++) {
+                if (abortSignal?.aborted) throw new Error('AbortError');
+                try {
+                    await fileService.uploadFiles(
+                        activeWorkspaceId,
+                        batch,
+                        targetFolderId,
+                        null,
+                        abortSignal,
+                        (loaded, total) => {
+                            if (onProgress) {
+                                const chunkTarget = batchSize > 0 ? batchSize : (total || 0);
+                                const clampedLoaded = chunkTarget > 0 ? Math.min(loaded, chunkTarget) : loaded;
+                                onProgress(completedBytes + clampedLoaded, totalUploadBytes);
+                            }
+                        }
+                    );
+                    return batchSize;
+                } catch (chunkErr) {
+                    if (abortSignal?.aborted || chunkErr?.name === 'AbortError' || attempt === 3) {
+                        throw chunkErr;
+                    }
+                    await new Promise((r) => setTimeout(r, 1500 * attempt));
+                }
+            }
+            return batchSize;
+        };
+
         const hasRelativeFolders = uploadList.some((f) => f.relativePath && f.relativePath.includes('/'));
         if (!hasRelativeFolders) {
-            await fileService.uploadFiles(selectedWorkspace.id, uploadList, currentFolderId, null, abortSignal, onProgress);
+            let completedBytes = 0;
+            for (const batch of buildUploadBatches(uploadList)) {
+                completedBytes += await uploadBatchWithRetry(batch, currentFolderId, completedBytes);
+                if (onProgress) onProgress(completedBytes, totalUploadBytes);
+            }
             loadFiles();
             return;
         }
 
-        const totalUploadBytes = uploadList.reduce((acc, f) => acc + (f.size || 0), 0);
         const folderIdMap = { '': currentFolderId || null };
         const dirSet = new Set();
         for (const f of uploadList) {
@@ -418,7 +508,7 @@ export default function FileBrowserPage({ route, navigation }) {
             const name = parts[parts.length - 1];
             const parentPath = parts.slice(0, -1).join('/');
             const parentId = folderIdMap[parentPath] ?? null;
-            const created = await fileService.createFolder(selectedWorkspace.id, name, parentId);
+            const created = await fileService.createFolder(activeWorkspaceId, name, parentId);
             folderIdMap[dirPath] = created?.id ?? parentId;
         }
 
@@ -435,35 +525,8 @@ export default function FileBrowserPage({ route, navigation }) {
         let completedBytes = 0;
         for (const [dirPath, dirFiles] of grouped.entries()) {
             const targetFolderId = folderIdMap[dirPath] ?? currentFolderId ?? null;
-            for (let i = 0; i < dirFiles.length; i += 5) {
-                if (abortSignal?.aborted) throw new Error('AbortError');
-                const chunk = dirFiles.slice(i, i + 5);
-                const chunkSize = chunk.reduce((acc, f) => acc + (f.size || 0), 0);
-                for (let attempt = 1; attempt <= 3; attempt++) {
-                    try {
-                        await fileService.uploadFiles(
-                            selectedWorkspace.id,
-                            chunk,
-                            targetFolderId,
-                            null,
-                            abortSignal,
-                            (loaded, total) => {
-                                if (onProgress) {
-                                    const chunkTarget = chunkSize > 0 ? chunkSize : (total || 0);
-                                    const clampedLoaded = chunkTarget > 0 ? Math.min(loaded, chunkTarget) : loaded;
-                                    onProgress(completedBytes + clampedLoaded, totalUploadBytes);
-                                }
-                            }
-                        );
-                        break;
-                    } catch (chunkErr) {
-                        if (abortSignal?.aborted || chunkErr?.name === 'AbortError' || attempt === 3) {
-                            throw chunkErr;
-                        }
-                        await new Promise((r) => setTimeout(r, 1500 * attempt));
-                    }
-                }
-                completedBytes += chunkSize;
+            for (const batch of buildUploadBatches(dirFiles)) {
+                completedBytes += await uploadBatchWithRetry(batch, targetFolderId, completedBytes);
                 if (onProgress) {
                     onProgress(completedBytes, totalUploadBytes);
                 }
@@ -488,20 +551,20 @@ export default function FileBrowserPage({ route, navigation }) {
 
     // ── Rename ──
     const handleConfirmRename = async (newName) => {
-        if (!renameTarget || !selectedWorkspace?.id) return;
-        await fileService.renameItem(selectedWorkspace.id, renameTarget.id, newName, renameTarget.isFolder);
+        if (!renameTarget || !activeWorkspaceId) return;
+        await fileService.renameItem(activeWorkspaceId, renameTarget.id, newName, renameTarget.isFolder);
         loadFiles();
     };
 
     // ── Move / Copy Picker ──
     const handleConfirmPicker = async (targetFolderId) => {
-        if (!pickerItem || !selectedWorkspace?.id) return;
+        if (!pickerItem || !activeWorkspaceId) return;
         try {
             if (pickerAction === 'move') {
-                await fileService.moveItem(selectedWorkspace.id, pickerItem.id, targetFolderId, pickerItem.isFolder);
+                await fileService.moveItem(activeWorkspaceId, pickerItem.id, targetFolderId, pickerItem.isFolder);
                 Alert.alert('Moved', `"${pickerItem.name}" moved successfully`);
             } else {
-                await fileService.copyItem(selectedWorkspace.id, pickerItem.id, targetFolderId, pickerItem.isFolder);
+                await fileService.copyItem(activeWorkspaceId, pickerItem.id, targetFolderId, pickerItem.isFolder);
                 Alert.alert('Copied', `"${pickerItem.name}" copied successfully`);
             }
             loadFiles();
@@ -543,9 +606,9 @@ export default function FileBrowserPage({ route, navigation }) {
                         for (const id of selectedIds) {
                             const item = files.find(f => f.id === id);
                             if (item?.isFolder) {
-                                await fileService.deleteFolder(selectedWorkspace.id, id).catch(() => {});
+                                await fileService.deleteFolder(activeWorkspaceId, id).catch(() => {});
                             } else {
-                                await fileService.deleteFile(selectedWorkspace.id, id).catch(() => {});
+                                await fileService.deleteFile(activeWorkspaceId, id).catch(() => {});
                             }
                         }
                         setSelectedIds(new Set());
@@ -659,9 +722,9 @@ export default function FileBrowserPage({ route, navigation }) {
                         onPress={() => setWorkspaceModalVisible(true)}
                         activeOpacity={0.7}
                     >
-                        <Icon name="domain" size={17} color={themeColors.primaryLight} />
+                        <Icon name={sharedContext ? 'share-variant-outline' : 'domain'} size={17} color={themeColors.primaryLight} />
                         <Text style={styles.workspacePillText} numberOfLines={1}>
-                            {selectedWorkspace?.name || 'Workspace'}
+                            {sharedContext ? 'Shared Folder' : (selectedWorkspace?.name || 'No Workspace')}
                         </Text>
                         <Icon name="chevron-down" size={16} color={themeColors.textMuted} />
                     </TouchableOpacity>
@@ -706,7 +769,7 @@ export default function FileBrowserPage({ route, navigation }) {
 
                         <TouchableOpacity
                             style={styles.headerIconBtn}
-                            onPress={() => navigation.navigate('Trash', { workspaceId: selectedWorkspace?.id })}
+                            onPress={() => navigation.navigate('Trash', { workspaceId: activeWorkspaceId })}
                             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                             activeOpacity={0.7}
                         >
@@ -757,20 +820,41 @@ export default function FileBrowserPage({ route, navigation }) {
             {/* Interactive Breadcrumb Navigation & Item Count Toolbar */}
             <View style={styles.toolbarRow}>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.breadcrumbScroll}>
-                    <TouchableOpacity
-                        style={[styles.crumbItem, folderStack.length === 0 && styles.activeCrumbItem]}
-                        onPress={() => setFolderStack([])}
-                    >
-                        <Icon
-                            name="home-outline"
-                            size={14}
-                            color={folderStack.length === 0 ? themeColors.primaryLight : themeColors.textMuted}
-                            style={{ marginRight: 4 }}
-                        />
-                        <Text style={[styles.crumbText, folderStack.length === 0 && styles.activeCrumbText]}>
-                            Root
-                        </Text>
-                    </TouchableOpacity>
+                    {!sharedContext ? (
+                        <TouchableOpacity
+                            style={[styles.crumbItem, folderStack.length === 0 && styles.activeCrumbItem]}
+                            onPress={() => setFolderStack([])}
+                        >
+                            <Icon
+                                name="home-outline"
+                                size={14}
+                                color={folderStack.length === 0 ? themeColors.primaryLight : themeColors.textMuted}
+                                style={{ marginRight: 4 }}
+                            />
+                            <Text style={[styles.crumbText, folderStack.length === 0 && styles.activeCrumbText]}>
+                                Root
+                            </Text>
+                        </TouchableOpacity>
+                    ) : (
+                        <TouchableOpacity
+                            style={styles.crumbItem}
+                            onPress={() => {
+                                setSharedContext(null);
+                                setFolderStack([]);
+                                navigation.navigate('Shared');
+                            }}
+                        >
+                            <Icon
+                                name="share-variant-outline"
+                                size={14}
+                                color={themeColors.textMuted}
+                                style={{ marginRight: 4 }}
+                            />
+                            <Text style={styles.crumbText}>
+                                Shared
+                            </Text>
+                        </TouchableOpacity>
+                    )}
 
                     {folderStack.map((f, idx) => (
                         <React.Fragment key={f.id}>
@@ -879,7 +963,7 @@ export default function FileBrowserPage({ route, navigation }) {
                     </View>
                     <TouchableOpacity
                         style={styles.offlineRefreshBtn}
-                        onPress={() => loadDevices(selectedWorkspace?.id)}
+                        onPress={() => loadDevices(activeWorkspaceId)}
                     >
                         <Icon name="refresh" size={14} color="#f59e0b" style={{ marginRight: 4 }} />
                         <Text style={styles.offlineRefreshText}>Check</Text>
@@ -1145,13 +1229,19 @@ export default function FileBrowserPage({ route, navigation }) {
                         </View>
                         <FlatList
                             data={workspaces}
-                            keyExtractor={(w) => w.id}
+                            keyExtractor={(w) => String(w.id)}
+                            ListEmptyComponent={
+                                <Text style={{ color: themeColors.textMuted, fontSize: 13, textAlign: 'center', paddingVertical: 16 }}>
+                                    No workspace memberships available.
+                                </Text>
+                            }
                             renderItem={({ item }) => {
-                                const isSelected = item.id === selectedWorkspace?.id;
+                                const isSelected = !sharedContext && String(item.id) === String(selectedWorkspace?.id);
                                 return (
                                     <TouchableOpacity
                                         style={styles.workspaceOption}
                                         onPress={() => {
+                                            setSharedContext(null);
                                             setSelectedWorkspace(item);
                                             setFolderStack([]); // Reset folder stack when switching workspaces
                                             setWorkspaceModalVisible(false);
@@ -1181,7 +1271,7 @@ export default function FileBrowserPage({ route, navigation }) {
             <ShareModal
                 visible={!!shareTarget}
                 item={shareTarget}
-                workspaceId={selectedWorkspace?.id}
+                workspaceId={activeWorkspaceId}
                 onClose={() => setShareTarget(null)}
                 themeColors={themeColors}
             />
@@ -1201,7 +1291,7 @@ export default function FileBrowserPage({ route, navigation }) {
                 onClose={() => setPickerVisible(false)}
                 title={pickerAction === 'move' ? `Move "${pickerItem?.name}" to...` : `Copy "${pickerItem?.name}" to...`}
                 actionLabel={pickerAction === 'move' ? 'Move Here' : 'Copy Here'}
-                workspaceId={selectedWorkspace?.id}
+                workspaceId={activeWorkspaceId}
                 disabledFolderId={pickerItem?.isFolder ? pickerItem?.id : null}
                 onConfirm={handleConfirmPicker}
                 themeColors={themeColors}

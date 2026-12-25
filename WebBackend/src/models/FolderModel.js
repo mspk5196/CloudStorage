@@ -288,13 +288,14 @@ export const FolderModel = {
   /** Check if targetFolderId is equal to folderId or a descendant of folderId */
   async isDescendant(folderId, targetFolderId) {
     if (!targetFolderId) return false;
-    let currentId = parseInt(targetFolderId);
-    const targetId = parseInt(folderId);
+    let currentId = parseInt(targetFolderId, 10);
+    const targetId = parseInt(folderId, 10);
+    if (!Number.isFinite(currentId) || !Number.isFinite(targetId)) return false;
     while (currentId) {
       if (currentId === targetId) return true;
       const { rows: [f] } = await pool.query('SELECT parent_folder_id FROM folders WHERE id = $1', [currentId]);
       if (!f) break;
-      currentId = f.parent_folder_id;
+      currentId = f.parent_folder_id != null ? parseInt(f.parent_folder_id, 10) : null;
     }
     return false;
   },

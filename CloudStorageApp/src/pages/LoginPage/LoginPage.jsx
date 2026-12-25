@@ -20,6 +20,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { HOST_IP, API_URL } from '../../utils/env';
 import { authService } from '../../services/authService';
 import { APP_VERSION } from '../../utils/version';
+import { versionService } from '../../services/versionService';
 import { getStyles } from './LoginPage.styles';
 
 export default function LoginPage({ navigation }) {
@@ -38,12 +39,21 @@ export default function LoginPage({ navigation }) {
     const [backupCodes, setBackupCodes] = useState([]);
     const [pendingSession, setPendingSession] = useState(null);
     const [mfaLoading, setMfaLoading] = useState(false);
+    const [installedVersion, setInstalledVersion] = useState(APP_VERSION);
 
     const { login, googleLogin, setSession } = useAuth();
     const { themeColors } = useTheme();
     const styles = getStyles(themeColors);
 
     const GOOGLE_CLIENT_ID = '988458222119-2hoh20jdck2jqaos0s5o4kjvccqfqqnf.apps.googleusercontent.com';
+
+    useEffect(() => {
+        versionService.getInstalledVersion()
+            .then((info) => {
+                if (info?.versionName) setInstalledVersion(info.versionName);
+            })
+            .catch(() => {});
+    }, []);
 
     useEffect(() => {
         try {
@@ -465,7 +475,7 @@ export default function LoginPage({ navigation }) {
                         </Text>
                     </TouchableOpacity>
                     <Text style={{ fontSize: 12, fontWeight: '600', color: themeColors.textMuted }}>
-                        {' · '}v{APP_VERSION}
+                        {' · '}v{installedVersion}
                     </Text>
                 </View>
             </ScrollView>

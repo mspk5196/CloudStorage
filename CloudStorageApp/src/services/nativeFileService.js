@@ -134,5 +134,17 @@ export const nativeFileService = {
         }
         return false;
     },
+
+    /**
+     * Read installed app versionName and versionCode from native PackageManager.
+     */
+    getAppVersion: async () => {
+        if (FileHandler && FileHandler.getAppVersion) {
+            try {
+                return await FileHandler.getAppVersion();
+            } catch (_) {}
+        }
+        return null;
+    },
 };
 
