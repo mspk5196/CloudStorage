@@ -113,20 +113,12 @@ export function AuthProvider({ children }) {
     const res     = await authApi.login({ email, username, password });
     const payload = res.data;
 
-    // MFA Challenge required
-    if (payload?.mfa_required) {
+    // Hosted redirect-based 2FA (verification or mandatory onboarding)
+    if (payload?.mfa_redirect_url) {
       return {
-        mfa_required: true,
-        mfa_token: payload.mfa_token,
-        methods: payload.methods || ['totp', 'backup_code'],
-      };
-    }
-
-    // Mandatory MFA Onboarding required
-    if (payload?.mfa_setup_required) {
-      return {
-        mfa_setup_required: true,
-        mfa_token: payload.mfa_token,
+        mfa_required: Boolean(payload.mfa_required),
+        mfa_setup_required: Boolean(payload.mfa_setup_required),
+        mfa_redirect_url: payload.mfa_redirect_url,
       };
     }
 

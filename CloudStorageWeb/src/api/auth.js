@@ -131,17 +131,21 @@ api.interceptors.response.use(
 
 export const authApi = {
   register:            (p)      => api.post('/auth/register', p),
-  login:               (p)      => api.post('/auth/login', p),
+  login:               (p)      => api.post('/auth/login', {
+    ...p,
+    redirect_uri: p?.redirect_uri || `${window.location.origin}/auth/mfa/callback`,
+  }),
   /** Google login: sends id_token to backend, which calls authclient.googleAuth() internally */
-  googleLogin:         (idToken) => api.post('/auth/google', { id_token: idToken }),
+  googleLogin:         (idToken, opts = {}) => api.post('/auth/google', {
+    id_token: idToken,
+    redirect_uri: opts.redirect_uri || `${window.location.origin}/auth/mfa/callback`,
+    ...(opts.state ? { state: opts.state } : {}),
+  }),
   verifyToken:         (t)      => api.post('/auth/verify-token', { accessToken: t }),
   refreshToken:        (t)      => api.post('/auth/refresh-token', { refreshToken: t }),
   resendVerification:  (e)      => api.post('/auth/resend-verification', { email: e }),
   requestPasswordReset:(e)      => api.post('/auth/request-password-reset', { email: e }),
-  // MFA Login Challenge & Onboarding methods
-  verifyMFA:           (params) => api.post('/auth/mfa/verify', params),
-  setupMFAOnboarding:  (params) => api.post('/auth/mfa/setup-onboarding', params),
-  confirmMFAOnboarding:(params) => api.post('/auth/mfa/confirm-onboarding', params),
+  exchangeMfaCode:     (code)   => api.post('/auth/mfa/exchange', { code }),
 };
 
 // ── User / Profile API ──────────────────────────────────────────────────────

@@ -103,15 +103,6 @@ export default function AuthModal({
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const [mfaStep, setMfaStep] = useState(null);
-  const [mfaToken, setMfaToken] = useState('');
-  const [mfaCode, setMfaCode] = useState('');
-  const [mfaQrCode, setMfaQrCode] = useState('');
-  const [mfaSecret, setMfaSecret] = useState('');
-  const [backupCodes, setBackupCodes] = useState([]);
-  const [mfaSession, setMfaSession] = useState(null);
-  const [copiedCodes, setCopiedCodes] = useState(false);
-
   // Close & redirect if token becomes available while modal is open
   useEffect(() => {
     if (open && token) {
@@ -177,7 +168,7 @@ export default function AuthModal({
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [open, tab, mfaStep]);
+  }, [open, tab]);
 
   if (!open) return null;
 
@@ -202,21 +193,11 @@ export default function AuthModal({
     try {
       const res = await login({ email: loginForm.email, password: loginForm.password });
 
-      if (res?.mfa_required) {
-        setMfaToken(res.mfa_token);
-        setMfaStep('challenge');
-        setMfaCode('');
-        return;
-      }
-
-      if (res?.mfa_setup_required) {
-        setMfaToken(res.mfa_token);
-        const obRes = await authApi.setupMFAOnboarding({ mfa_token: res.mfa_token });
-        const obData = obRes.data?.data || obRes.data;
-        setMfaQrCode(obData.qr_code);
-        setMfaSecret(obData.secret);
-        setMfaStep('onboarding');
-        setMfaCode('');
+      if (res?.mfa_redirect_url) {
+        const searchParams = new URLSearchParams(location.search);
+        const dest = redirectTo || searchParams.get('redirect') || location.state?.from?.pathname || '/dashboard';
+        sessionStorage.setItem('mspk_mfa_redirect', dest);
+        window.location.href = res.mfa_redirect_url;
         return;
       }
     } catch (err) {
@@ -279,21 +260,11 @@ export default function AuthModal({
       const res = await authApi.googleLogin(credentialResponse.credential);
       const payload = res?.data;
 
-      if (payload?.mfa_required) {
-        setMfaToken(payload.mfa_token);
-        setMfaStep('challenge');
-        setMfaCode('');
-        return;
-      }
-
-      if (payload?.mfa_setup_required) {
-        setMfaToken(payload.mfa_token);
-        const obRes = await authApi.setupMFAOnboarding({ mfa_token: payload.mfa_token });
-        const obData = obRes.data?.data || obRes.data;
-        setMfaQrCode(obData.qr_code);
-        setMfaSecret(obData.secret);
-        setMfaStep('onboarding');
-        setMfaCode('');
+      if (payload?.mfa_redirect_url) {
+        const searchParams = new URLSearchParams(location.search);
+        const dest = redirectTo || searchParams.get('redirect') || location.state?.from?.pathname || '/dashboard';
+        sessionStorage.setItem('mspk_mfa_redirect', dest);
+        window.location.href = payload.mfa_redirect_url;
         return;
       }
 
@@ -313,67 +284,6 @@ export default function AuthModal({
       await login({ token: accessToken, user: userData, refreshToken });
     } catch (err) {
       setError(err.response?.data?.message || err.message || 'Google Login failed');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleVerifyMFA = async (e) => {
-    e.preventDefault();
-    if (!mfaCode.trim()) return setError('Please enter your authentication code.');
-    setLoading(true);
-    setError('');
-    try {
-      const res = await authApi.verifyMFA({ mfa_token: mfaToken, code: mfaCode.trim() });
-      const payload = res.data;
-      const userToken = payload?.data?.access_token ?? payload?.data?.user_token ?? payload?.access_token ?? payload?.user_token;
-      const userRefreshToken = payload?.data?.refresh_token ?? payload?.data?.refreshToken ?? payload?.refresh_token;
-      const userData = payload?.data?.user ?? payload?.user ?? {};
-      if (!userToken) throw new Error(payload?.message || 'Verification succeeded but no session received');
-      await login({ token: userToken, user: userData, refreshToken: userRefreshToken });
-    } catch (err) {
-      setError(err.response?.data?.message || err.message || 'MFA verification failed');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleConfirmOnboarding = async (e) => {
-    e.preventDefault();
-    if (!mfaCode.trim()) return setError('Please enter the code from your authenticator app.');
-    setLoading(true);
-    setError('');
-    try {
-      const res = await authApi.confirmMFAOnboarding({ mfa_token: mfaToken, code: mfaCode.trim() });
-      const payload = res.data;
-      const dataObj = payload?.data || payload;
-      const userToken = dataObj.access_token ?? dataObj.user_token;
-      const userRefreshToken = dataObj.refresh_token ?? dataObj.refreshToken;
-      const userData = dataObj.user ?? {};
-      const codes = dataObj.backup_codes || [];
-
-      if (codes.length > 0) {
-        setBackupCodes(codes);
-        setMfaSession({ token: userToken, user: userData, refreshToken: userRefreshToken });
-        setMfaStep('backup_codes');
-      } else {
-        if (!userToken) throw new Error('Onboarding failed: no session token received');
-        await login({ token: userToken, user: userData, refreshToken: userRefreshToken });
-      }
-    } catch (err) {
-      setError(err.response?.data?.message || err.message || 'Failed to verify authenticator code');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleFinishBackupCodes = async () => {
-    if (!mfaSession?.token) return;
-    setLoading(true);
-    try {
-      await login(mfaSession);
-    } catch (err) {
-      setError(err.message || 'Failed to complete login');
     } finally {
       setLoading(false);
     }
@@ -467,9 +377,7 @@ export default function AuthModal({
               </IconButton>
             </div>
 
-            {!mfaStep ? (
-              <>
-                <div className="mb-6">
+            <div className="mb-6">
                   <SegmentedToggle
                     value={tab}
                     onChange={switchTab}
@@ -681,106 +589,6 @@ export default function AuthModal({
                     />
                   </div>
                 </div>
-              </>
-            ) : mfaStep === 'challenge' ? (
-              <form onSubmit={handleVerifyMFA} className="space-y-4">
-                <h2 id="auth-modal-title" className="text-xl font-semibold text-primary m-0">
-                  Two-Factor Authentication
-                </h2>
-                <p className="text-sm text-secondary m-0">
-                  Enter the 6-digit code from your authenticator app or a backup code.
-                </p>
-                {error && (
-                  <div className="p-3 rounded-control bg-pill-danger-bg border border-danger text-pill-danger-text text-xs font-medium">
-                    {error}
-                  </div>
-                )}
-                <Input
-                  ref={firstInputRef}
-                  type="text"
-                  value={mfaCode}
-                  onChange={(e) => setMfaCode(e.target.value)}
-                  placeholder="000000"
-                  autoFocus
-                  className="text-center tracking-widest text-lg"
-                />
-                <div className="flex gap-2">
-                  <Button type="button" variant="secondary" className="flex-1" onClick={() => setMfaStep(null)}>
-                    Back
-                  </Button>
-                  <Button type="submit" loading={loading} className="flex-1">
-                    Verify
-                  </Button>
-                </div>
-              </form>
-            ) : mfaStep === 'onboarding' ? (
-              <form onSubmit={handleConfirmOnboarding} className="space-y-4">
-                <h2 id="auth-modal-title" className="text-xl font-semibold text-primary m-0">
-                  Set Up 2FA
-                </h2>
-                <p className="text-sm text-secondary m-0">
-                  Scan this QR code with your authenticator app, then enter the 6-digit code below.
-                </p>
-                {error && (
-                  <div className="p-3 rounded-control bg-pill-danger-bg border border-danger text-pill-danger-text text-xs font-medium">
-                    {error}
-                  </div>
-                )}
-                {mfaQrCode && (
-                  <div className="flex justify-center p-4 bg-white rounded-card border border-border-default">
-                    <img src={mfaQrCode} alt="MFA QR Code" className="w-40 h-40" />
-                  </div>
-                )}
-                {mfaSecret && (
-                  <div className="text-center text-xs text-muted font-mono break-all">
-                    Secret: {mfaSecret}
-                  </div>
-                )}
-                <Input
-                  ref={firstInputRef}
-                  type="text"
-                  value={mfaCode}
-                  onChange={(e) => setMfaCode(e.target.value)}
-                  placeholder="Enter 6-digit code"
-                  className="text-center tracking-widest text-lg"
-                />
-                <Button type="submit" loading={loading} className="w-full">
-                  Confirm & Enable 2FA
-                </Button>
-              </form>
-            ) : (
-              <div className="space-y-4">
-                <h2 id="auth-modal-title" className="text-xl font-semibold text-primary m-0">
-                  Save Your Backup Codes
-                </h2>
-                <p className="text-sm text-secondary m-0">
-                  Store these codes in a safe place. Each can be used once if you lose access to your authenticator.
-                </p>
-                <div className="grid grid-cols-2 gap-2 p-4 rounded-card bg-subtle border border-border-default font-mono text-xs text-primary">
-                  {backupCodes.map((c, i) => (
-                    <div key={i} className="text-center py-1">
-                      {c}
-                    </div>
-                  ))}
-                </div>
-                <div className="flex gap-2">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    className="flex-1"
-                    onClick={() => {
-                      navigator.clipboard.writeText(backupCodes.join('\n'));
-                      setCopiedCodes(true);
-                    }}
-                  >
-                    {copiedCodes ? 'Copied!' : 'Copy Codes'}
-                  </Button>
-                  <Button type="button" loading={loading} className="flex-1" onClick={handleFinishBackupCodes}>
-                    Continue
-                  </Button>
-                </div>
-              </div>
-            )}
           </div>
 
           <div className="pt-6 mt-6 border-t border-border-row text-center text-[0.75rem] text-muted">
