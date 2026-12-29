@@ -292,30 +292,6 @@ export const cancelWorkspaceTask = async (req, res) => {
   }
 };
 
-let transferTableReady = false;
-async function ensureTransferTable() {
-  if (transferTableReady) return;
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS workspace_transfers (
-      id SERIAL PRIMARY KEY,
-      workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-      from_auth_user_id VARCHAR(255) NOT NULL,
-      from_email VARCHAR(255),
-      to_email VARCHAR(255) NOT NULL,
-      to_auth_user_id VARCHAR(255),
-      otp_code VARCHAR(16),
-      otp_expires_at TIMESTAMP,
-      otp_verified BOOLEAN DEFAULT FALSE,
-      invite_token VARCHAR(255),
-      invite_expires_at TIMESTAMP,
-      status VARCHAR(50) NOT NULL DEFAULT 'OTP_PENDING',
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      completed_at TIMESTAMP
-    )
-  `);
-  transferTableReady = true;
-}
-
 async function getUserMfaEnabled(req) {
   try {
     const resp = await authclient.authed('user/mfa/status', {
@@ -331,7 +307,6 @@ async function getUserMfaEnabled(req) {
 
 export const getPendingWorkspaceTransfer = async (req, res) => {
   try {
-    await ensureTransferTable();
     const authUserId = getAuthUserId(req);
     const ws = await WorkspaceModel.getById(req.params.id, authUserId);
     if (!ws) return res.status(404).json({ success: false, message: 'Workspace not found' });
@@ -354,7 +329,6 @@ export const getPendingWorkspaceTransfer = async (req, res) => {
 
 export const requestWorkspaceTransfer = async (req, res) => {
   try {
-    await ensureTransferTable();
     const authUserId = getAuthUserId(req);
     const ownerEmail = getUserEmail(req);
     const ws = await WorkspaceModel.getById(req.params.id, authUserId);
@@ -421,7 +395,6 @@ export const requestWorkspaceTransfer = async (req, res) => {
 
 export const verifyWorkspaceTransfer = async (req, res) => {
   try {
-    await ensureTransferTable();
     const authUserId = getAuthUserId(req);
     const ownerEmail = getUserEmail(req);
     const ws = await WorkspaceModel.getById(req.params.id, authUserId);
@@ -504,7 +477,6 @@ export const verifyWorkspaceTransfer = async (req, res) => {
 
 export const cancelWorkspaceTransfer = async (req, res) => {
   try {
-    await ensureTransferTable();
     const authUserId = getAuthUserId(req);
     const ws = await WorkspaceModel.getById(req.params.id, authUserId);
     if (!ws) return res.status(404).json({ success: false, message: 'Workspace not found' });
@@ -524,7 +496,6 @@ export const cancelWorkspaceTransfer = async (req, res) => {
 export const acceptWorkspaceTransfer = async (req, res) => {
   const conn = await pool.connect();
   try {
-    await ensureTransferTable();
     const authUserId = getAuthUserId(req);
     const userEmail = getUserEmail(req);
     const { token } = req.body;

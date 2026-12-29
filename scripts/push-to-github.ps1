@@ -3,7 +3,7 @@ $env:VERSION = "v1.1.10"
 
 # 1. Stage and commit the group sync changes on development
 git add .
-git commit -m "Updated npm packages"
+git commit -m "Removed backend based db schema update commands"
 
 # 2. Push development to BOTH mspk (MSPK-APPS) and origin (mspk5196)
 git push origin development

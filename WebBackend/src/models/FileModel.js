@@ -27,8 +27,6 @@ export const FileModel = {
 
     const conn = await pool.connect();
     try {
-      await conn.query(`ALTER TABLE folders ALTER COLUMN created_by_auth_user_id DROP NOT NULL`).catch(() => {});
-
       // Clean up any previously erroneously indexed obfuscated .dat file entries from DB
       await conn.query(
         `UPDATE files SET status = 'DELETED' WHERE workspace_id = $1 AND (file_name LIKE 'enc_%.dat' OR relative_path LIKE 'enc_%.dat')`,

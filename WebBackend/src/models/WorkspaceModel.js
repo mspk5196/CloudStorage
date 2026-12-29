@@ -95,22 +95,10 @@ export const WorkspaceModel = {
       const ownerRoleId = roleResult.rows[0].id;
 
       // 3. Add owner as workspace member
-      try {
-        await conn.query(`
-          INSERT INTO workspace_members (workspace_id, auth_user_id, role_id, status)
-          VALUES ($1, $2, $3, 'ACTIVE') RETURNING id
-        `, [workspaceId, authUserId, ownerRoleId]);
-      } catch (insertErr) {
-        if (insertErr.code === '42703') {
-          await conn.query(`
-            ALTER TABLE workspace_members ADD COLUMN IF NOT EXISTS status VARCHAR(50) DEFAULT 'ACTIVE';
-            INSERT INTO workspace_members (workspace_id, auth_user_id, role_id, status)
-            VALUES ($1, $2, $3, 'ACTIVE');
-          `, [workspaceId, authUserId, ownerRoleId]);
-        } else {
-          throw insertErr;
-        }
-      }
+      await conn.query(`
+        INSERT INTO workspace_members (workspace_id, auth_user_id, role_id, status)
+        VALUES ($1, $2, $3, 'ACTIVE') RETURNING id
+      `, [workspaceId, authUserId, ownerRoleId]);
 
       await conn.query('COMMIT');
 

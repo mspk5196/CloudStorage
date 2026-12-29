@@ -1,48 +1,7 @@
 import pool from '../config/db.js';
 
 class AppReleaseModel {
-  static async initTable() {
-    try {
-      await pool.query(`
-        CREATE TABLE IF NOT EXISTS app_releases (
-          id SERIAL PRIMARY KEY,
-          platform VARCHAR(50) NOT NULL DEFAULT 'android',
-          version VARCHAR(50) NOT NULL,
-          version_code INTEGER DEFAULT 1,
-          update_type VARCHAR(20) NOT NULL DEFAULT 'FLEXIBLE', -- 'FLEXIBLE' | 'MANDATORY'
-          min_version VARCHAR(50) DEFAULT '1.0.0',
-          release_notes TEXT,
-          download_url TEXT,
-          file_path TEXT,
-          file_size BIGINT DEFAULT 0,
-          is_active BOOLEAN DEFAULT true,
-          created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-          updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-        );
-
-        CREATE INDEX IF NOT EXISTS idx_app_releases_platform_active 
-          ON app_releases(platform, is_active);
-      `);
-
-      // Seed initial Android release if table is empty
-      const { rows } = await pool.query(
-        "SELECT COUNT(*)::int as count FROM app_releases WHERE platform = 'android'"
-      );
-      if (rows[0].count === 0) {
-        await pool.query(`
-          INSERT INTO app_releases 
-            (platform, version, version_code, update_type, min_version, release_notes, download_url, is_active)
-          VALUES 
-            ('android', '1.0.0', 1, 'FLEXIBLE', '1.0.0', 'Initial release of MyStor Android App featuring workspace file browsing, multi-level copy/move, in-app downloads, and connector node synchronization.', '/releases', true)
-        `);
-      }
-    } catch (err) {
-      console.error('[AppReleaseModel] initTable error:', err);
-    }
-  }
-
   static async getLatest(platform = 'android') {
-    await this.initTable();
     const { rows } = await pool.query(
       `SELECT * FROM app_releases 
        WHERE LOWER(platform) = $1 AND is_active = true 
@@ -53,7 +12,6 @@ class AppReleaseModel {
   }
 
   static async getAll(platform = 'android') {
-    await this.initTable();
     const { rows } = await pool.query(
       `SELECT * FROM app_releases 
        WHERE LOWER(platform) = $1 
@@ -74,7 +32,6 @@ class AppReleaseModel {
     filePath = null,
     fileSize = 0,
   }) {
-    await this.initTable();
     const cleanPlatform = (platform || 'android').toLowerCase().trim();
     const cleanUpdateType = updateType === 'MANDATORY' ? 'MANDATORY' : 'FLEXIBLE';
 

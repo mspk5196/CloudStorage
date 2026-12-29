@@ -4,7 +4,6 @@ import app from './src/app.js';
 
 dns.setDefaultResultOrder('ipv4first');
 import { testConnection } from './src/config/db.js';
-import { autoMigrate } from './src/config/migrate.js';
 import { DeviceModel } from './src/models/DeviceModel.js';
 import { TaskModel } from './src/models/TaskModel.js';
 
@@ -19,10 +18,9 @@ async function runMaintenanceSweep() {
   }
 }
 
-// Test DB connection and run auto-migrations, then start server
+// Test DB connection, then start server
 testConnection().then(async (connected) => {
   if (connected) {
-    await autoMigrate();
     // Run initial sweep on boot, then every 30 seconds
     await runMaintenanceSweep();
     setInterval(runMaintenanceSweep, 30000);
