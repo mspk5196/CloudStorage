@@ -1,4 +1,4 @@
-import { fetchWithAuth, setAuthToken } from './api';
+import { fetchWithAuth, setAuthToken, setRefreshToken, refreshSessionTokens } from './api';
 import { API_URL } from '../utils/env';
 
 export const authService = {
@@ -7,7 +7,7 @@ export const authService = {
         const response = await fetch(`${API_URL}/auth/login`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email, password }),
+            body: JSON.stringify({ email, password, platform: 'mobile' }),
         });
 
         const data = await response.json();
@@ -15,22 +15,10 @@ export const authService = {
             throw new Error(data.message || 'Login failed');
         }
 
-        // Check if MFA challenge is required
-        if (data.mfa_required) {
+        if (data.mfa_redirect_url) {
             return {
-                mfaRequired: true,
-                mfaToken: data.mfa_token,
-                methods: data.methods || ['totp', 'backup_code'],
-                raw: data
-            };
-        }
-
-        // Check if mandatory MFA onboarding is required
-        if (data.mfa_setup_required) {
-            return {
-                mfaSetupRequired: true,
-                mfaToken: data.mfa_token,
-                raw: data
+                mfaRedirectUrl: data.mfa_redirect_url,
+                raw: data,
             };
         }
 
@@ -41,6 +29,11 @@ export const authService = {
                        || data?.access_token
                        || data?.user_token;
 
+        const refreshToken = data?.data?.refresh_token
+                          || data?.data?.refreshToken
+                          || data?.refresh_token
+                          || data?.refreshToken;
+
         const userData = data?.data?.user || data?.user || { email };
 
         if (!userToken) {
@@ -48,7 +41,10 @@ export const authService = {
         }
 
         await setAuthToken(userToken);
-        return { token: userToken, user: userData, raw: data };
+        if (refreshToken) {
+            await setRefreshToken(refreshToken);
+        }
+        return { token: userToken, refreshToken, user: userData, raw: data };
     },
 
     // Authenticate with Google ID token via WebBackend (/api/auth/google -> @mspkapps/auth-client)
@@ -56,7 +52,7 @@ export const authService = {
         const response = await fetch(`${API_URL}/auth/google`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id_token: idToken, idToken: idToken, access_token: accessToken }),
+            body: JSON.stringify({ id_token: idToken, idToken: idToken, access_token: accessToken, platform: 'mobile' }),
         });
 
         const data = await response.json();
@@ -64,20 +60,10 @@ export const authService = {
             throw new Error(data.message || 'Google authentication failed');
         }
 
-        if (data.mfa_required) {
+        if (data.mfa_redirect_url) {
             return {
-                mfaRequired: true,
-                mfaToken: data.mfa_token,
-                methods: data.methods || ['totp', 'backup_code'],
-                raw: data
-            };
-        }
-
-        if (data.mfa_setup_required) {
-            return {
-                mfaSetupRequired: true,
-                mfaToken: data.mfa_token,
-                raw: data
+                mfaRedirectUrl: data.mfa_redirect_url,
+                raw: data,
             };
         }
 
@@ -86,6 +72,11 @@ export const authService = {
                        || data?.data?.user_token
                        || data?.access_token
                        || data?.user_token;
+
+        const refreshToken = data?.data?.refresh_token
+                          || data?.data?.refreshToken
+                          || data?.refresh_token
+                          || data?.refreshToken;
 
         const userData = data?.data?.user || data?.user || {};
 
@@ -94,7 +85,10 @@ export const authService = {
         }
 
         await setAuthToken(userToken);
-        return { token: userToken, user: userData, raw: data };
+        if (refreshToken) {
+            await setRefreshToken(refreshToken);
+        }
+        return { token: userToken, refreshToken, user: userData, raw: data };
     },
 
     // Authenticate with Google OAuth Code via WebBackend (/api/auth/google-code)
@@ -102,7 +96,7 @@ export const authService = {
         const response = await fetch(`${API_URL}/auth/google-code`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ code, redirect_uri: redirectUri }),
+            body: JSON.stringify({ code, redirect_uri: redirectUri, platform: 'mobile' }),
         });
 
         const data = await response.json();
@@ -110,20 +104,10 @@ export const authService = {
             throw new Error(data.message || 'Google code exchange failed');
         }
 
-        if (data.mfa_required) {
+        if (data.mfa_redirect_url) {
             return {
-                mfaRequired: true,
-                mfaToken: data.mfa_token,
-                methods: data.methods || ['totp', 'backup_code'],
-                raw: data
-            };
-        }
-
-        if (data.mfa_setup_required) {
-            return {
-                mfaSetupRequired: true,
-                mfaToken: data.mfa_token,
-                raw: data
+                mfaRedirectUrl: data.mfa_redirect_url,
+                raw: data,
             };
         }
 
@@ -133,6 +117,11 @@ export const authService = {
                        || data?.access_token
                        || data?.user_token;
 
+        const refreshToken = data?.data?.refresh_token
+                          || data?.data?.refreshToken
+                          || data?.refresh_token
+                          || data?.refreshToken;
+
         const userData = data?.data?.user || data?.user || {};
 
         if (!userToken) {
@@ -140,7 +129,10 @@ export const authService = {
         }
 
         await setAuthToken(userToken);
-        return { token: userToken, user: userData, raw: data };
+        if (refreshToken) {
+            await setRefreshToken(refreshToken);
+        }
+        return { token: userToken, refreshToken, user: userData, raw: data };
     },
 
     // Register a new user account via WebBackend
@@ -225,73 +217,22 @@ export const authService = {
         return data;
     },
 
+    // Refresh session using stored refresh token
+    refreshToken: async () => {
+        const newToken = await refreshSessionTokens();
+        if (!newToken) {
+            throw new Error('Refresh token expired');
+        }
+        return newToken;
+    },
+
     // Logout session
     logout: async () => {
         await setAuthToken(null);
+        await setRefreshToken(null);
     },
 
-    // ── MFA Methods (delegated through WebBackend to @mspkapps/auth-client) ──
-
-    // Verify MFA during login challenge (TOTP or backup recovery code)
-    verifyMFA: async (mfaToken, code) => {
-        const response = await fetch(`${API_URL}/auth/mfa/verify`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ mfa_token: mfaToken, code: code.trim() }),
-        });
-        const data = await response.json();
-        if (!response.ok || data.success === false) {
-            throw new Error(data.message || 'MFA verification failed');
-        }
-        const userToken = data?.data?.access_token
-                       || data?.data?.accessToken
-                       || data?.data?.user_token
-                       || data?.access_token
-                       || data?.user_token;
-        const userData = data?.data?.user || data?.user || {};
-        if (userToken) {
-            await setAuthToken(userToken);
-        }
-        return { token: userToken, user: userData, raw: data };
-    },
-
-    // Setup MFA during mandatory onboarding
-    setupMFAOnboarding: async (mfaToken) => {
-        const response = await fetch(`${API_URL}/auth/mfa/setup-onboarding`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ mfa_token: mfaToken }),
-        });
-        const data = await response.json();
-        if (!response.ok || data.success === false) {
-            throw new Error(data.message || 'MFA onboarding setup failed');
-        }
-        return data.data || data;
-    },
-
-    // Confirm MFA during mandatory onboarding
-    confirmMFAOnboarding: async (mfaToken, code) => {
-        const response = await fetch(`${API_URL}/auth/mfa/confirm-onboarding`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ mfa_token: mfaToken, code: code.trim() }),
-        });
-        const data = await response.json();
-        if (!response.ok || data.success === false) {
-            throw new Error(data.message || 'MFA onboarding confirmation failed');
-        }
-        const userToken = data?.data?.access_token
-                       || data?.data?.accessToken
-                       || data?.data?.user_token
-                       || data?.access_token
-                       || data?.user_token;
-        const userData = data?.data?.user || data?.user || {};
-        const backupCodes = data?.data?.backup_codes || data?.backup_codes || [];
-        if (userToken) {
-            await setAuthToken(userToken);
-        }
-        return { token: userToken, user: userData, backupCodes, raw: data };
-    },
+    // ── MFA Settings Methods (for logged-in Settings screen) ───────────────
 
     // Get current user MFA status
     getMFAStatus: async () => {

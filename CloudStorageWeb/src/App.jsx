@@ -21,6 +21,7 @@ import LandingPage            from './pages/LandingPage.jsx';
 import FeedbackPage           from './pages/FeedbackPage.jsx';
 import DesignSystemPage       from './pages/DesignSystemPage.jsx';
 import LegalPage              from './pages/LegalPage.jsx';
+import MfaCallbackPage        from './pages/MfaCallbackPage.jsx';
 import NotFoundPage           from './pages/NotFoundPage.jsx';
 
 function Protected({ children }) {
@@ -46,6 +47,7 @@ export default function App() {
           <Route path="/terms"           element={<LegalPage type="terms" />} />
           <Route path="/verify-email"    element={<VerifyEmailPage />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/auth/mfa/callback" element={<MfaCallbackPage />} />
           <Route path="/shared/:type/:shareId" element={<SharedLinkPage />} />
           <Route path="/workspaces/verify-invite" element={<VerifyInvitePage />} />
           <Route path="/workspaces/verify-transfer" element={<VerifyTransferPage />} />

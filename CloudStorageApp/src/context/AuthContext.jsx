@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Linking } from 'react-native';
 import { GoogleSignin } from '@react-native-google-signin/google-signin';
-import { getAuthToken, setAuthToken } from '../services/api';
+import { getAuthToken, setAuthToken, getRefreshToken, setRefreshToken } from '../services/api';
 import { authService } from '../services/authService';
 
 const AuthContext = createContext(null);
@@ -18,8 +18,12 @@ export const AuthProvider = ({ children }) => {
             if (queryPart) {
                 const params = new URLSearchParams(queryPart);
                 const userToken = params.get('token');
+                const refreshToken = params.get('refresh_token');
                 if (userToken) {
                     await setAuthToken(userToken);
+                    if (refreshToken) {
+                        await setRefreshToken(refreshToken);
+                    }
                     setTokenState(userToken);
                     const profile = await authService.getProfile().catch(() => ({}));
                     setUser(profile);
@@ -43,21 +47,36 @@ export const AuthProvider = ({ children }) => {
         try {
             setLoading(true);
             const savedToken = await getAuthToken();
+            const savedRefresh = await getRefreshToken();
+
             if (savedToken) {
                 try {
-                    // Validate token via /api/auth/verify-token
                     await authService.verifyToken(savedToken);
                     setTokenState(savedToken);
-
-                    // Fetch current user profile
                     const profile = await authService.getProfile();
                     setUser(profile);
-                } catch (e) {
-                    console.log('Stored token invalid or expired, clearing session:', e.message);
-                    await authService.logout();
-                    setTokenState(null);
-                    setUser(null);
+                    return;
+                } catch (_) {
+                    // Fall through to refresh token attempt
                 }
+            }
+
+            if (savedRefresh) {
+                try {
+                    const refreshedToken = await authService.refreshToken();
+                    setTokenState(refreshedToken);
+                    const profile = await authService.getProfile();
+                    setUser(profile);
+                    return;
+                } catch (refreshErr) {
+                    console.log('Stored refresh token invalid or expired, clearing session:', refreshErr.message);
+                }
+            }
+
+            if (savedToken || savedRefresh) {
+                await authService.logout();
+                setTokenState(null);
+                setUser(null);
             }
         } catch (e) {
             console.error('Session check error:', e);

@@ -65,11 +65,24 @@ export const register = async (req, res) => {
 
 export const login = async (req, res) => {
   try {
-    const { email, username, password } = req.body;
-    const resp = await authclient.login({ email, username, password });
+    const { email, username, password, redirect_uri, state, platform } = req.body;
+    const effectiveRedirectUri =
+      redirect_uri || (platform === 'mobile' ? `${getPublicApiUrl(req)}/api/auth/mfa/callback` : undefined);
+
+    const resp = effectiveRedirectUri
+      ? await authclient.authed('auth/login', {
+          method: 'POST',
+          body: {
+            ...(email ? { email } : { username }),
+            password,
+            redirect_uri: effectiveRedirectUri,
+            ...(state ? { state } : {}),
+          },
+        })
+      : await authclient.login({ email, username, password });
     console.log('[LOGIN] full response:', JSON.stringify(resp, null, 2));
 
-    // If MFA challenge or onboarding is required, return immediately
+    // If MFA challenge or onboarding is required, return immediately (includes mfa_redirect_url)
     if (resp?.mfa_required || resp?.mfa_setup_required) {
       return res.json(resp);
     }
@@ -103,11 +116,24 @@ export const googleAuth = async (req, res) => {
     if (!token) {
       return res.status(400).json({ success: false, message: 'Google ID token or credential is required' });
     }
+    const { redirect_uri, state, platform } = req.body || {};
+    const effectiveRedirectUri =
+      redirect_uri || (platform === 'mobile' ? `${getPublicApiUrl(req)}/api/auth/mfa/callback` : undefined);
+
     // Authenticate with MSPK Auth Service via @mspkapps/auth-client singleton
-    const resp = await authclient.googleAuth({ id_token: token });
+    const resp = effectiveRedirectUri
+      ? await authclient.authed('auth/google', {
+          method: 'POST',
+          body: {
+            id_token: token,
+            redirect_uri: effectiveRedirectUri,
+            ...(state ? { state } : {}),
+          },
+        })
+      : await authclient.googleAuth({ id_token: token });
     console.log('[GOOGLE AUTH] response from MSPK Auth Service:', JSON.stringify(resp, null, 2));
 
-    // If MFA challenge or onboarding is required, return immediately
+    // If MFA challenge or onboarding is required, return immediately (includes mfa_redirect_url)
     if (resp?.mfa_required || resp?.mfa_setup_required) {
       return res.json(resp);
     }
@@ -715,18 +741,28 @@ export const requestChangePasswordLink = async (req, res) => {
   }
 };
 
-// ─── MFA Authentication & Management Handlers ───────────────────────────────
+// ─── Hosted Redirect MFA Exchange & Mobile Deep-Link Callback ───────────────
+
+async function exchangeHostedMfaCode(code) {
+  if (typeof authclient.exchangeMfaCode === 'function') {
+    return authclient.exchangeMfaCode(code);
+  }
+  return authclient.authed('auth/mfa/exchange', {
+    method: 'POST',
+    body: { code },
+  });
+}
 
 /**
- * Verifies MFA code (TOTP or backup code) during login challenge
+ * Exchanges a single-use hosted MFA callback ?code=... for session tokens (Web)
  */
-export const verifyMFALogin = async (req, res) => {
+export const exchangeMfaCode = async (req, res) => {
   try {
-    const { mfa_token, code } = req.body;
-    if (!mfa_token || !code) {
-      return res.status(400).json({ success: false, message: 'mfa_token and code are required' });
+    const { code } = req.body || {};
+    if (!code) {
+      return res.status(400).json({ success: false, message: 'MFA exchange code is required' });
     }
-    const resp = await authclient.verifyMFA({ mfa_token, code });
+    const resp = await exchangeHostedMfaCode(code);
     if (resp?.success && resp.data?.user) {
       const u = resp.data.user;
       const id = u.id || u.user_id || u.userId || u.sub;
@@ -736,46 +772,75 @@ export const verifyMFALogin = async (req, res) => {
     }
     return res.json(resp);
   } catch (err) {
-    return handleError(res, err, 'MFA verification failed');
+    return handleError(res, err, 'MFA code exchange failed');
   }
 };
 
 /**
- * Initiates MFA setup during mandatory onboarding
+ * Mobile HTTPS callback for hosted redirect 2FA -> exchanges code and deep-links to mystor://auth
  */
-export const setupMFAOnboarding = async (req, res) => {
+export const mfaCallback = async (req, res) => {
   try {
-    const { mfa_token } = req.body;
-    if (!mfa_token) {
-      return res.status(400).json({ success: false, message: 'mfa_token is required' });
+    const { code } = req.query || {};
+    if (!code) {
+      return res.status(400).send('<h3>2FA verification error: Missing code</h3>');
     }
-    const resp = await authclient.setupMFAOnboarding({ mfa_token });
-    return res.json(resp);
-  } catch (err) {
-    return handleError(res, err, 'MFA onboarding setup failed');
-  }
-};
+    const resp = await exchangeHostedMfaCode(String(code));
+    const userToken =
+      resp?.data?.access_token ||
+      resp?.data?.accessToken ||
+      resp?.data?.user_token ||
+      resp?.user_token ||
+      resp?.token;
+    const refreshToken =
+      resp?.data?.refresh_token ||
+      resp?.data?.refreshToken ||
+      resp?.refresh_token ||
+      '';
 
-/**
- * Confirms MFA setup during mandatory onboarding and completes login
- */
-export const confirmMFAOnboarding = async (req, res) => {
-  try {
-    const { mfa_token, code } = req.body;
-    if (!mfa_token || !code) {
-      return res.status(400).json({ success: false, message: 'mfa_token and code are required' });
+    if (!userToken) {
+      return res.status(400).send('<h3>2FA verification failed: No session token returned</h3>');
     }
-    const resp = await authclient.confirmMFAOnboarding({ mfa_token, code });
-    if (resp?.success && resp.data?.user) {
+
+    if (resp?.data?.user) {
       const u = resp.data.user;
       const id = u.id || u.user_id || u.userId || u.sub;
       const name = u.name || u.username;
       const mail = u.email;
       WorkspaceMemberModel.syncProfile(id, name, mail).catch(e => console.error(e));
     }
-    return res.json(resp);
+
+    const deepLink =
+      `mystor://auth?token=${encodeURIComponent(userToken)}` +
+      (refreshToken ? `&refresh_token=${encodeURIComponent(refreshToken)}` : '');
+
+    return res.send(`
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <title>MyStor 2FA Verified</title>
+          <style>
+            body { font-family: sans-serif; background: #0f172a; color: #f8fafc; text-align: center; padding: 40px 20px; }
+            .card { background: #1e293b; border-radius: 16px; padding: 30px; max-width: 400px; margin: 0 auto; border: 1px solid #334155; }
+            .btn { display: inline-block; background: #2563eb; color: #fff; padding: 12px 24px; border-radius: 10px; text-decoration: none; font-weight: bold; margin-top: 20px; }
+          </style>
+        </head>
+        <body>
+          <div class="card">
+            <h2>Two-Factor Verification Complete</h2>
+            <p>Redirecting you back to MyStor App...</p>
+            <a href="${deepLink}" class="btn">Open MyStor App</a>
+          </div>
+          <script>
+            window.location.href = "${deepLink}";
+          </script>
+        </body>
+      </html>
+    `);
   } catch (err) {
-    return handleError(res, err, 'MFA onboarding confirmation failed');
+    console.error('[MFA CALLBACK] Error:', err);
+    return res.status(500).send(`<h3>2FA verification error: ${err.message}</h3>`);
   }
 };
 
