@@ -10,6 +10,6 @@ resources:
 
 images:
   - name: mspkapps/cloudstorage-backend
-    newTag: v1.1.10
+    newTag: v1.2.0
   - name: mspkapps/cloudstorage-frontend
-    newTag: v1.1.10
+    newTag: v1.2.0
