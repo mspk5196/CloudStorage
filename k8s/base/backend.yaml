@@ -1,0 +1,114 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: cloudstorage-uploads-pvc
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cloudstorage-backend
+  labels:
+    app: cloudstorage-backend
+    app.kubernetes.io/part-of: cloudstorage
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: cloudstorage-backend
+  template:
+    metadata:
+      labels:
+        app: cloudstorage-backend
+        app.kubernetes.io/part-of: cloudstorage
+    spec:
+      containers:
+        - name: cloudstorage-backend
+          image: mspkapps/cloudstorage-backend
+          ports:
+            - containerPort: 3001
+          envFrom:
+            - secretRef:
+                name: mystor-env
+          volumeMounts:
+            - name: uploads
+              mountPath: /usr/src/app/uploads
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 3001
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 3001
+            initialDelaySeconds: 15
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 384Mi
+      volumes:
+        - name: uploads
+          persistentVolumeClaim:
+            claimName: cloudstorage-uploads-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cloudstorage-backend
+  labels:
+    mspk.io/product: "true"
+  annotations:
+    mspk.io/name: "Cloud Storage (MyStor)"
+    mspk.io/admin-url: "http://cloudstorage-backend.apps.svc.cluster.local:3001/internal/admin"
+spec:
+  type: ClusterIP
+  selector:
+    app: cloudstorage-backend
+  ports:
+    - port: 3001
+      targetPort: 3001
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: cloudstorage-backend-hpa
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: cloudstorage-backend
+  minReplicas: 2
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 75
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: cloudstorage-backend-pdb
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: cloudstorage-backend

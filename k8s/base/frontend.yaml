@@ -1,0 +1,48 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cloudstorage-frontend
+  labels:
+    app: cloudstorage-frontend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cloudstorage-frontend
+  template:
+    metadata:
+      labels:
+        app: cloudstorage-frontend
+    spec:
+      containers:
+        - name: cloudstorage-frontend
+          image: mspkapps/cloudstorage-frontend
+          ports:
+            - containerPort: 4000
+          envFrom:
+            - secretRef:
+                name: mystor-env
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 4000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cloudstorage-frontend
+spec:
+  type: ClusterIP
+  selector:
+    app: cloudstorage-frontend
+  ports:
+    - port: 4000
+      targetPort: 4000

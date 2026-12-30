@@ -86,51 +86,20 @@ pipeline {
         }
       }
     }
-
-    stage('Sync Infra Files') {
-      steps {
-        sh '''
-          set -e
-          mkdir -p ${RUNTIME_ROOT}
-
-          cp docker/docker-compose.base.yml \
-             docker/docker-compose.prod.yml \
-             ${RUNTIME_ROOT}/
-        '''
-      }
-    }
-
-    stage('Deploy to Production') {
-      steps {
-        sh '''
-          set -e
-
-          docker pull mspkapps/cloudstorage-backend:${IMAGE_TAG}
-          docker pull mspkapps/cloudstorage-frontend:${IMAGE_TAG}
-
-          cd ${RUNTIME_ROOT}
-
-          docker compose \
-            -f docker-compose.base.yml \
-            -f docker-compose.prod.yml \
-            up -d
-        '''
-      }
-    }
   }
 
   post {
     success {
       emailext(
         to: "ci@mspkapps.in",
-        subject: "✅ ${env.APP} deployed to PRODUCTION (Build #${env.BUILD_NUMBER})",
+        subject: "✅ ${env.APP} merged deploy → main & pushed ${env.IMAGE_TAG} (Build #${env.BUILD_NUMBER})",
         body: """
 SUCCESS ✅
 
 Application : ${env.APP}
 Build Number: ${env.BUILD_NUMBER}
 Image Tag   : ${env.IMAGE_TAG}
-Branch      : main
+Branch      : deploy → main (Images pushed to Docker Hub; ready for Argo CD sync)
 """,
         attachLog: true,
         compressLog: true

@@ -1,0 +1,31 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: staging
+
+resources:
+  - ../../base
+  # Uncomment after generating sealed-secrets.yaml with kubeseal:
+  # - sealed-secrets.yaml
+
+patches:
+  - patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1
+    target:
+      kind: Deployment
+      name: cloudstorage-backend
+  - patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 1
+    target:
+      kind: HorizontalPodAutoscaler
+      name: cloudstorage-backend-hpa
+
+images:
+  - name: mspkapps/cloudstorage-backend
+    newTag: latest
+  - name: mspkapps/cloudstorage-frontend
+    newTag: latest
