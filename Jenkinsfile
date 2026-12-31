@@ -65,22 +65,31 @@ pipeline {
           sh '''
             bash -lc '
               set -e
+              export PATH="/opt/bin:$PATH"
 
               echo "🔐 Loading environment variables..."
               source scripts/load-env.sh
 
-              echo "🔐 Logging into Docker Hub..."
-              echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin
+              echo "🔐 Configuring Docker Hub auth for BuildKit..."
+              mkdir -p ~/.docker
+              AUTH_B64=$(printf "%s:%s" "$DOCKER_USER" "$DOCKER_PASS" | base64 -w0)
+              printf "{\"auths\":{\"https://index.docker.io/v1/\":{\"auth\":\"%s\"}}}" "$AUTH_B64" > ~/.docker/config.json
 
-              echo "🏗️ Building images..."
-              docker compose \
-                -f docker/docker-compose.ci.yml \
-                build
+              echo "🏗️ Building & pushing mspkapps/cloudstorage-backend:${IMAGE_TAG}..."
+              buildctl build \
+                --frontend dockerfile.v0 \
+                --local context="WebBackend" \
+                --local dockerfile="WebBackend" \
+                --output type=image,name="docker.io/mspkapps/cloudstorage-backend:${IMAGE_TAG}",push=true
 
-              echo "📦 Pushing images..."
-              docker compose \
-                -f docker/docker-compose.ci.yml \
-                push
+              echo "🏗️ Building & pushing mspkapps/cloudstorage-frontend:${IMAGE_TAG}..."
+              buildctl build \
+                --frontend dockerfile.v0 \
+                --local context="CloudStorageWeb" \
+                --local dockerfile="CloudStorageWeb" \
+                --opt "build-arg:VITE_GOOGLE_CLIENT_ID=${VITE_GOOGLE_CLIENT_ID:-988458222119-2hoh20jdck2jqaos0s5o4kjvccqfqqnf.apps.googleusercontent.com}" \
+                --opt "build-arg:VITE_API_BASE_URL=${VITE_API_BASE_URL:-https://mystor-api.mspkapps.in/api}" \
+                --output type=image,name="docker.io/mspkapps/cloudstorage-frontend:${IMAGE_TAG}",push=true
             '
           '''
         }

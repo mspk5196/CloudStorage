@@ -1,5 +1,5 @@
 $ErrorActionPreference = "Stop"
-$env:VERSION = "v1.2.1"
+$env:VERSION = "v1.2.2"
 
 # 1. Stage and commit the group sync changes on development
 git add .
